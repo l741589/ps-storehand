@@ -1,4 +1,4 @@
-# Storehand 脚本语言说明书（v0.36）
+# Storehand 脚本语言说明书（v0.39）
 
 > **这份文档是什么**：一个事件驱动脚本语言的**设计说明书**。它自包含——不需要读别的文档也能理解上下文；工程实现细节见 `PLAN.md`。
 >
@@ -277,7 +277,8 @@ end
 | `rot` | 旋转角度 | `flip` | 水平翻转 |
 | `auto` / `keep` | 自动 / 原位 | | |
 | `overflow` / `skip` / `stop` | 溢出策略 | `forget` | 清空 memory |
-| `memory` / `暂存` | 暂存地址 | | |
+| `memory` / `暂存` | 暂存地址 | `默认` / `default` | 可达根集合 |
+| `垃圾桶` / `trashbin` | 升级前后的垃圾桶 | | |
 | `and` / `or` / `not` | 逻辑 | `has` | 容器内含 |
 | `with` | 地址条件 | `within` | 作用域块 |
 | `activate` / `toggle` / `unload` | 物品动作 | `pin` / `use` | 物品动作 |
@@ -462,6 +463,34 @@ take * from front where id like "%backpack%"
 
 命中 0 件不是错误；中文名解析不到时也不报错，只记日志（物品可能还没进店）。
 
+### 6.4 虚拟根
+
+有两个名字不是真实容器，而是按当前场景算出来的根集合：
+
+| 名称 | 含义 |
+|---|---|
+| `默认` / `default` | 当前**可达**的所有根，执行时计算 |
+| `垃圾桶` / `trashbin` | 当前生效的垃圾桶：升级前是 `trash`（小），升级后是 `trashcan`（大）|
+
+**`默认` 的可达规则**
+
+| 场景 | 包含 |
+|---|---|
+| 开店 | 店内所有根：`back`、`back_counter`、`front`、`doc`、`showcase`、`hidden`、`垃圾桶`、`vending_machine`、`vending_fountain`（**不含** `inv`）|
+| 关店 | 同上，去掉 `front`、`vending_machine`、`vending_fountain`（**不含** `inv`）|
+| 外出 | 店内根全部不可达；改为 `inv` + 当前外出场景的根（`afterhours` / `bazar_left` / `swap_buffer` 中实际可用的，待核实）|
+
+- `faucet` / `drain` 没有物品栏，永远不包含；`sold` 是已售出，不包含；
+- `cassette_player` / `swap_buffer` 这类固定设施是否算“店内根”待核实，当前**不计入**；
+- 不存在 / 未解锁 / 场景未加载的根直接跳过，不报错；
+- `默认` **只作为来源**（`from`、动词的来源、`pour` 的源）；写进 `to` 是加载期错误；
+- `垃圾桶` / `trashbin` 来源、目标都能用。
+
+```
+take * from 默认                  -- 所有当前可达根
+put to 垃圾桶                     -- 升级前后都指向正确的那个
+```
+
 ## 7. 语句
 
 **介词分界**：`from` 引入物品的来源地址，`with` 是这个地址自己的条件，`where` 永远修饰物品；`use … on …` 里的 `on` 引入第二个物品引用；`take … to …` 里的 `to` 引入目标地址（简写）；`pour … into …` 里的 `into` 引入目标物品。
@@ -480,7 +509,7 @@ take [数量 [per]] [max|min by <键>] [选择器]
 | `per` | 否 | — | 数量对**每个**来源各算一份 |
 | `max by` / `min by` | 否 | `uid asc` | 排序键：**Item 作用域的可排序字段**（`Int`/`Long`/`Float`/`String`，如 `value`、`name`）；集合/布尔/对象字段加载期报错 |
 | 选择器 | 否 | 全部 | 挑什么（§6.3）|
-| `from` | 否 | `within` / `back` | 来源；可写 `memory`（§7.7）|
+| `from` | 否 | `within` / `默认` | 来源；可写 `memory`（§7.7）|
 | `where` | 否 | — | 物品条件 |
 | `to` | 否 | `memory` | 目标；省略即暂存 |
 | `overflow` | 否 | `skip` | 放不下时跳过 / 中止本块 |
@@ -652,7 +681,7 @@ within back, back_counter do
 end
 ```
 
-**默认来源**：既没有 `within`、也没写 `from` 的语句，来源按 `back` 处理。这是**合法用法**，不报错、不警告——脚本可以写得很短。
+**默认来源**：既没有 `within`、也没写 `from` 的语句，来源按 `默认` 处理（§6.4）。这是**合法用法**，不报错、不警告——脚本可以写得很短。
 
 ### 7.7 `memory`（暂存）
 
@@ -817,6 +846,14 @@ from #BACKPACK_TAG has >= 3 违禁品
 > 注意：`on` 绑定该事件的**全部**时机，所以 `on customer_generate` 会在一个顾客周期里触发 5 次。要精确指定就写 `before` / `after` / `very_before` / `very_after`。
 
 **转义写法**：`on` 后面允许直接写**钩子全名**（如 `on shutter_closed_late`），用于精确定位单个钩子。全名只允许配 `on`，不允许配 `before`/`after`。
+
+**测试事件 `test`**：这是本 MOD 自己派发的事件，不是游戏钩子。点一次 I 菜单的"测试"按钮触发一次；它接受全部时机词（`very_before` / `before` / `on` / `after` / `very_after` / `init`），但**无论写哪个都只触发一次**，没有早期/晚期之分，也没有事件字段。
+
+```
+on test do
+    take 5 contraband from front
+end
+```
 
 ### 8.5 事件字段
 
@@ -990,7 +1027,7 @@ Addr {
 }
 
 Take {
-  Addr[]   From;              // 空 = within 作用域，再退到 back；可为 memory
+  Addr[]   From;              // 空 = within 作用域，再退到 默认；可为 memory
   Selector What;              // 选择器（§6.3）
   Predicate Where;            // 物品条件
   int?     Count;             // null = 全部
@@ -1042,7 +1079,7 @@ UseOn    { ItemRef Source; ItemRef Target; }
 
 ## 12. 附录
 
-### A. 可用事件（15 组 / 32 个钩子）
+### A. 可用事件（15 组 / 32 个钩子 + 1 个自派发事件）
 
 | 基名 | 可用时机 | ModHook 字段 | 参数 |
 |---|---|---|---|
@@ -1061,6 +1098,7 @@ UseOn    { ItemRef Source; ItemRef Target; }
 | `afterhour_leave` | `before` / `after` | OnAfterhourLeaveEarly / Late | string locationId |
 | `afterhour_event_started` | `on` | OnAfterhourEventStarted | string locationId, string eventId |
 | `afterhour_event_ended` | `on` | OnAfterhourEventEnded | string locationId, string eventId |
+| `test` | 全部时机词 | —（MOD 自派发，非 ModHook）| — |
 
 **明确排除的钩子**（不属于搬运场景，脚本语言不提供，写了会加载期报错）：
 
@@ -1076,18 +1114,20 @@ UseOn    { ItemRef Source; ItemRef Target; }
 | `front` | frontInvinvElement | 前台 |
 | `doc` | docInvElement | 单据（单格）|
 | `showcase` | showcaseElement | 展示柜 |
-| `trash` | trashInvElement | 垃圾桶（单格）|
+| `trash` | trashInvElement | 小垃圾桶（单格）|
 | `hidden` | hiddenElement | 暗格 |
 | `sold` | soldElement | 已售 |
 | `vending_machine` | vendingMachineElement | 自动售货机 |
 | `vending_fountain` | vendingFountainElement | 饮料机 |
-| `trashcan` | trashcanInvElement | 垃圾桶（大）|
+| `trashcan` | trashcanInvElement | 大垃圾桶（升级后替换小垃圾桶）|
 | `drain` | drainInvElement | 下水道（可选）|
 | `faucet` | faucetElement | 水龙头（可选）|
 | `cassette_player` | cassettePlayerElement | 磁带机（可选）|
 | `bazar_left` | bazarLeftinvElement | 集市左侧（可选）|
 | `swap_buffer` | swapBufferElement | 交换缓冲（可选）|
 | `afterhours` | afterhourWindow | 通宵区（可选）|
+| `默认` / `default` | （虚拟）当前可达根 | 执行时计算（§6.4）|
+| `垃圾桶` / `trashbin` | trash / trashcan | 升级前后的统一名字（§6.4）|
 
 ### C. 常用标签（已核实存在）
 
@@ -1122,6 +1162,8 @@ UseOn    { ItemRef Source; ItemRef Target; }
 | `ITEM_TYPE_STRING` 标签 | 该标签的 string 值存的是**类型标签名**（如 `BACKPACK_TAG`），不是显示名 |
 | 分类名的本地化 | 开发菜单是硬编码英文（`Add Food Item` / `Add Medical Item` …），分类的本地化表名与键名尚未找到，需运行时确认 |
 | 正则超时 | Mono 的 `Regex` 默认无超时，灾难性回溯会卡主线程；必须用带 `TimeSpan` 的重载 |
+| `默认` 的可达判定 | 需要「开店/关店」与「外出场景」两个状态；前者和 `open` 字段是同一个待核实接口，后者要看 `afterhour` 事件状态 |
+| `垃圾桶` 的升级判定 | `EmporiumEntry.trashcanInvElement` 为空时回退到 `trashInvElement`；两者都是 `GameSlotInventory` |
 | `GridShape.orientation` 取值 | 是 `int`，按 0–3 个 90° 步进理解；`rot 0/90/180/270` 映射 0/1/2/3，需实测确认。`flip` 对应 `GridShape.flipped` |
 | `uniqueId` 的稳定性 | 是运行期分配的 `Int32`，跨存档 / 重载是否保持不变未知；若会变，uid 定位只能用于调试 |
 | i18n 跨语言读取（**已实测**）| 游戏用 Unity Localization：`LocalizationSettings.AvailableLocales.Locales` 是全部语言，`StringDatabase.GetLocalizedString(table, key, locale)` 可指定任意 locale。实测在 zh 会话下用 `en` 读 `Item/item_drain_name` 得到 "Water Drain"，且不改变当前选中语言。表按需加载（Addressables），未打包的语言会 fallback；反向查（显示名→key）没有现成索引，需自建 |
@@ -1158,9 +1200,10 @@ UseOn    { ItemRef Source; ItemRef Target; }
 | 随身 | `inv` | 后台 | `back` |
 | 柜台 | `back_counter` | 前台 | `front` |
 | 单据 | `doc` | 展示柜 | `showcase` |
-| 垃圾桶 | `trash` | 暗格 | `hidden` |
+| 小垃圾桶 | `trash` | 暗格 | `hidden` |
 | 已售 | `sold` | 自动售货机 | `vending_machine` |
 | 自动售水机 | `vending_fountain` | 大垃圾桶 | `trashcan` |
+| 垃圾桶（虚拟）| `trashbin` | | |
 | 下水道 | `drain` | 水龙头 | `faucet` |
 | 磁带机 | `cassette_player` | 集市左侧（占位）| `bazar_left` |
 | 交换缓冲（占位）| `swap_buffer` | 通宵区（占位）| `afterhours` |
@@ -1221,3 +1264,6 @@ UseOn    { ItemRef Source; ItemRef Target; }
 | v0.34 | 2026-12-12 | `where` 移到 `from` 之后（与 SQL 一致）；`order by` 并入数量段为 `max` / `min` `by`；`take` 统一为「来源 → 目标」，省略 `to` 默认写入新增虚拟地址 `memory`（中文别名 `暂存`）；`take … to X` 放不下留在原处；`put` 降为 `take … from memory to X` 的简写、`forget` 为清空 `memory`；文法、关键字表、示例、编译产物同步 |
 | v0.35 | 2026-12-12 | `memory` 不再专属于 `take`/`put`：`itemRef` 的来源统一允许 `from memory`，动词与 `pour` 可直接引用暂存；这些语句默认不把物品移出 `memory`，只有动作后物品消失才自动出队。文法、示例、§7.7 同步 |
 | v0.36 | 2026-12-12 | 修正 §2 心智模型（`take` 不写 `to` 才进暂存）；动词从 `memory` 取物后**只按物品消失**判定出队，不再判断是否还在原容器；文法 `key` 由写死枚举改为 `path`（排序键来自 provider，加载期校验类型）|
+| v0.37 | 2026-12-12 | 默认来源从 `back` 改为虚拟根 `默认`（可达根集合，按开店/关店/外出计算，§6.4）；新增虚拟根 `垃圾桶`，统一升级前后的 `trash` / `trashcan`；补充可达规则、保留字与附录 B |
+| v0.38 | 2026-12-12 | 虚拟根 `垃圾桶` 增加英文名 `trashbin`；升级前的物理根 `trash` 中文名改为「小垃圾桶」，`trashcan` 为「大垃圾桶」；附录 B 与 §12.F 同步 |
+| v0.39 | 2026-12-12 | 新增自派发测试事件 `test`：接受全部时机词，点击测试按钮一次触发一次，不区分早期/晚期；§8.4 与附录 A 同步 |

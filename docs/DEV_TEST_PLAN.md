@@ -1,8 +1,9 @@
 # 开发与测试计划（v1.0）
 
 > **定位**：本文只讲「怎么分块开发、每块怎么单独测、最后怎么拉通」，不含实现代码。
-> 语言语法以 `docs/SCRIPT_SPEC.md`（v0.29）为准，字段扩展以 `docs/PROVIDER_SPEC.md`（v0.2）为准，
-> 两者都已冻结，开发期不再改语法。
+> 语言语法以 `docs/SCRIPT_SPEC.md`（**v0.39**）为准，字段扩展以 `docs/PROVIDER_SPEC.md`（v0.2）为准。
+> **注意**：v0.31–v0.39 是一次语言重写（memory/take-to/within/itemRef/cell/动词/虚拟根/test 事件）；
+> 旧代码仍按 v0.30 语义运行，迁移进度见 §30。
 >
 > **替代关系**：本文替代 `PLAN.md` §9 的旧阶段计划；`PLAN.md` 保留为早期决策记录。
 >
@@ -1259,6 +1260,69 @@ I 套件现有 **I01/I03/I05/I06/I07/I08/I09** 全绿（I02/I04 由 E2E 与 soak
 - 「连续 3 个游戏日真实游玩 + 存读档」只用 `StartDay()` 等效覆盖。
 
 主套件：`passed=49 failed=0 skipped=1`；L0：68/68。
+
+---
+
+## 30. v0.39 语言迁移与代码清理（2026-12-12，已完成主体）
+
+### 已完成
+
+- **Core 语言层**：`src/Storehand.Core/Lang/`——`BlockAst.cs` / `Parser.cs` / `Compiler.cs`，
+  共享基座（`Token`/`Lexer`/`Cond`/`ValueLiteral`/`EventTable`）单独保留；
+- **Game 运行时**：`ScriptLoader`/`ScriptRuntime` 用 `Compiler`，`BlockExecutor` 执行 v0.39 语句，
+  `Selector.ResolveAddresses` 解析地址与虚拟根 `默认`/`垃圾桶`；
+- **语句语义**：`take`（默认写 `memory` / `to` 直搬）、`put`（memory 简写）、`forget`、`within`、
+  `pour A into B`（faucet/drain 特判）、动词 `activate/toggle/unload/pin/use`；
+- **地址修饰**：`with` / `has` / `cell`（`auto`、`keep`、`cell X Y` 都生效；I18 实测 (2,0)）；
+- **事件**：编译器展开 15 组 / 32 钩子；`test` 自派发（`FireEvent("test")` → 直接分派）；
+- **夹具**：`daily.pssh` / `selftest.pssh` 已改为 v0.39 语法；R/I/X/E2E/P30 脚本同步。
+
+### 代码清理（2026-12-12 18:35）
+
+- 删除旧 `Lang/Parser.cs`、`Lang/Compiler.cs`（事件表拆到 `Lang/EventTable.cs`）、旧 AST 语句类；
+- 删除旧 `Game/Exec/BlockExecutor.cs`（旧状态机）与 `Core/Exec/Executor.cs`；
+- 从旧执行器抽出 `CondEvaluator` + `LiquidOps`，新 `BlockExecutor` 只依赖这两个助手；
+- 删除测试旧实现的用例（P04–P17、C01–C07、E01–E12），保留词法 6 例 + 新语法 31 例；
+- `*2` 后缀全部去掉：`Parser2`/`Compiler2`/`BlockAst`/`BlockExecutor`。
+
+### 实机验证（2026-12-12 18:35 清理后复跑）
+
+| 套件 | 结果 |
+|---|---|
+| 主套件 `all` | **50 通过 / 0 失败 / 1 跳过（M07）** |
+| `r` | 10 通过 + R06 跳过（本存档水龙头已解锁）|
+| `i` | **16/16 通过**（I01/I03/I05/I06/I07/I08/I09/I10–I18）|
+| L0 | **37/37**（6 词法 + 18 解析 + 13 校验）|
+
+### 本轮新增
+
+- **事件桥补全**：19 个零参 + 13 个带参钩子 = **32/32**；E01 `hooks 81→113→81`、E02 32/32；
+- **I10**：`take … to` 直搬（不进 memory）；
+- **I11**：`within` 默认来源命中；
+- **I12**：`pin on/off` 真实翻转原生 pinned 状态；
+- **I13**：`test` 自派发事件到达块（`moved=1`）；
+- **I14–I17**：`toggle`（storage_bay_large）、`activate`（cert4）、`unload`（kids_backpack）、`use … on`（neuroactive_perfume）都真实调用到原生接口；
+- **I18**：`cell 2 0` 精确落位（moved=1，形状坐标 (2,0)）；实现方式 = 写 `modifiedShape` 后 `UncheckedAccept`（照抄 `SlotMarker.AcceptUnchecked` 的顺序）。
+
+### 已知限制（诚实记录）
+
+1. `cell X Y` 已实现并通过 I18；`rot N` / `flip` 的坐标变换已接线（`GridShapeBuilder.SetOrientation/SetFlipped`），
+   但**没有实机用例**验证旋转/翻转后的落位；
+2. `默认` 的可达根用 `HopperHelper.IsAway` + `PlayerStore.StoreState` 判定；`垃圾桶` 用"大桶空则用小桶、
+   小桶有货则用小桶"的启发式，升级状态未直接读取；
+3. 动词 `pin`（I12）与 `activate/toggle/unload/use`（I14–I17）都有实机调用断言，但只验证“调用成功”，未校验每种动作的最终世界状态；
+4. 解析器对 `where`/`from` 两种顺序都接受，兼容 §4.1 示例 ⑤ 与 §4.4 EBNF 的冲突。
+
+### 待办（下一轮）
+
+- `rot`/`flip` 各补一条实机用例；
+- 字段 provider 的加载期校验（排序键类型、未知字段）；
+- 带参事件字段（`event.location` 等）接线。
+
+### 已知规格差异（待文档 owner 确认）
+
+- §4.1 示例 ⑤ 写作 `take * where value <= 50 from front`，与 §4.4 EBNF「`from` 在 `where` 之前」矛盾。
+  解析器**两种顺序都接受**（各子句最多一次），并已在新 `ParserTests` 覆盖两种写法。
 
 ---
 

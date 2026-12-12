@@ -555,6 +555,155 @@ namespace Storehand.Select
             return window.childElement as GameInventory;
         }
 
+        // ------------------------------------------------------ v0.39 addresses
+
+        /// <summary>Resolves v0.39 addresses, including the virtual roots `default` / `trashbin`.</summary>
+        public List<GameInventory> ResolveAddresses(Storehand.Core.Lang.Addr[] addresses, List<string> unresolved)
+        {
+            var result = new List<GameInventory>();
+            if (addresses == null) return result;
+            for (int i = 0; i < addresses.Length; i++)
+            {
+                Storehand.Core.Lang.Addr addr = addresses[i];
+                if (addr == null || addr.Memory) continue;
+
+                if (addr.Name != null && addr.Name.Kind == NameKind.Bare)
+                {
+                    if (string.Equals(addr.Name.Text, "default", StringComparison.OrdinalIgnoreCase))
+                    {
+                        AddUnique(result, DefaultRoots());
+                        continue;
+                    }
+                    if (string.Equals(addr.Name.Text, "trashbin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        GameInventory trash = Trashbin();
+                        if (trash != null && !result.Contains(trash)) result.Add(trash);
+                        continue;
+                    }
+                }
+
+                List<GameInventory> found;
+                if (!string.IsNullOrEmpty(addr.Pane))
+                {
+                    found = new List<GameInventory>();
+                    List<GameItem> owners = ResolveItems(addr.Name);
+                    for (int o = 0; o < owners.Count; o++) found.AddRange(PanesOf(owners[o], addr.Pane));
+                }
+                else
+                {
+                    found = ResolveName(addr.Name);
+                }
+
+                if (found.Count == 0)
+                {
+                    if (unresolved != null) unresolved.Add(addr.Text);
+                    continue;
+                }
+                AddUnique(result, found);
+            }
+            return result;
+        }
+
+        /// <summary>The `默认` virtual root: roots reachable in the current scene (spec 6.4).</summary>
+        public List<GameInventory> DefaultRoots()
+        {
+            var result = new List<GameInventory>();
+            bool away = IsAwayFromStore();
+            if (away)
+            {
+                AddRoot(result, "inv");
+                AddRoot(result, "afterhours");
+                AddRoot(result, "bazar_left");
+                AddRoot(result, "swap_buffer");
+                return result;
+            }
+
+            bool open = StoreIsOpen();
+            AddRoot(result, "back");
+            AddRoot(result, "back_counter");
+            AddRoot(result, "doc");
+            AddRoot(result, "showcase");
+            AddRoot(result, "hidden");
+            AddRoot(result, TrashbinName());
+            if (open)
+            {
+                AddRoot(result, "front");
+                AddRoot(result, "vending_machine");
+                AddRoot(result, "vending_fountain");
+            }
+            return result;
+        }
+
+        /// <summary>`垃圾桶` / `trashbin`: the trash root currently in effect (spec 6.4).</summary>
+        public GameInventory Trashbin()
+        {
+            GameInventory small;
+            GameInventory large;
+            _roots.TryGetValue("trash", out small);
+            _roots.TryGetValue("trashcan", out large);
+            if (large != null && (large.childItems == null || large.childItems.Count == 0) || small == null) return large ?? small;
+            if (small != null && small.childItems != null && small.childItems.Count > 0) return small;
+            return large ?? small;
+        }
+
+        private string TrashbinName()
+        {
+            GameInventory bin = Trashbin();
+            if (bin == null) return null;
+            foreach (var pair in _roots)
+            {
+                if (ReferenceEquals(pair.Value, bin)) return pair.Key;
+            }
+            return null;
+        }
+
+        private static bool IsAwayFromStore()
+        {
+            try
+            {
+                object value = ModReflect.CallStatic("HopperHelper", "IsAway", null);
+                return value is bool && (bool)value;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static bool StoreIsOpen()
+        {
+            try
+            {
+                object store = ModReflect.CallStatic("PlayerStore", "get_Instance", null);
+                if (store == null) return true;
+                object state = ModReflect.Get(store, "storeState");
+                return Convert.ToInt32(state) == 1; // PlayerStore.StoreState.OPEN
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
+        private void AddRoot(List<GameInventory> into, string name)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            GameInventory inventory;
+            if (_roots.TryGetValue(name, out inventory) && inventory != null && !into.Contains(inventory))
+            {
+                into.Add(inventory);
+            }
+        }
+
+        private static void AddUnique(List<GameInventory> into, IEnumerable<GameInventory> items)
+        {
+            if (items == null) return;
+            foreach (GameInventory inventory in items)
+            {
+                if (inventory != null && !into.Contains(inventory)) into.Add(inventory);
+            }
+        }
+
         // ------------------------------------------------------------ sorting
 
         private static int Compare(GameItem a, GameItem b, SortSpec sort)

@@ -1,12 +1,11 @@
 using System;
 using System.Collections.Generic;
 using Storehand.Core.Lang;
-using Storehand.Exec;
 using Storehand.Game;
 
 namespace Storehand.Scripts
 {
-    /// <summary>Owns the compiled blocks and dispatches ModHook events to them.</summary>
+    /// <summary>Owns the compiled v0.39 blocks and dispatches ModHook events to them.</summary>
     internal static class ScriptRuntime
     {
         private static readonly List<Block> Blocks = new List<Block>();
@@ -83,6 +82,7 @@ namespace Storehand.Scripts
                 if (injectFault) throw new InvalidOperationException("injected fault (I07 harness)");
                 BlockExecutor.RunResult result = _executor.Run(block);
                 ShLog.Info("[exec] " + block + " " + (result.Skipped ? "条件未满足" : result.Stats.Summary));
+                for (int i = 0; i < result.Stats.Notes.Count; i++) ShLog.Info("[exec] " + result.Stats.Notes[i]);
                 return result.Stats.Moved;
             }
             catch (Exception e)
@@ -120,10 +120,6 @@ namespace Storehand.Scripts
             return !result.Skipped;
         }
 
-        /// <summary>
-        /// Fires a native ModHook event through ModReflect. Test-only: lets the harness prove the
-        /// event → block → executor path without waiting for a real shop action.
-        /// </summary>
         public static bool AdvanceDay(out string error)
         {
             error = null;
@@ -146,9 +142,19 @@ namespace Storehand.Scripts
             }
         }
 
+        /// <summary>
+        /// Fires a native ModHook event through ModReflect. `test` is the MOD's own event and
+        /// dispatches directly (spec 8.4).
+        /// </summary>
         public static bool FireEvent(string hook, out string error)
         {
             error = null;
+            if (string.Equals(hook, "test", StringComparison.OrdinalIgnoreCase))
+            {
+                HandleEvent("test");
+                return true;
+            }
+
             string baseName;
             switch (hook)
             {

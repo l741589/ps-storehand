@@ -1,247 +1,147 @@
 using System;
 using System.Collections.Generic;
-
 using Storehand.Core.Lang;
-using Storehand.Core.Select;
+using Storehand.Core.Lang;
 
 namespace Storehand.Core.Tests
 {
-    /// <summary>C01–C02 (required), plus C03/C06/C07 style checks that the compiler can do.</summary>
+    /// <summary>Load-time validation tests for SCRIPT_SPEC v0.39 (v0.39).</summary>
     internal static class CompilerTests
     {
-        public static List<TestCase> Cases()
+        public static IEnumerable<TestCase> Cases()
         {
-            var cases = new List<TestCase>();
-
-            // ---------------------------------------------------------------- C01 时机展开
-
-            cases.Add(new TestCase
+            return new[]
             {
-                Id = "C01a",
-                Description = "before/after/very_* 展开成单个具体钩子",
-                Input = "before waking_up do forget end …",
-                Body = ctx =>
+                Case("C2-01", "test 事件任意时机都只绑定一个 test 钩子",
+                    "before test do\n take from back\nend\nafter test do\n take from back\nend\non test do\n take from back\nend",
+                    (ctx, result) =>
                 {
-                    ExpectHooks(ctx, "before waking_up do forget end", new[] { "OnWakingUpEarly" });
-                    ExpectHooks(ctx, "after waking_up do forget end", new[] { "OnWakingUpLate" });
-                    ExpectHooks(ctx, "very_before customer_generate do forget end",
-                        new[] { "OnGenerateCustomerVeryEarly" });
-                    ExpectHooks(ctx, "very_after customer_generate do forget end",
-                        new[] { "OnGenerateCustomerVeryLate" });
-                }
-            });
-
-            cases.Add(new TestCase
-            {
-                Id = "C01b",
-                Description = "on 绑定该事件的全部时机（不同事件档数不同）",
-                Input = "on customer_generate do forget end …",
-                Body = ctx =>
-                {
-                    ExpectHooks(ctx, "on customer_generate do forget end", new[]
+                    ctx.True(result.Success, "无错误");
+                    ctx.Equal(3, result.Blocks.Count, "块数");
+                    for (int i = 0; i < result.Blocks.Count; i++)
                     {
-                        "OnGenerateCustomerVeryEarly", "OnGenerateCustomerEarly",
-                        "OnGenerateCustomerNormal", "OnGenerateCustomerLate",
-                        "OnGenerateCustomerVeryLate"
-                    });
-                    ExpectHooks(ctx, "on shutter_closed do forget end", new[]
-                    {
-                        "OnShutterClosedEarly", "OnShutterClosedLate"
-                    });
-                    ExpectHooks(ctx, "on game_loaded do forget end", new[]
-                    {
-                        "OnGameLoadedInit", "OnGameLoadedEarly",
-                        "OnGameLoadedNormal", "OnGameLoadedLate"
-                    });
-                    ExpectHooks(ctx, "on new_game_started do forget end",
-                        new[] { "OnNewGameStarted" });
-                    ExpectHooks(ctx, "on afterhour_event_started do forget end",
-                        new[] { "OnAfterhourEventStarted" });
-                }
-            });
+                        Block block = result.Blocks[i];
+                        ctx.Equal(1, block.Hooks.Count, "钩子数");
+                        ctx.Equal("test", block.Hooks.Hooks[0], "钩子名");
+                    }
+                }),
 
-            cases.Add(new TestCase
-            {
-                Id = "C01c",
-                Description = "init 只绑 game_loaded 的 Init 档",
-                Input = "init game_loaded do forget end",
-                Body = ctx =>
+                Case("C2-02", "未知事件报错并列出候选",
+                    "on no_such_event do\n take from back\nend", (ctx, result) =>
                 {
-                    ExpectHooks(ctx, "init game_loaded do forget end", new[] { "OnGameLoadedInit" });
-                    ExpectHooks(ctx, "before game_loaded do forget end", new[] { "OnGameLoadedEarly" });
-                    ExpectHooks(ctx, "after game_loaded do forget end", new[] { "OnGameLoadedLate" });
-                }
-            });
+                    ctx.False(result.Success, "有错误");
+                    ctx.True(HasMessage(result, "未知事件"), "提示未知事件");
+                }),
 
-            cases.Add(new TestCase
-            {
-                Id = "C01d",
-                Description = "on + 钩子全名精确绑定单个钩子",
-                Input = "on shutter_closed_late do forget end",
-                Body = ctx =>
+                Case("C2-03", "事件没有该时机时列出可用时机",
+                    "before new_game_started do\n take from back\nend", (ctx, result) =>
                 {
-                    ExpectHooks(ctx, "on shutter_closed_late do forget end",
-                        new[] { "OnShutterClosedLate" });
-                    ExpectHooks(ctx, "on game_loaded_init do forget end",
-                        new[] { "OnGameLoadedInit" });
-                    ExpectHooks(ctx, "on inventor_place_item_late do forget end",
-                        new[] { "OnPlaceInventorInventoryItemLate" });
-                }
-            });
+                    ctx.False(result.Success, "有错误");
+                    ctx.True(HasMessage(result, "没有时机"), "提示时机不支持");
+                }),
 
-            cases.Add(new TestCase
-            {
-                Id = "C01e",
-                Description = "中文事件名按附录 F 解析成基名",
-                Input = "before 关店 do forget end",
-                Body = ctx =>
+                Case("C2-04", "钩子全名只能配 on",
+                    "on shutter_closed_late do\n take from front\nend\nbefore shutter_closed_late do\n take from front\nend",
+                    (ctx, result) =>
                 {
-                    ExpectHooks(ctx, "before 关店 do forget end", new[] { "OnShutterClosedEarly" });
-                    ExpectHooks(ctx, "after 起床 do forget end", new[] { "OnWakingUpLate" });
-                }
-            });
+                    ctx.False(result.Success, "整体有错误");
+                    ctx.True(result.Blocks[0].IsValid, "第一个块有效");
+                    ctx.False(result.Blocks[1].IsValid, "第二个块无效");
+                    ctx.Equal("OnShutterClosedLate", result.Blocks[0].Hooks.Hooks[0], "全名钩子");
+                }),
 
-            // ---------------------------------------------------------------- C02 时机不合法
-
-            cases.Add(new TestCase
-            {
-                Id = "C02a",
-                Description = "事件没有该时机：init shutter_closed 报错并列出可用档",
-                Input = "init shutter_closed do forget end",
-                Body = ctx =>
+                Case("C2-05", "根容器不能写栏",
+                    "on test do\n take from front 0\nend", (ctx, result) =>
                 {
-                    CompileResult result = H.Compile("init shutter_closed do forget end");
-                    ctx.False(result.Success, "应编译失败");
-                    ctx.Equal(1, result.Diagnostics.Count, "诊断数：" + H.Errors(result));
-                    string text = result.Diagnostics[0].Message;
-                    ctx.Contains(text, "没有", "诊断内容");
-                    ctx.Contains(text, "'init'", "诊断内容");
-                    ctx.Contains(text, "可用时机", "诊断内容");
-                    ctx.Contains(text, "before", "候选档");
-                    ctx.Contains(text, "after", "候选档");
-                    ctx.False(result.File.Blocks[0].IsValid, "块应被标记为无效");
-                }
-            });
+                    ctx.False(result.Success, "有错误");
+                    ctx.True(HasMessage(result, "没有栏"), "提示栏错误");
+                }),
 
-            cases.Add(new TestCase
-            {
-                Id = "C02b",
-                Description = "game_loaded 没有 very_after；new_game_started 只有 on",
-                Input = "very_after game_loaded do forget end",
-                Body = ctx =>
+                Case("C2-06", "默认/default 只能作来源",
+                    "on test do\n put to 默认\nend", (ctx, result) =>
                 {
-                    CompileResult result = H.Compile("very_after game_loaded do forget end");
-                    ctx.False(result.Success, "应编译失败");
-                    ctx.Contains(result.Diagnostics[0].Message, "可用时机", "诊断内容");
-                    ctx.Contains(result.Diagnostics[0].Message, "init", "候选档");
+                    ctx.False(result.Success, "有错误");
+                    ctx.True(HasMessage(result, "只能作为来源"), "提示来源限制");
+                }),
 
-                    CompileResult onlyOn = H.Compile("before new_game_started do forget end");
-                    ctx.False(onlyOn.Success, "应编译失败");
-                    ctx.Contains(onlyOn.Diagnostics[0].Message, "可用时机", "诊断内容");
-                }
-            });
-
-            cases.Add(new TestCase
-            {
-                Id = "C02c",
-                Description = "未知事件报错并列出候选",
-                Input = "on shutter_close do forget end",
-                Body = ctx =>
+                Case("C2-07", "put 不能以 memory 为目标",
+                    "on test do\n put to memory\nend", (ctx, result) =>
                 {
-                    CompileResult result = H.Compile("on shutter_close do forget end");
-                    ctx.False(result.Success, "应编译失败");
-                    ctx.Contains(result.Diagnostics[0].Message, "未知事件", "诊断内容");
-                    ctx.Contains(result.Diagnostics[0].Message, "shutter_closed", "候选列表");
-                    ctx.Contains(result.Diagnostics[0].Message, "customer_generate", "候选列表");
-                    ctx.Contains(result.Diagnostics[0].Message, "shutter_closed_late", "全名提示");
-                }
-            });
+                    ctx.False(result.Success, "有错误");
+                }),
 
-            // ---------------------------------------------------------------- C03 根写栏
-
-            cases.Add(new TestCase
-            {
-                Id = "C03",
-                Description = "根容器写栏后缀报错（含中文根名）",
-                Input = "before waking_up do take from front chill end",
-                Body = ctx =>
+                Case("C2-08", "faucet/drain 只能出现在 pour 的正确一侧",
+                    "on test do\n take from faucet\nend\non test do\n pour drain into 瓶 from back\nend\non test do\n pour faucet into drain\nend",
+                    (ctx, result) =>
                 {
-                    CompileResult result = H.Compile("before waking_up do take from front chill end");
-                    ctx.False(result.Success, "应编译失败");
-                    ctx.Contains(result.Diagnostics[0].Message, "没有栏", "诊断内容");
-                    ctx.Contains(result.Diagnostics[0].Message, "chill", "诊断内容");
-                    ctx.False(result.File.Blocks[0].IsValid, "块应被标记为无效");
+                    ctx.False(result.Success, "有错误");
+                    ctx.True(HasMessage(result, "只能作为 pour 的来源"), "faucet 位置");
+                    ctx.True(HasMessage(result, "只能作 pour 的目标"), "drain 位置");
+                    ctx.True(HasMessage(result, "faucet into drain"), "禁止组合");
+                }),
 
-                    CompileResult chinese = H.Compile("before waking_up do take from 前台 chill end");
-                    ctx.False(chinese.Success, "中文根名也应报错");
-                    ctx.Contains(chinese.Diagnostics[0].Message, "没有栏", "中文根诊断内容");
-
-                    CompileResult container = H.CompileOk("before waking_up do take from fridge chill end");
-                    ctx.True(container.File.Blocks[0].IsValid, "非根容器写栏应合法");
-                }
-            });
-
-            // ---------------------------------------------------------------- C06 反引号分类
-
-            cases.Add(new TestCase
-            {
-                Id = "C06",
-                Description = "反引号纯数字 = uid，非数字 = 内部 id（解析期分类）",
-                Input = "before waking_up do take `2865`, `kids_backpack` from front end",
-                Body = ctx =>
+                Case("C2-09", "cell auto/keep 只能写在目标地址",
+                    "on test do\n take from back cell auto\nend", (ctx, result) =>
                 {
-                    CompileResult result = H.CompileOk(
-                        "before waking_up do take `2865`, `kids_backpack` from front end");
-                    TakeStatement take = (TakeStatement)result.File.Blocks[0].Statements[0];
-                    ctx.True(take.What.Items[0].IsUid, "纯数字按 uid");
-                    ctx.Equal(NameKind.Backtick, take.What.Items[0].Kind, "uid 仍走内部身份档");
-                    ctx.False(take.What.Items[1].IsUid, "非数字按内部 id");
-                }
-            });
+                    ctx.False(result.Success, "有错误");
+                    ctx.True(HasMessage(result, "只用于目标地址"), "提示来源 cell");
+                }),
 
-            // ---------------------------------------------------------------- C07 pour 非法组合
-
-            cases.Add(new TestCase
-            {
-                Id = "C07",
-                Description = "pour 非法组合与缺少 to",
-                Input = "before waking_up do pour from faucet to drain end",
-                Body = ctx =>
+                Case("C2-10", "中文根名规范化成内部名",
+                    "on test do\n take from 后台 to 展示柜\nend", (ctx, result) =>
                 {
-                    CompileResult cross = H.Compile("before waking_up do pour from faucet to drain end");
-                    ctx.False(cross.Success, "from faucet to drain 应报错");
-                    ctx.Contains(cross.Diagnostics[0].Message, "禁止", "诊断内容");
-                    ctx.Contains(cross.Diagnostics[0].Message, "drain", "诊断内容");
+                    ctx.True(result.Success, "无错误");
+                    var take = (Take)result.Blocks[0].Statements[0];
+                    ctx.Equal("back", take.Source.From[0].Name.Text, "后台 → back");
+                    ctx.Equal("showcase", take.To[0].Name.Text, "展示柜 → showcase");
+                }),
 
-                    CompileResult toFaucet = H.Compile("before waking_up do pour from #BOTTLE_TAG to faucet end");
-                    ctx.False(toFaucet.Success, "to faucet 应报错");
-                    ctx.Contains(toFaucet.Diagnostics[0].Message, "目标不能是 faucet", "诊断内容");
+                Case("C2-11", "pour 源目标不能是同一个容器",
+                    "on test do\n pour 瓶 from back into 瓶 from back\nend", (ctx, result) =>
+                {
+                    ctx.False(result.Success, "有错误");
+                    ctx.True(HasMessage(result, "同一个容器"), "提示同容器");
+                }),
 
-                    CompileResult fromDrain = H.Compile("before waking_up do pour from drain to #BOTTLE_TAG end");
-                    ctx.False(fromDrain.Success, "from drain 应报错");
-                    ctx.Contains(fromDrain.Diagnostics[0].Message, "源不能是 drain", "诊断内容");
+                Case("C2-12", "完整脚本无错误",
+                    "after shutter_closed when day >= 10 do\n take 5 max by value contraband from front where value >= 200 to hidden cell 2 3\nend\non waking_up do\n within back do\n take 5 per from #BACKPACK_TAG with free >= 4\n put to showcase\n end\nend",
+                    (ctx, result) =>
+                {
+                    ctx.True(result.Success, "无错误");
+                    ctx.Equal(2, result.ValidBlocks().Count, "两个有效块");
+                }),
 
-                    CompileResult same = H.Compile("before waking_up do pour from front to front end");
-                    ctx.False(same.Success, "源与目标相同应报错");
-                    ctx.Contains(same.Diagnostics[0].Message, "同一个容器", "诊断内容");
-
-                    CompileResult missing = H.Compile("before waking_up do pour from front end");
-                    ctx.False(missing.Success, "缺少 to 应报错");
-                    ctx.Contains(missing.Diagnostics[0].Message, "缺少 'to'", "诊断内容");
-
-                    CompileResult legal = H.CompileOk("before waking_up do pour from faucet to #BOTTLE_TAG end");
-                    ctx.True(legal.File.Blocks[0].IsValid, "faucet 作为源合法");
-                }
-            });
-
-            return cases;
+                Case("C2-13", "坏块损坏自身但不影响好块",
+                    "after shutter_closed do\n take 1 from inv\nend\nafter shutter_closed do\n totally bogus tokens\nend", (ctx, result) =>
+                {
+                    ctx.False(result.Success, "整体有错误");
+                    ctx.Equal(1, result.ValidBlocks().Count, "有效块数");
+                })
+            };
         }
 
-        private static void ExpectHooks(Ctx ctx, string source, string[] expected)
+        private static bool HasMessage(CompileResult result, string fragment)
         {
-            CompileResult result = H.CompileOk(source);
-            ctx.Equal(1, result.File.Blocks.Count, "块数（" + source + "）");
-            ctx.SameSet(expected, result.File.Blocks[0].Hooks.Hooks, "钩子集合（" + source + "）");
+            for (int i = 0; i < result.Diagnostics.Count; i++)
+            {
+                if (result.Diagnostics[i].Message.IndexOf(fragment, StringComparison.Ordinal) >= 0) return true;
+            }
+            return false;
+        }
+
+        private static TestCase Case(string id, string description, string source, Action<Ctx, CompileResult> body)
+        {
+            return new TestCase
+            {
+                Id = id,
+                Description = description,
+                Input = source,
+                Body = ctx =>
+                {
+                    CompileResult result = new Compiler().Compile(source, "lang2.pssh");
+                    body(ctx, result);
+                }
+            };
         }
     }
 }

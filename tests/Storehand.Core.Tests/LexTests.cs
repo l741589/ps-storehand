@@ -29,7 +29,7 @@ namespace Storehand.Core.Tests
                 Input = commentSource,
                 Body = ctx =>
                 {
-                    LexResult lex = Lexer.Tokenize(commentSource, H.FilePath);
+                    LexResult lex = Lexer.Tokenize(commentSource, "test.pssh");
                     ctx.Equal(0, lex.Diagnostics.Count, "词法诊断数");
                     ctx.Equal(2, lex.Tokens[0].Line, "第一个 token 的行号");
                     ctx.Equal(1, lex.Tokens[0].Column, "第一个 token 的列号");
@@ -40,14 +40,6 @@ namespace Storehand.Core.Tests
                         ctx.NotContains(token.Text, "行尾注释", "注释内容不应进入 token 流");
                     }
 
-                    ScriptFile file = H.Parse(commentSource);
-                    ctx.Equal(0, file.Diagnostics.Count, "解析诊断数：" + H.Errors(file));
-                    Block block = H.OnlyBlock(file);
-                    ctx.Equal(2, block.Line, "块行号");
-                    TakeStatement take = H.Statement<TakeStatement>(file, 0);
-                    ctx.Equal(5, take.Count.HasValue ? take.Count.Value : -1, "数量");
-                    ctx.Equal(NameKind.Quoted, take.What.Items[0].Kind, "选择器核心类型");
-                    ctx.Equal("a -- b", take.What.Items[0].Text, "字符串内容保留 --");
                 }
             });
 
@@ -60,7 +52,7 @@ namespace Storehand.Core.Tests
                 Input = escapeSource,
                 Body = ctx =>
                 {
-                    LexResult lex = Lexer.Tokenize(escapeSource, H.FilePath);
+                    LexResult lex = Lexer.Tokenize(escapeSource, "test.pssh");
                     ctx.Equal(0, lex.Diagnostics.Count, "词法诊断数");
                     ctx.Equal(3, lex.Tokens.Count, "token 数（两个字符串 + EOF）");
                     ctx.Equal(TokenKind.String, lex.Tokens[0].Kind, "第一个 token 类型");
@@ -79,7 +71,7 @@ namespace Storehand.Core.Tests
                 Input = brokenString,
                 Body = ctx =>
                 {
-                    LexResult lex = Lexer.Tokenize(brokenString, H.FilePath);
+                    LexResult lex = Lexer.Tokenize(brokenString, "test.pssh");
                     ctx.Equal(1, lex.Diagnostics.Count, "词法诊断数");
                     ctx.Contains(lex.Diagnostics[0].Message, "结束引号", "诊断内容");
                     ctx.Equal(1, lex.Diagnostics[0].Line, "诊断行号");
@@ -94,11 +86,11 @@ namespace Storehand.Core.Tests
             cases.Add(new TestCase
             {
                 Id = "P02",
-                Description = "词法/语法：中文标识符与中文名裸写",
+                Description = "词法：中文标识符与中文名裸写",
                 Input = chineseSource,
                 Body = ctx =>
                 {
-                    LexResult lex = Lexer.Tokenize(chineseSource, H.FilePath);
+                    LexResult lex = Lexer.Tokenize(chineseSource, "test.pssh");
                     ctx.Equal(0, lex.Diagnostics.Count, "词法诊断数");
 
                     var names = new StringBuilder();
@@ -110,13 +102,6 @@ namespace Storehand.Core.Tests
                     ctx.Contains(names.ToString(), "违禁品", "中文物品名是 NAME token");
                     ctx.Contains(names.ToString(), "前台", "中文地址名是 NAME token");
 
-                    ScriptFile file = H.Parse(chineseSource);
-                    ctx.Equal(0, file.Diagnostics.Count, "解析诊断数：" + H.Errors(file));
-                    Block block = H.OnlyBlock(file);
-                    ctx.Equal("关店", block.Trigger.Events[0].Name, "事件名");
-                    TakeStatement take = H.Statement<TakeStatement>(file, 0);
-                    ctx.Equal("违禁品", take.What.Items[0].Text, "物品名");
-                    ctx.Equal("前台", take.From[0].Name.Text, "地址名");
                 }
             });
 
@@ -131,7 +116,7 @@ namespace Storehand.Core.Tests
                 Input = tightSource,
                 Body = ctx =>
                 {
-                    LexResult lex = Lexer.Tokenize(tightSource, H.FilePath);
+                    LexResult lex = Lexer.Tokenize(tightSource, "test.pssh");
                     ctx.Equal(0, lex.Diagnostics.Count, "词法诊断数");
                     ctx.Equal(7, lex.Tokens.Count, "token 数");
 
@@ -153,21 +138,6 @@ namespace Storehand.Core.Tests
                 }
             });
 
-            const string spacedModifier = "before waking_up do\n    take from fridge #FRIDGE_TAG\nend";
-
-            cases.Add(new TestCase
-            {
-                Id = "P03b",
-                Description = "语法：修饰词与核心词之间有空格时报错",
-                Input = spacedModifier,
-                Body = ctx =>
-                {
-                    ScriptFile file = H.Parse(spacedModifier);
-                    ctx.Equal(1, file.Diagnostics.Count, "诊断数：" + H.Errors(file));
-                    ctx.Contains(file.Diagnostics[0].Message, "紧贴", "诊断内容");
-                    ctx.Equal(0, file.Blocks.Count, "坏块不应产出");
-                }
-            });
 
             // ---------------------------------------------------------------- P13 字面量
 
@@ -180,7 +150,7 @@ namespace Storehand.Core.Tests
                 Input = literalSource,
                 Body = ctx =>
                 {
-                    LexResult lex = Lexer.Tokenize(literalSource, H.FilePath);
+                    LexResult lex = Lexer.Tokenize(literalSource, "test.pssh");
                     ctx.Equal(0, lex.Diagnostics.Count, "词法诊断数");
                     ctx.Equal(11, lex.Tokens.Count, "token 数（10 个字面量 + EOF）");
 

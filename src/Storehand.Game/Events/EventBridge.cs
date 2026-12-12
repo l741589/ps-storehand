@@ -5,22 +5,54 @@ using Storehand.Game;
 namespace Storehand.Events
 {
     /// <summary>
-    /// Subscribes to the zero-argument ModHook delegates through the game's own ModReflect API.
-    /// Raw System.Reflection was rejected by the MOD scanner ("新版本未通过模组扫描检查"),
-    /// so every member access goes through ModReflect, which is the sanctioned path.
+    /// Subscribes to the 32 ModHook delegates of SCRIPT_SPEC v0.39 through the game's own
+    /// ModReflect API. Raw System.Reflection was rejected by the MOD scanner
+    /// ("新版本未通过模组扫描检查"), so every member access goes through ModReflect.
     /// </summary>
     internal sealed class EventBridge
     {
-        // Only zero-argument hooks are wired here; arg-carrying hooks (customers, inventor,
-        // afterhour) need matching generic delegates and come later.
-        internal static readonly string[] HookNames =
+        private static readonly string[] ZeroArgHooks =
         {
             "OnGameLoadedInit", "OnGameLoadedEarly", "OnGameLoadedNormal", "OnGameLoadedLate",
             "OnShutterOpenedEarly", "OnShutterOpenedLate", "OnShutterClosedEarly", "OnShutterClosedLate",
             "OnGoingSleepEarly", "OnGoingSleepLate", "OnWakingUpEarly", "OnWakingUpLate",
             "OnLeavingStoreEarly", "OnLeavingStoreLate", "OnReturningStoreEarly", "OnReturningStoreLate",
-            "OnHandlingNightlyServicesEarly", "OnHandlingNightlyServicesLate", "OnLootTablesLoaded"
+            "OnHandlingNightlyServicesEarly", "OnHandlingNightlyServicesLate"
         };
+
+        private static readonly string[] CustomerHooks =
+        {
+            "OnGenerateCustomerVeryEarly", "OnGenerateCustomerEarly", "OnGenerateCustomerNormal",
+            "OnGenerateCustomerLate", "OnGenerateCustomerVeryLate"
+        };
+
+        private static readonly string[] InventorHooks =
+        {
+            "OnPlaceInventorInventoryItemEarly", "OnPlaceInventorInventoryItemLate"
+        };
+
+        private static readonly string[] ArriveHooks = { "OnAfterhourArriveEarly", "OnAfterhourArriveLate" };
+        private static readonly string[] LeaveHooks = { "OnAfterhourLeaveEarly", "OnAfterhourLeaveLate" };
+        private static readonly string[] EventStartHooks = { "OnAfterhourEventStarted" };
+        private static readonly string[] EventEndHooks = { "OnAfterhourEventEnded" };
+        private static readonly string[] NewGameHooks = { "OnNewGameStarted" };
+
+        /// <summary>All 32 hooks of appendix A (19 zero-argument + 13 argument-carrying).</summary>
+        internal static readonly string[] HookNames = BuildHookNames();
+
+        private static string[] BuildHookNames()
+        {
+            var names = new List<string>();
+            names.AddRange(ZeroArgHooks);
+            names.AddRange(CustomerHooks);
+            names.AddRange(InventorHooks);
+            names.AddRange(ArriveHooks);
+            names.AddRange(LeaveHooks);
+            names.AddRange(EventStartHooks);
+            names.AddRange(EventEndHooks);
+            names.AddRange(NewGameHooks);
+            return names.ToArray();
+        }
 
         private readonly Dictionary<string, Delegate> _subscribed = new Dictionary<string, Delegate>();
         private ModHook _hook;
@@ -40,24 +72,61 @@ namespace Storehand.Events
                 return 0;
             }
 
-            for (int i = 0; i < HookNames.Length; i++)
+            for (int i = 0; i < ZeroArgHooks.Length; i++)
             {
-                string name = HookNames[i];
+                string name = ZeroArgHooks[i];
                 if (!TryGet(name, out Delegate current)) continue;
-
                 string captured = name;
                 Action handler = () => onEvent(captured);
-                try
-                {
-                    ModReflect.Set(_hook, name, Delegate.Combine(current, handler));
-                    _subscribed[name] = handler;
-                }
-                catch (Exception e)
-                {
-                    ShLog.Warn("subscribe " + name + ": " + e.Message);
-                }
+                Combine(name, current, handler);
             }
+
+            Subscribe1<StoreClientManager>(CustomerHooks, onEvent);
+            Subscribe1<List<GameItem>>(InventorHooks, onEvent);
+            Subscribe1<string>(ArriveHooks, onEvent);
+            Subscribe1<string>(LeaveHooks, onEvent);
+            Subscribe1<string>(NewGameHooks, onEvent);
+            Subscribe2<string, string>(EventStartHooks, onEvent);
+            Subscribe2<string, string>(EventEndHooks, onEvent);
+
             return _subscribed.Count;
+        }
+
+        private void Subscribe1<T>(string[] names, Action<string> onEvent)
+        {
+            for (int i = 0; i < names.Length; i++)
+            {
+                string name = names[i];
+                if (!TryGet(name, out Delegate current)) continue;
+                string captured = name;
+                Action<T> handler = value => onEvent(captured);
+                Combine(name, current, handler);
+            }
+        }
+
+        private void Subscribe2<T1, T2>(string[] names, Action<string> onEvent)
+        {
+            for (int i = 0; i < names.Length; i++)
+            {
+                string name = names[i];
+                if (!TryGet(name, out Delegate current)) continue;
+                string captured = name;
+                Action<T1, T2> handler = (a, b) => onEvent(captured);
+                Combine(name, current, handler);
+            }
+        }
+
+        private void Combine(string name, Delegate current, Delegate handler)
+        {
+            try
+            {
+                ModReflect.Set(_hook, name, Delegate.Combine(current, handler));
+                _subscribed[name] = handler;
+            }
+            catch (Exception e)
+            {
+                ShLog.Warn("subscribe " + name + ": " + e.Message);
+            }
         }
 
         public int Unsubscribe()

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-using Storehand.Core.Lang;
 
 namespace Storehand.Core.Tests
 {
@@ -122,169 +121,6 @@ namespace Storehand.Core.Tests
         }
     }
 
-    internal static class Check
-    {
-        public static T Type<T>(object value, string what) where T : class
-        {
-            T typed = value as T;
-            if (typed == null)
-            {
-                throw new AssertFailed(what + "：期望类型 " + typeof(T).Name + "，实际 " +
-                                       (value == null ? "<null>" : value.GetType().Name));
-            }
-            return typed;
-        }
-    }
-
-    /// <summary>Shared helpers for building and asserting scripts.</summary>
-    internal static class H
-    {
-        public const string FilePath = "test.pssh";
-
-        public static ScriptFile Parse(string source)
-        {
-            return Parser.Parse(source, FilePath);
-        }
-
-        public static CompileResult Compile(string source)
-        {
-            return new Compiler().Compile(source, FilePath);
-        }
-
-        public static string Errors(ScriptFile file)
-        {
-            var parts = new List<string>();
-            for (int i = 0; i < file.Diagnostics.Count; i++)
-            {
-                if (file.Diagnostics[i].Severity == DiagnosticSeverity.Error)
-                {
-                    parts.Add(file.Diagnostics[i].ToString());
-                }
-            }
-            return string.Join(" | ", parts.ToArray());
-        }
-
-        public static string Errors(CompileResult result)
-        {
-            var parts = new List<string>();
-            for (int i = 0; i < result.Diagnostics.Count; i++)
-            {
-                if (result.Diagnostics[i].Severity == DiagnosticSeverity.Error)
-                {
-                    parts.Add(result.Diagnostics[i].ToString());
-                }
-            }
-            return string.Join(" | ", parts.ToArray());
-        }
-
-        public static ScriptFile ParseOk(string source)
-        {
-            ScriptFile file = Parse(source);
-            if (file.Diagnostics.Count != 0)
-            {
-                throw new AssertFailed("期望 0 条诊断，实际：" + Errors(file));
-            }
-            return file;
-        }
-
-        public static CompileResult CompileOk(string source)
-        {
-            CompileResult result = Compile(source);
-            if (!result.Success)
-            {
-                throw new AssertFailed("期望编译成功，实际：" + Errors(result));
-            }
-            return result;
-        }
-
-        public static Block OnlyBlock(ScriptFile file)
-        {
-            if (file.Blocks.Count != 1)
-            {
-                throw new AssertFailed("期望 1 个块，实际 " + file.Blocks.Count +
-                                       "；诊断：" + Errors(file));
-            }
-            return file.Blocks[0];
-        }
-
-        public static T Statement<T>(ScriptFile file, int index) where T : Statement
-        {
-            Block block = OnlyBlock(file);
-            if (index < 0 || index >= block.Statements.Count)
-            {
-                throw new AssertFailed("语句数不足：期望至少 " + (index + 1) + " 条，实际 " +
-                                       block.Statements.Count);
-            }
-            Statement statement = block.Statements[index];
-            T typed = statement as T;
-            if (typed == null)
-            {
-                throw new AssertFailed("第 " + index + " 条语句：期望类型 " + typeof(T).Name +
-                                       "，实际 " + statement.GetType().Name);
-            }
-            return typed;
-        }
-
-        public static string InBlock(string body)
-        {
-            return "before waking_up do\n" + body + "\nend";
-        }
-
-        public static string InBlock(string trigger, string body)
-        {
-            return trigger + " do\n" + body + "\nend";
-        }
-
-        public static CondCompare Comparison(Cond cond, string fieldName)
-        {
-            foreach (CondCompare comparison in ConditionShape.Comparisons(cond))
-            {
-                if (string.Equals(comparison.Path.Name, fieldName, StringComparison.Ordinal))
-                {
-                    return comparison;
-                }
-            }
-            throw new AssertFailed("条件里找不到字段 " + fieldName + " 的比较");
-        }
-    }
-
-    internal static class ConditionShape
-    {
-        public static List<CondCompare> Comparisons(Cond cond)
-        {
-            var result = new List<CondCompare>();
-            Walk(cond, result);
-            return result;
-        }
-
-        private static void Walk(Cond cond, List<CondCompare> result)
-        {
-            if (cond == null) return;
-            var and = cond as CondAnd;
-            if (and != null)
-            {
-                Walk(and.Left, result);
-                Walk(and.Right, result);
-                return;
-            }
-            var or = cond as CondOr;
-            if (or != null)
-            {
-                Walk(or.Left, result);
-                Walk(or.Right, result);
-                return;
-            }
-            var not = cond as CondNot;
-            if (not != null)
-            {
-                Walk(not.Inner, result);
-                return;
-            }
-            var comparison = cond as CondCompare;
-            if (comparison != null) result.Add(comparison);
-        }
-    }
-
     public static class Program
     {
         public static int Main(string[] args)
@@ -302,7 +138,6 @@ namespace Storehand.Core.Tests
             cases.AddRange(LexTests.Cases());
             cases.AddRange(ParserTests.Cases());
             cases.AddRange(CompilerTests.Cases());
-            cases.AddRange(ExecutorTests.Cases());
 
             int passed = 0;
             var failed = new List<string>();

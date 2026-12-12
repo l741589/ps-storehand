@@ -821,6 +821,11 @@ namespace Storehand.Game
                 ? Ok("E01", "hooks " + before + "→" + during + "→" + after + "（订阅/退订对称）")
                 : No("E01", "hooks " + before + "→" + during + "→" + after + " added=" + added + " removed=" + removed
                             + " | " + Storehand.Events.EventBridge.Probe()));
+
+            int named = Storehand.Events.EventBridge.HookNames.Length;
+            Add(suite, named == 32 && added == 32
+                ? Ok("E02", "32 个钩子全部订阅: " + named)
+                : No("E02", "钩子订阅不全: names=" + named + " added=" + added));
             return suite;
         }
 
@@ -897,7 +902,7 @@ namespace Storehand.Game
             var block = result.ValidBlocks()[0];
             var selector = new Storehand.Select.Selector();
             var mover = new Storehand.Select.Mover();
-            var executor = new Storehand.Exec.BlockExecutor(selector, mover, ProviderRuntime.Registry);
+            var executor = new Storehand.Game.BlockExecutor(selector, mover, ProviderRuntime.Registry);
             var run = executor.Run(block);
             GameItem moved = null;
             foreach (int uid in before)
@@ -968,6 +973,91 @@ namespace Storehand.Game
         private static GameItem FindAnyByUid(GameInventory inventory, int uid)
         {
             return FindByUid(inventory, uid);
+        }
+
+        private static Storehand.Game.BlockExecutor.RunResult RunInline(string script, string path)
+        {
+            var compiled = new Storehand.Core.Lang.Compiler().Compile(script, path);
+            var result = new Storehand.Game.BlockExecutor.RunResult();
+            if (!compiled.Success)
+            {
+                result.Stats.SkippedStatements = 1;
+                result.Stats.Notes.Add("inline 编译失败: " + compiled.Diagnostics[0]);
+                return result;
+            }
+            var executor = new Storehand.Game.BlockExecutor(
+                new Storehand.Select.Selector(), new Storehand.Select.Mover(), ProviderRuntime.Registry);
+            Storehand.Game.BlockExecutor.RunResult run = executor.Run(compiled.ValidBlocks()[0]);
+            return run;
+        }
+
+        private static GameItem FindFirstItem(Predicate<GameItem> predicate, out string rootName)
+        {
+            rootName = null;
+            var selector = new Storehand.Select.Selector();
+            List<GameItem> items = selector.AllLiveItemsGraph();
+            for (int i = 0; i < items.Count; i++)
+            {
+                GameItem item = items[i];
+                if (item == null || !predicate(item)) continue;
+                string root = RootName(selector, item);
+                if (root == null) continue;
+                rootName = root;
+                return item;
+            }
+            return null;
+        }
+
+        private static string RootName(Storehand.Select.Selector selector, GameItem item)
+        {
+            if (selector == null || item == null) return null;
+            foreach (var pair in selector.Roots)
+            {
+                GameInventory inventory = pair.Value;
+                if (inventory == null || inventory.childItems == null) continue;
+                for (int i = 0; i < inventory.childItems.Count; i++)
+                {
+                    if (ReferenceEquals(inventory.childItems[i], item)) return pair.Key;
+                }
+            }
+            return null;
+        }
+
+        private static bool HasChildren(GameItem item)
+        {
+            GameInventory inventory = Storehand.Select.Selector.InventoryOf(item);
+            return inventory != null && inventory.childItems != null && inventory.childItems.Count > 0;
+        }
+
+        private static bool FindUsePair(out GameItem source, out string sourceRoot, out GameItem target, out string targetRoot)
+        {
+            source = null;
+            sourceRoot = null;
+            target = null;
+            targetRoot = null;
+            var selector = new Storehand.Select.Selector();
+            List<GameItem> items = selector.AllLiveItemsGraph();
+            for (int a = 0; a < items.Count; a++)
+            {
+                GameItem candidate = items[a];
+                if (candidate == null) continue;
+                string candidateRoot = RootName(selector, candidate);
+                if (candidateRoot == null) continue;
+                for (int b = 0; b < items.Count; b++)
+                {
+                    GameItem other = items[b];
+                    if (other == null || ReferenceEquals(candidate, other)) continue;
+                    if (!candidate.CanTarget(other) || !candidate.MayTarget(other)) continue;
+                    string otherRoot = RootName(selector, other);
+                    if (otherRoot == null) continue;
+                    source = candidate;
+                    sourceRoot = candidateRoot;
+                    target = other;
+                    targetRoot = otherRoot;
+                    return true;
+                }
+            }
+            return false;
         }
 
         // ---------------------------------------------------------------- e2e
@@ -1060,7 +1150,7 @@ namespace Storehand.Game
 
             long sourceBefore = LiquidTotal(source);
             long targetBefore = LiquidTotal(target);
-            string script = "after shutter_closed do\n    pour from `" + source.uniqueId + "` to `" + target.uniqueId + "`\nend";
+            string script = "after shutter_closed do\n    pour `" + source.uniqueId + "` into `" + target.uniqueId + "`\nend";
             var compiled = new Storehand.Core.Lang.Compiler().Compile(script, "pour.pssh");
             if (!compiled.Success)
             {
@@ -1068,7 +1158,7 @@ namespace Storehand.Game
                 return suite;
             }
 
-            var executor = new Storehand.Exec.BlockExecutor(
+            var executor = new Storehand.Game.BlockExecutor(
                 new Storehand.Select.Selector(),
                 new Storehand.Select.Mover(),
                 ProviderRuntime.Registry);
@@ -1316,7 +1406,7 @@ namespace Storehand.Game
             var suite = new SuiteResult { Name = "r" };
             var selector = new Storehand.Select.Selector();
             var mover = new Storehand.Select.Mover();
-            var executor = new Storehand.Exec.BlockExecutor(selector, mover, ProviderRuntime.Registry);
+            var executor = new Storehand.Game.BlockExecutor(selector, mover, ProviderRuntime.Registry);
             List<GameItem> items = selector.AllLiveItemsGraph();
 
             GameItem source = null;
@@ -1349,7 +1439,7 @@ namespace Storehand.Game
             long room = TagLong(empty, "LIQUID_CONTAINER_CAPACITY") - emptyBefore;
             long expected = Math.Min(sourceBefore, room);
 
-            string script = "pour from `" + source.uniqueId + "` to `" + empty.uniqueId + "`";
+            string script = "pour `" + source.uniqueId + "` into `" + empty.uniqueId + "`";
             string summary;
             bool ran = RunPourScript(executor, script, out summary);
             long sourceAfter = LiquidTotal(source);
@@ -1360,14 +1450,14 @@ namespace Storehand.Game
                            + " 目标 " + emptyBefore + "→" + emptyAfter + " 期望 " + expected));
 
             // restore
-            RunPourScript(executor, "pour from `" + empty.uniqueId + "` to `" + source.uniqueId + "`", out summary);
+            RunPourScript(executor, "pour `" + empty.uniqueId + "` into `" + source.uniqueId + "`", out summary);
 
             // R03: full target refuses
             if (full != null && !ReferenceEquals(full, source))
             {
                 long before = LiquidTotal(source);
                 long fullBefore = LiquidTotal(full);
-                RunPourScript(executor, "pour from `" + source.uniqueId + "` to `" + full.uniqueId + "`", out summary);
+                RunPourScript(executor, "pour `" + source.uniqueId + "` into `" + full.uniqueId + "`", out summary);
                 bool ok = LiquidTotal(source) == before && LiquidTotal(full) == fullBefore;
                 Add(suite, ok ? Ok("R03", "满容器被跳过") : No("R03", "满容器仍接收: " + summary));
             }
@@ -1378,18 +1468,18 @@ namespace Storehand.Game
 
             // R04: empty source refuses
             long emptySourceBefore = LiquidTotal(empty);
-            RunPourScript(executor, "pour from `" + empty.uniqueId + "` to `" + source.uniqueId + "`", out summary);
+            RunPourScript(executor, "pour `" + empty.uniqueId + "` into `" + source.uniqueId + "`", out summary);
             Add(suite, LiquidTotal(empty) == emptySourceBefore
                 ? Ok("R04", "空源被跳过")
                 : No("R04", "空源发生转移: " + summary));
 
             // R07: to drain empties the source
-            RunPourScript(executor, "pour from `" + source.uniqueId + "` to drain", out summary);
+            RunPourScript(executor, "pour `" + source.uniqueId + "` into drain", out summary);
             bool drained = LiquidTotal(source) == 0;
             Add(suite, drained ? Ok("R07", "to drain 清空源") : No("R07", "drain 未清空: " + summary));
 
             // R05: faucet fills an empty container
-            RunPourScript(executor, "pour from faucet to `" + source.uniqueId + "`", out summary);
+            RunPourScript(executor, "pour faucet into `" + source.uniqueId + "`", out summary);
             long refilled = LiquidTotal(source);
             Add(suite, refilled > 0
                 ? Ok("R05", "faucet 灌装 " + refilled + " 单位")
@@ -1398,7 +1488,7 @@ namespace Storehand.Game
             // R12: pour does not enter the queue; forget does not undo it
             long beforePour = LiquidTotal(source);
             string block = "after shutter_closed do\n"
-                           + "    pour from `" + source.uniqueId + "` to `" + empty.uniqueId + "`\n"
+                           + "    pour `" + source.uniqueId + "` into `" + empty.uniqueId + "`\n"
                            + "    forget\n"
                            + "    put to back\n"
                            + "end";
@@ -1418,7 +1508,7 @@ namespace Storehand.Game
             }
 
             // restore what is left back to the original source
-            RunPourScript(executor, "pour from `" + empty.uniqueId + "` to `" + source.uniqueId + "`", out summary);
+            RunPourScript(executor, "pour `" + empty.uniqueId + "` into `" + source.uniqueId + "`", out summary);
 
             // R02: target already holds liquid — totals stay within capacity and source shrinks
             GameItem smallFull = null;
@@ -1438,18 +1528,18 @@ namespace Storehand.Game
             if (smallFull != null && bigEmpty != null && !ReferenceEquals(smallFull, bigEmpty)
                 && LiquidTotal(source) > 0)
             {
-                RunPourScript(executor, "pour from `" + smallFull.uniqueId + "` to `" + bigEmpty.uniqueId + "`", out summary);
+                RunPourScript(executor, "pour `" + smallFull.uniqueId + "` into `" + bigEmpty.uniqueId + "`", out summary);
                 long bigCapacity = TagLong(bigEmpty, "LIQUID_CONTAINER_CAPACITY");
                 long bigBefore = LiquidTotal(bigEmpty);
                 long sourceBeforeR02 = LiquidTotal(source);
-                RunPourScript(executor, "pour from `" + source.uniqueId + "` to `" + bigEmpty.uniqueId + "`", out summary);
+                RunPourScript(executor, "pour `" + source.uniqueId + "` into `" + bigEmpty.uniqueId + "`", out summary);
                 long bigAfter = LiquidTotal(bigEmpty);
                 bool ok = bigAfter <= bigCapacity && bigAfter >= bigBefore
                           && LiquidTotal(source) <= sourceBeforeR02;
                 Add(suite, ok
                     ? Ok("R02", "目标已有液体时叠加: " + bigBefore + "→" + bigAfter + "/" + bigCapacity)
                     : No("R02", "叠加异常: " + bigBefore + "→" + bigAfter + "/" + bigCapacity + " " + summary));
-                RunPourScript(executor, "pour from `" + bigEmpty.uniqueId + "` to `" + smallFull.uniqueId + "`", out summary);
+                RunPourScript(executor, "pour `" + bigEmpty.uniqueId + "` into `" + smallFull.uniqueId + "`", out summary);
             }
             else
             {
@@ -1459,10 +1549,10 @@ namespace Storehand.Game
             // R08: illegal faucet/drain combinations must fail at compile time
             string[] illegal =
             {
-                "pour from faucet to drain",
-                "pour from drain to `" + source.uniqueId + "`",
-                "pour from `" + source.uniqueId + "` to faucet",
-                "pour from `" + source.uniqueId + "` to `" + source.uniqueId + "`"
+                "pour faucet into drain",
+                "pour drain into `" + source.uniqueId + "`",
+                "pour `" + source.uniqueId + "` into faucet",
+                "pour `" + source.uniqueId + "` into `" + source.uniqueId + "`"
             };
             int rejected = 0;
             for (int i = 0; i < illegal.Length; i++)
@@ -1475,7 +1565,7 @@ namespace Storehand.Game
                 : No("R08", "有 " + (illegal.Length - rejected) + " 种非法组合未被拒绝"));
 
             // R09: a non-liquid container as target is skipped
-            if (LiquidTotal(source) == 0) RunPourScript(executor, "pour from faucet to `" + source.uniqueId + "`", out summary);
+            if (LiquidTotal(source) == 0) RunPourScript(executor, "pour faucet into `" + source.uniqueId + "`", out summary);
             GameItem nonLiquid = null;
             for (int i = 0; i < items.Count; i++)
             {
@@ -1489,7 +1579,7 @@ namespace Storehand.Game
             if (nonLiquid != null && LiquidTotal(source) > 0)
             {
                 long before = LiquidTotal(source);
-                RunPourScript(executor, "pour from `" + source.uniqueId + "` to `" + nonLiquid.uniqueId + "`", out summary);
+                RunPourScript(executor, "pour `" + source.uniqueId + "` into `" + nonLiquid.uniqueId + "`", out summary);
                 Add(suite, LiquidTotal(source) == before
                     ? Ok("R09", "非液体容器被跳过: " + nonLiquid.identifier)
                     : No("R09", "非液体容器发生了转移: " + summary));
@@ -1500,17 +1590,17 @@ namespace Storehand.Game
             }
 
             // R10: volume literals in `with` conditions (2L = 2,000,000 units)
-            if (LiquidTotal(source) == 0) RunPourScript(executor, "pour from faucet to `" + source.uniqueId + "`", out summary);
+            if (LiquidTotal(source) == 0) RunPourScript(executor, "pour faucet into `" + source.uniqueId + "`", out summary);
             if (LiquidTotal(source) > 0)
             {
                 long before = LiquidTotal(source);
-                string body = "pour from `" + source.uniqueId + "` with liquid >= 2L to `" + empty.uniqueId + "`";
+                string body = "pour `" + source.uniqueId + "` where liquid >= 2L into `" + empty.uniqueId + "`";
                 RunPourScript(executor, body, out summary);
                 bool moved = LiquidTotal(source) < before;
                 Add(suite, moved
                     ? Ok("R10", "2L 条件命中并转移: " + summary)
                     : No("R10", "2L 条件未命中: " + summary + " 源 " + before + "→" + LiquidTotal(source)));
-                RunPourScript(executor, "pour from `" + empty.uniqueId + "` to `" + source.uniqueId + "`", out summary);
+                RunPourScript(executor, "pour `" + empty.uniqueId + "` into `" + source.uniqueId + "`", out summary);
             }
             else
             {
@@ -1521,7 +1611,7 @@ namespace Storehand.Game
             return suite;
         }
 
-        private static bool RunPourScript(Storehand.Exec.BlockExecutor executor, string body, out string summary)
+        private static bool RunPourScript(Storehand.Game.BlockExecutor executor, string body, out string summary)
         {
             summary = "";
             string source = "after shutter_closed do\n    " + body + "\nend";
@@ -1571,7 +1661,7 @@ namespace Storehand.Game
             else
             {
                 var selector = new Storehand.Select.Selector();
-                var executor = new Storehand.Exec.BlockExecutor(selector, new Storehand.Select.Mover(), ProviderRuntime.Registry);
+                var executor = new Storehand.Game.BlockExecutor(selector, new Storehand.Select.Mover(), ProviderRuntime.Registry);
                 int sampleUid = sample.uniqueId;
                 string script = "after shutter_closed do\n"
                                 + "    take 1 * where size <= 4 from inv\n"
@@ -1631,6 +1721,162 @@ namespace Storehand.Game
             Add(suite, dailyBlocks >= 5 && ordered
                 ? Ok("I05", "daily.pssh 块按行号顺序: " + dailyBlocks + " 块")
                 : No("I05", "块顺序异常: daily=" + dailyBlocks + " ordered=" + ordered));
+
+            // I10: take … to moves directly, without touching memory
+            GameItem sample10 = inv != null ? FindMovableItem(inv, 4) : null;
+            if (sample10 != null && back != null)
+            {
+                int uid10 = sample10.uniqueId;
+                var compiled10 = new Storehand.Core.Lang.Compiler().Compile(
+                    "on test do\n take `" + uid10 + "` from inv to back\nend", "i10.pssh");
+                var ex10 = new Storehand.Game.BlockExecutor(
+                    new Storehand.Select.Selector(), new Storehand.Select.Mover(), ProviderRuntime.Registry);
+                var run10 = ex10.Run(compiled10.ValidBlocks()[0]);
+                GameItem moved10 = FindByUid(back, uid10);
+                Add(suite, run10.Stats.Moved >= 1 && moved10 != null
+                    ? Ok("I10", "take … to 直搬: " + run10.Stats.Summary)
+                    : No("I10", "直搬失败: " + run10.Stats.Summary));
+                if (moved10 != null) { string reason; new Storehand.Select.Mover().TryMove(moved10, inv, out reason); }
+            }
+            else
+            {
+                Add(suite, Skip("I10", "没有随身小件"));
+            }
+
+            // I11: within supplies the default source
+            if (back != null)
+            {
+                var compiled11 = new Storehand.Core.Lang.Compiler().Compile(
+                    "on test do\n within back do\n take 1 * where size <= 4\n end\nend", "i11.pssh");
+                var ex11 = new Storehand.Game.BlockExecutor(
+                    new Storehand.Select.Selector(), new Storehand.Select.Mover(), ProviderRuntime.Registry);
+                var run11 = ex11.Run(compiled11.ValidBlocks()[0]);
+                Add(suite, run11.Stats.Taken >= 1
+                    ? Ok("I11", "within 默认来源命中: " + run11.Stats.Summary)
+                    : No("I11", "within 未命中: " + run11.Stats.Summary));
+            }
+            else
+            {
+                Add(suite, Skip("I11", "没有后仓"));
+            }
+
+            // I12: pin on/off flips the native pinned state
+            GameItem sample12 = inv != null ? FindMovableItem(inv, 4) : null;
+            if (sample12 != null)
+            {
+                int uid12 = sample12.uniqueId;
+                var pinOn = new Storehand.Core.Lang.Compiler().Compile(
+                    "on test do\n pin `" + uid12 + "` from inv on\nend", "i12on.pssh");
+                new Storehand.Game.BlockExecutor(
+                    new Storehand.Select.Selector(), new Storehand.Select.Mover(), ProviderRuntime.Registry)
+                    .Run(pinOn.ValidBlocks()[0]);
+                bool pinned = ItemPinHelper.IsPinned(sample12);
+                var pinOff = new Storehand.Core.Lang.Compiler().Compile(
+                    "on test do\n pin `" + uid12 + "` from inv off\nend", "i12off.pssh");
+                new Storehand.Game.BlockExecutor(
+                    new Storehand.Select.Selector(), new Storehand.Select.Mover(), ProviderRuntime.Registry)
+                    .Run(pinOff.ValidBlocks()[0]);
+                bool unpinned = !ItemPinHelper.IsPinned(sample12);
+                Add(suite, pinned && unpinned
+                    ? Ok("I12", "pin on/off 生效")
+                    : No("I12", "pin 状态异常: on=" + pinned + " off=" + unpinned));
+            }
+            else
+            {
+                Add(suite, Skip("I12", "没有随身小件"));
+            }
+
+            // I13: the MOD-dispatched test event reaches its block
+            int reloaded = Storehand.Scripts.ScriptRuntime.Load();
+            int testMoved = Storehand.Scripts.ScriptRuntime.HandleEvent("test");
+            Add(suite, reloaded > 0 && testMoved >= 1
+                ? Ok("I13", "test 事件分派: moved=" + testMoved)
+                : No("I13", "test 事件未分派: blocked=" + reloaded + " moved=" + testMoved));
+
+            // I14–I17: item verbs reach the native calls (skip when no suitable object exists)
+            string verbRoot;
+            GameItem toggleItem = FindFirstItem(delegate (GameItem i) { return i.MayToggleSlotItem() && i.CanToggleSlotItem(); }, out verbRoot);
+            if (toggleItem != null)
+            {
+                string toggleScript = "on test do\n toggle `" + toggleItem.uniqueId + "` from " + verbRoot + "\nend";
+                var toggleRun = RunInline(toggleScript, "i14.pssh");
+                Add(suite, toggleRun.Stats.SkippedStatements == 0
+                    ? Ok("I14", "toggle 调用成功: " + toggleItem.identifier)
+                    : No("I14", "toggle 被跳过: " + toggleItem.identifier));
+                RunInline(toggleScript, "i14b.pssh");
+            }
+            else
+            {
+                Add(suite, Skip("I14", "没有可切换的机器"));
+            }
+
+            GameItem activateItem = FindFirstItem(delegate (GameItem i) { return i.MayActivateSlotItem() && i.CanActivateSlotItem(); }, out verbRoot);
+            if (activateItem != null)
+            {
+                var activateRun = RunInline("on test do\n activate `" + activateItem.uniqueId + "` from " + verbRoot + "\nend", "i15.pssh");
+                Add(suite, activateRun.Stats.SkippedStatements == 0
+                    ? Ok("I15", "activate 调用成功: " + activateItem.identifier)
+                    : No("I15", "activate 被跳过: " + activateItem.identifier));
+            }
+            else
+            {
+                Add(suite, Skip("I15", "没有可激活的物品"));
+            }
+
+            GameItem unloadItem = FindFirstItem(delegate (GameItem i) { return HasChildren(i); }, out verbRoot);
+            if (unloadItem != null)
+            {
+                var unloadRun = RunInline("on test do\n unload `" + unloadItem.uniqueId + "` from " + verbRoot + "\nend", "i16.pssh");
+                Add(suite, unloadRun.Stats.SkippedStatements == 0
+                    ? Ok("I16", "unload 调用成功: " + unloadItem.identifier)
+                    : No("I16", "unload 被跳过: " + unloadItem.identifier));
+            }
+            else
+            {
+                Add(suite, Skip("I16", "没有带内容的容器"));
+            }
+
+            GameItem useSource;
+            GameItem useTarget;
+            string useSourceRoot;
+            string useTargetRoot;
+            if (FindUsePair(out useSource, out useSourceRoot, out useTarget, out useTargetRoot))
+            {
+                string useScript = "on test do\n use `" + useSource.uniqueId + "` from " + useSourceRoot
+                                   + " on `" + useTarget.uniqueId + "` from " + useTargetRoot + "\nend";
+                var useRun = RunInline(useScript, "i17.pssh");
+                Add(suite, useRun.Stats.SkippedStatements == 0
+                    ? Ok("I17", "use … on 调用成功: " + useSource.identifier + " → " + useTarget.identifier)
+                    : No("I17", "use 被跳过: " + useSource.identifier));
+            }
+            else
+            {
+                Add(suite, Skip("I17", "没有可作用的物品对"));
+            }
+
+            // I18: `cell X Y` places the item at the requested grid cell
+            GameItem cellItem = inv != null ? FindMovableItem(inv, 4) : null;
+            if (cellItem == null || back == null)
+            {
+                Add(suite, Skip("I18", "随身没有小件"));
+            }
+            else
+            {
+                int cellUid = cellItem.uniqueId;
+                var cellRun = RunInline("on test do\n take `" + cellUid + "` from inv to back cell 2 0\nend", "i18.pssh");
+                GameItem cellMoved = FindByUid(back, cellUid);
+                GridShape cellShape = cellMoved != null ? (cellMoved.modifiedShape ?? cellMoved.shape) : null;
+                bool atCell = cellRun.Stats.Moved >= 1 && cellShape != null && cellShape.minX == 2 && cellShape.minY == 0;
+                Add(suite, atCell
+                    ? Ok("I18", "cell 2 0 落位生效: " + cellRun.Stats.Summary)
+                    : No("I18", "cell 落位失败: " + cellRun.Stats.Summary
+                                + (cellShape != null ? " at=" + cellShape.minX + "," + cellShape.minY : " no item")));
+                if (cellMoved != null)
+                {
+                    string cellReason;
+                    new Storehand.Select.Mover().TryMove(cellMoved, inv, out cellReason);
+                }
+            }
 
             // I07: a runtime exception disables only that block
             int activeBefore = Storehand.Scripts.ScriptRuntime.ActiveBlockCount;

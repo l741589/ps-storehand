@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using Storehand.Core.Lang;
+using Storehand.Core.Lang;
 using Storehand.Game;
 
 namespace Storehand.Scripts
 {
     /// <summary>
-    /// Loads and compiles .pssh files from the mod's scripts folder. Pure compilation only;
-    /// execution is the executor's job.
+    /// Loads and compiles .pssh files from the mod's scripts folder (SCRIPT_SPEC v0.39).
     /// </summary>
     internal static class ScriptLoader
     {

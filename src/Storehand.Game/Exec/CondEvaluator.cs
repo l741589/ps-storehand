@@ -1,0 +1,253 @@
+using System;
+using System.Text.RegularExpressions;
+using Storehand.Core.Fields;
+using Storehand.Core.Lang;
+using Storehand.Providers;
+
+namespace Storehand.Game
+{
+    /// <summary>
+    /// Evaluates `when` / `where` / `with` conditions against the field registry. Shared by the
+    /// runtime executor; kept separate from execution so the interpreter has no dependency on
+    /// the old block executor.
+    /// </summary>
+    internal sealed class CondEvaluator
+    {
+        private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
+        private readonly FieldRegistry _fields;
+
+        public CondEvaluator(FieldRegistry fields)
+        {
+            _fields = fields;
+        }
+
+        internal readonly struct EvalContext
+        {
+            public readonly FieldScope Scope;
+            public readonly GameItem Item;
+            public readonly GameItem Container;
+            public readonly int Depth;
+
+            public EvalContext(FieldScope scope, GameItem item, GameItem container, int depth)
+            {
+                Scope = scope;
+                Item = item;
+                Container = container;
+                Depth = depth;
+            }
+        }
+
+        public bool EvalWorld(Cond cond)
+        {
+            return Eval(cond, new EvalContext(FieldScope.World, null, null, 0));
+        }
+
+        public bool EvalItem(Cond cond, GameItem item)
+        {
+            if (item == null) return false;
+            return Eval(cond, new EvalContext(FieldScope.Item, item, null, 0));
+        }
+
+        public bool EvalContainer(Cond cond, GameInventory inventory)
+        {
+            if (inventory == null) return false;
+            GameItem owner = inventory.parent as GameItem;
+            return Eval(cond, new EvalContext(FieldScope.Container, null, owner, 0));
+        }
+
+        public bool Eval(Cond cond, in EvalContext ctx)
+        {
+            if (cond == null) return true;
+
+            var and = cond as CondAnd;
+            if (and != null) return Eval(and.Left, in ctx) && Eval(and.Right, in ctx);
+
+            var or = cond as CondOr;
+            if (or != null) return Eval(or.Left, in ctx) || Eval(or.Right, in ctx);
+
+            var not = cond as CondNot;
+            if (not != null) return !Eval(not.Inner, in ctx);
+
+            var cmp = cond as CondCompare;
+            if (cmp != null) return EvalCompare(cmp, in ctx);
+
+            var like = cond as CondLike;
+            if (like != null) return EvalLike(like, in ctx);
+
+            var regexp = cond as CondRegexp;
+            if (regexp != null) return EvalRegexp(regexp, in ctx);
+
+            var @in = cond as CondIn;
+            if (@in != null) return EvalIn(@in, in ctx);
+
+            return false;
+        }
+
+        private bool EvalCompare(CondCompare cmp, in EvalContext ctx)
+        {
+            FieldValue value;
+            if (!TryRead(cmp.Path, in ctx, out value)) return false;
+            if (cmp.ImplicitTrue) return ToBool(value);
+            return Compare(value, cmp.Op, cmp.Value);
+        }
+
+        private bool EvalLike(CondLike like, in EvalContext ctx)
+        {
+            FieldValue value;
+            if (!TryRead(like.Path, in ctx, out value)) return false;
+            string pattern = "^" + Regex.Escape(like.Pattern).Replace("%", ".*").Replace("_", ".") + "$";
+            return MatchString(value, pattern, true);
+        }
+
+        private bool EvalRegexp(CondRegexp regexp, in EvalContext ctx)
+        {
+            FieldValue value;
+            if (!TryRead(regexp.Path, in ctx, out value)) return false;
+            return MatchString(value, regexp.Pattern, false);
+        }
+
+        private bool EvalIn(CondIn @in, in EvalContext ctx)
+        {
+            FieldValue value;
+            if (!TryRead(@in.Path, in ctx, out value)) return false;
+            for (int i = 0; i < @in.Values.Length; i++)
+            {
+                if (Compare(value, CompareOp.Equal, @in.Values[i])) return true;
+            }
+            return false;
+        }
+
+        private bool TryRead(FieldPath path, in EvalContext ctx, out FieldValue value)
+        {
+            value = default(FieldValue);
+            if (path == null || path.IsEventField) return false;
+
+            FieldContext fctx = ctx.Scope == FieldScope.Container
+                ? FieldContext.ForContainer(ctx.Container, ctx.Depth)
+                : FieldContext.ForItem(ctx.Item, ctx.Depth);
+            if (ctx.Scope == FieldScope.World) fctx = FieldContext.World();
+
+            return _fields.TryGet(in fctx, path.Name, out value);
+        }
+
+        private static bool Compare(FieldValue field, CompareOp op, ValueLiteral literal)
+        {
+            if (literal == null) return false;
+
+            if (field.Kind == FieldKind.Set)
+            {
+                bool contains = SetContains(field, literal.Text);
+                switch (op)
+                {
+                    case CompareOp.Equal: return contains;
+                    case CompareOp.NotEqual: return !contains;
+                    default: return false;
+                }
+            }
+
+            if (field.Kind == FieldKind.Bool || literal.Kind == ValueKind.Bool)
+            {
+                bool expected = literal.Kind == ValueKind.Bool ? literal.BoolValue : true;
+                bool equal = field.Kind == FieldKind.Bool && field.BoolValue == expected;
+                switch (op)
+                {
+                    case CompareOp.NotEqual: return !equal;
+                    default: return equal;
+                }
+            }
+
+            if (field.Kind == FieldKind.String || literal.Kind == ValueKind.String || literal.Kind == ValueKind.Identifier)
+            {
+                string a = field.Kind == FieldKind.String ? field.StringValue : field.AsLong().ToString();
+                string b = literal.Text ?? string.Empty;
+                int cmp = string.CompareOrdinal(a, b);
+                return Apply(cmp, op);
+            }
+
+            return CompareNumber(field.AsDouble(), op, LiteralNumber(literal));
+        }
+
+        private static bool CompareNumber(double actual, CompareOp op, double expected)
+        {
+            int cmp = actual.CompareTo(expected);
+            return Apply(cmp, op);
+        }
+
+        private static bool Apply(int cmp, CompareOp op)
+        {
+            switch (op)
+            {
+                case CompareOp.Equal: return cmp == 0;
+                case CompareOp.NotEqual: return cmp != 0;
+                case CompareOp.Less: return cmp < 0;
+                case CompareOp.LessEqual: return cmp <= 0;
+                case CompareOp.Greater: return cmp > 0;
+                case CompareOp.GreaterEqual: return cmp >= 0;
+            }
+            return false;
+        }
+
+        private static double LiteralNumber(ValueLiteral literal)
+        {
+            switch (literal.Kind)
+            {
+                case ValueKind.Int: return literal.IntValue;
+                case ValueKind.Decimal: return literal.Number;
+                case ValueKind.Volume:
+                    switch (literal.Unit)
+                    {
+                        case VolumeUnit.Liter: return literal.Number * 1000000d;
+                        case VolumeUnit.Milliliter: return literal.Number * 1000d;
+                        default: return literal.Number;
+                    }
+                case ValueKind.Percent: return literal.Number;
+                default: return 0d;
+            }
+        }
+
+        private static bool SetContains(FieldValue field, string text)
+        {
+            if (field.SetValue == null || text == null) return false;
+            foreach (string item in field.SetValue)
+            {
+                if (string.Equals(item, text, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        private static bool ToBool(FieldValue value)
+        {
+            if (value.Kind == FieldKind.Bool) return value.BoolValue;
+            if (value.IsNumeric) return value.AsLong() != 0;
+            if (value.Kind == FieldKind.Set) return value.SetValue != null && value.SetValue.Count > 0;
+            return !string.IsNullOrEmpty(value.StringValue);
+        }
+
+        private static bool MatchString(FieldValue value, string pattern, bool isLike)
+        {
+            if (value.Kind == FieldKind.Set && value.SetValue != null)
+            {
+                foreach (string item in value.SetValue)
+                {
+                    if (MatchText(item, pattern, isLike)) return true;
+                }
+                return false;
+            }
+            return MatchText(value.StringValue ?? "", pattern, isLike);
+        }
+
+        private static bool MatchText(string text, string pattern, bool isLike)
+        {
+            if (text == null) return false;
+            try
+            {
+                if (isLike) return Regex.IsMatch(text, pattern, RegexOptions.None, RegexTimeout);
+                return Regex.IsMatch(text, "^(?:" + pattern + ")$", RegexOptions.None, RegexTimeout);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+}

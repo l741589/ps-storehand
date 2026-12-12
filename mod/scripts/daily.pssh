@@ -1,9 +1,9 @@
--- Storehand 示例脚本（对应 SCRIPT_SPEC §4.1 的五个场景）
+-- Storehand 示例脚本（对应 SCRIPT_SPEC v0.39 §4.1 的五个场景）
 -- 这是开发期夹具，正式发布前会换成文档里的最终示例。
 
 -- ① 日常补货：起床时把后仓的存货补到展示柜
 before waking_up do
-    take 5 per where not broken from back
+    take 5 per from back where not broken
     put to showcase
 end
 
@@ -14,8 +14,8 @@ after shutter_closed do
 end
 
 -- ③ 收纳违禁品：闭店后把前台的违禁品收进暗格，贵的先收
-after shutter_closed when day >= 10 and front has contraband do
-    take contraband where value >= 200 order by value desc from front
+after shutter_closed when day >= 10 do
+    take max by value contraband from front has contraband where value >= 200
     put to hidden
 end
 
@@ -27,6 +27,6 @@ end
 
 -- ⑤ 条件触发：第十章以后、现金紧张时，把便宜货丢进垃圾桶
 after shutter_closed when day >= 10 and cash < 5000 do
-    take * where value <= 50 from front
+    take * from front where value <= 50
     put to trash
 end

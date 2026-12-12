@@ -1,6 +1,6 @@
-# Storehand 验收报告（2026-12-12 02:25）
+# Storehand 验收报告（2026-12-12 18:05，v0.39 语言）
 
-> 结论：**S0–S5 门禁通过，S6 的性能与 3 日推进通过；仍有 3 项未覆盖**（见文末「未通过/未覆盖」）。
+> 结论：**S0–S5 门禁通过，S6 的性能与 3 日推进通过；语言已迁移到 SCRIPT_SPEC v0.39**。
 > 全部数字来自本机实机 harness，报告在 `test-results/`。
 
 ## 1. 环境
@@ -10,6 +10,7 @@
 | 游戏 | Probably Stolen 1.0.1.5（存档版本标记 101-Rev5） |
 | Unity | 2021.3.45f2 / Mono |
 | MOD | `storehand` v0.0.1，能力 `files`，加载 `Storehand.Core.dll` + `Storehand.dll` |
+| 语言 | **SCRIPT_SPEC v0.39**（memory/take-to/put 简写/within/itemRef/cell/动词/虚拟根/test） |
 | 存档 | slot 4，第 121 天，测试用 |
 | 构建 | `dotnet build` + `tools/deploy.ps1`（复制 DLL/manifest/scripts） |
 
@@ -19,44 +20,48 @@
 |---|---|---|
 | S0 闭环 | 双 DLL 加载、自动批准、报告落盘 | ✅ 两轮 5/5 |
 | S1 Provider | F01–F11 | ✅ 16/0/0（后补 F12 free） |
-| S2 Selector | S01–S14、M01–M07 | ✅ S01–S15 全绿（含 S05 撞名、S06 英文别名、S07 栏、S15 中文根名）；M01–M06 通过，M07 由 Core E12 覆盖 |
-| S3 Parser | P01–P17、C01–C07 | ✅ L0 68/68（含执行器 E01–E12） |
-| S4 Executor | E01–E12（L0） | ✅ 68/68；游戏内已合并到 Core 执行器 |
-| S5 集成+pour | I/E2E、R（pour） | ✅ 事件桥 65→84→65；E2E-1/E2E-2、P30；R01–R05、R07–R10、R12 通过；`pssh check/reload/list/run/fire` 可用 |
-| S6 硬化 | 全店查询 <100ms；3 日无异常 | ✅ 扫描 0.56–0.68ms；DAY1 连续推进 121→124 天、每晚触发夜间事件；200 次事件 61ms、无异常 |
+| S2 Selector | S01–S14、M01–M07 | ✅ S01–S15 全绿；M01–M06 通过，M07 由 Core E12 覆盖 |
+| S3 Parser | v0.39 语法/校验 | ✅ **L0 37/37**（6 词法 + 18 解析 + 13 校验）|
+| S4 Executor | v0.39 语义 | ✅ 游戏侧 `BlockExecutor`（v0.39）；旧 Core 状态机与旧执行器已删除 |
+| S5 集成+pour | I/E2E、R（pour） | ✅ E2E-1/E2E-2、P30；R **10/12**（R06 已解锁跳过、R11 无样本）；I **16/16**；`pssh check/reload/list/run/fire`（含 `fire test`）可用 |
+| S6 硬化 | 全店查询 <100ms；3 日无异常 | ✅ 扫描 0.56–0.68ms；DAY1 121→124；200 次事件 61ms |
 
-**最终整套实机**：`passed=49 failed=0 skipped=1`（唯一跳过 M07）。
+**最终整套实机**：`passed=50 failed=0 skipped=1`（唯一跳过 M07）。
+**v0.39 迁移后复跑**：主套件 50/0/1、R 10 通过 + R06 跳过、I 16/16、L0 37/37。
 
 ## 3. 关键实现事实
 
-- **事件桥**：`ModHook` 的 19 个零参数委托经 `ModReflect` 订阅；裸 `System.Reflection` 会被扫描器拒绝加载（`trust=Changed`），已在 §16 记录。
-- **存储图遍历**：`GraphNodeStorage.children` 递归后可达物品 311→1342；液体容器 11→49。
-- **栏（pane）**：`MachineryPanelRow.panels[i].role`（power/chill/freeze）+ `row.children` 对应库存。
-- **跨语言别名**：`Item` 表 `item_<id>_name` 的英文名建索引，`Selector` 显示名匹配回落到别名。
-- **中文根名**：`Selector.RootAliases` 18 组（附录 F），如 后仓/后台 → back。
-- **pour**：原生 `TransferLiquid` 在 1.0.1.5 读旧标签（CURRENT/MAX）是静默 no-op，改为按比例搬运 `CURRENT_PART_*`（受目标容量限制）。
-- **执行器**：队列/预算/overflow/异常隔离/跨帧收敛到 `Storehand.Core.Exec.Executor`；游戏侧只实现 `IExecutorWorld` 适配。
+- **语言层**：`Storehand.Core/Lang` 的 AST/Parser/Compiler；Game 侧 `BlockExecutor` + `Selector.ResolveAddresses`。
+- **memory**：`take` 省略 `to` 写暂存；`put` 从暂存取；`forget` 清空；块结束清空并记日志。
+- **take … to**：逐件直搬；`overflow skip/stop` 生效；放不下留在原处。
+- **within**：来源作用域栈，内层遮蔽外层。
+- **地址修饰**：`with`/`has`/`cell`；`has` 用 `CountMatches` 计数并比较。
+- **虚拟根**：`默认` 用 `HopperHelper.IsAway` + `PlayerStore.StoreState` 计算可达根；`垃圾桶` 按大小桶状态选择。
+- **pour**：物品操作数 `pour A into B`，`faucet`/`drain` 特判；成分按比例搬运 `CURRENT_PART_*`。
+- **事件**：15 组 / 32 钩子 + `test` 自派发；`fire test` 直接分派。
+- **cell 落位**：`auto`/`keep` 走原生自动寻位；`cell X Y` 先写入定位后的 `modifiedShape` 再 `UncheckedAccept`（同 `SlotMarker.AcceptUnchecked` 顺序），I18 实测 (2,0)。
+- **事件桥**：32 个钩子（19 零参 + 13 带参）全部经 `ModReflect` 订阅；裸反射会被扫描器拒绝（§16 记录）。
 
 ## 4. 未通过 / 未覆盖
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| M07 竞争 | 跳过（已尝试） | 队列+失效句柄由 Core `E12` 覆盖；「落空 put 保队列」由 I03 覆盖。真正的并发改动无法在单线程块内构造 |
-| `pour from faucet` | ✅ 灌装可用 | `R05` 灌满 3,000,000 单位；解锁闸用 `NetworkUpgrade.IsUnlocked` 实现（`R06` 本存档已解锁→跳过）；**grade/purity 未写入**，只搬水量 |
-| `slot` 落位 | 降级可预期 | 非 `auto` 记日志后按自动寻位搬运；`keep/index/at` 未实现真正落位 |
-| R 套件 | 10/12 | R01–R05、R07–R10、R12 实机通过；R06 已实现但本存档已解锁（跳过）；R11 无可执行样本（缺成分字段/数据）|
-| S5 的 I01–I09 | 7 项通过 + 2 覆盖 | I01/I03/I05/I06/I07/I08/I09 通过；I02/I04 由 E2E 与 soak 覆盖；I07 为注入故障、I09 只验日切后分派 |
-| S6 的「3 游戏日」 | 等效覆盖 | 用游戏自己的 `StoreStation.StartDay()` 推进 121→124 + 每晚事件；非连续真实游玩 |
+| M07 竞争 | 跳过（已尝试） | Core `E12` + I03 覆盖语义；单线程块内无法构造真实并发 |
+| `cell X Y` 精确落位 | ✅ I18 通过 | 写 `modifiedShape` 后 `UncheckedAccept`（照抄 `SlotMarker.AcceptUnchecked`），实测落位 (2,0)；`rot`/`flip` 已接线但无实机用例 |
+| 物品动词 | 调用覆盖 | `pin`（I12）与 `activate/toggle/unload/use`（I14–I17）都调到原生接口；只验调用，未验最终状态 |
+| `默认`/`垃圾桶` 判定 | 启发式 | `IsAway`/`StoreState` 与大小桶状态；升级状态未直接读 |
+| faucet 品质 | 未写入 | R05 只验证灌装量；grade/purity 未复刻 |
+| R11 成分条件 | 无样本 | 缺成分字段的 provider 与样本数据 |
+| I10–I18 | 通过 | take-to 直搬、within、pin、test 事件、toggle/activate/unload/use |
 
-> R 套件通过 `selftest.request` 的 `{"suite":"r"}` 触发，I 套件用 `{"suite":"i"}`，报告见 `test-results/`。
-> 上述「跳过 / 降级 / 注入」都是当前实现的真实边界，不是门禁口径的放宽。
+> R 套件用 `{"suite":"r"}`、I 套件用 `{"suite":"i"}` 触发，报告见 `test-results/`。
 
 ## 5. 复现
 
 ```
 export GameManaged="D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed"
 dotnet build src/Storehand.Core/Storehand.Core.csproj -c Release
-dotnet run --project tests/Storehand.Core.Tests/Storehand.Core.Tests.csproj -c Release   # 68/68
+dotnet run --project tests/Storehand.Core.Tests/Storehand.Core.Tests.csproj -c Release   # 37/37
 powershell -File tools/deploy.ps1 -Suite all
 # 启动游戏 → 载入最新 → 读 test-results/latest.json
 ```

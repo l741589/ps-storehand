@@ -1,0 +1,56 @@
+# ============================================================
+# Storehand / 店伙计 — 仓库忽略规则
+#
+# 提交：源码、规格文档、mod 清单与示例脚本、研究工具源码及
+#       其必需的第三方依赖。
+# 忽略：构建产物、本机测试报告、编辑器/系统临时文件。
+#
+# 注意：不要忽略 *.dll。tools/Dump/DseCecil.dll 是 tools/IlScan
+#       的编译依赖，tools/Dump/netstandard.dll 是参考程序集，
+#       两者入库；游戏目录下的 Unity 程序集不在此仓库内。
+# ============================================================
+
+# ---- .NET / MSBuild 构建产物 -------------------------------
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# ---- NuGet 还原缓存 ----------------------------------------
+packages/
+*.nupkg
+
+# ---- 本机自检报告（含 worldId / 存档槽 / 物品 uid）----------
+# 由游戏内 harness 运行时写入工作区，属于本地数据；
+# 见 docs/DEV_TEST_PLAN.md 附录 A。
+test-results/
+selftest.request
+selftest.request.done
+
+# ---- 反编译工具的本机生成物（复现方式见 tools/Dump/README.md）----
+# exe 由 Dump.cs / Probe.cs 编译；txt 是 Assembly-CSharp.dll 的 dump 快照。
+# 源码、DseCecil.dll、netstandard.dll 与 README.md 仍入库。
+tools/Dump/*.exe
+tools/Dump/*.pdb
+tools/Dump/*.txt
+
+# ---- 编辑器 / IDE 临时文件 ---------------------------------
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*.cs.new
+
+# ---- 操作系统垃圾文件 --------------------------------------
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ---- 日志与临时文件 ----------------------------------------
+*.log
+*.tmp

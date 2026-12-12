@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <AssemblyName>IlScan</AssemblyName>
+    <RootNamespace>IlScan</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="DseCecil">
+      <HintPath>..\Dump\DseCecil.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>Storehand</AssemblyName>
+    <RootNamespace>Storehand.Game</RootNamespace>
+    <OutputType>Library</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <LangVersion>8.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <Deterministic>true</Deterministic>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <Target Name="CheckGameManaged" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(GameManaged)/Assembly-CSharp.dll')"
+           Text="GameManaged is not set. Pass -p:GameManaged=&lt;game&gt;/Probably Stolen_Data/Managed" />
+  </Target>
+
+  <ItemGroup>
+    <Compile Include="**/*.cs" Exclude="obj/**;bin/**" />
+    <ProjectReference Include="..\Storehand.Core\Storehand.Core.csproj" />
+    <Reference Include="$(GameManaged)/*.dll"><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

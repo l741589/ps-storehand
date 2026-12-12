@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- SDK supplies Roslyn only. All runtime references come from Unity Mono. -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>Storehand.Core</AssemblyName>
+    <RootNamespace>Storehand.Core</RootNamespace>
+    <OutputType>Library</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <LangVersion>8.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <Deterministic>true</Deterministic>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <Target Name="CheckGameManaged" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(GameManaged)/mscorlib.dll')"
+           Text="GameManaged is not set. Pass -p:GameManaged=&lt;game&gt;/Probably Stolen_Data/Managed" />
+  </Target>
+
+  <ItemGroup>
+    <Compile Include="**/*.cs" Exclude="obj/**;bin/**" />
+    <Reference Include="$(GameManaged)/mscorlib.dll"><Private>false</Private></Reference>
+    <Reference Include="$(GameManaged)/System.dll"><Private>false</Private></Reference>
+    <Reference Include="$(GameManaged)/System.Core.dll"><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

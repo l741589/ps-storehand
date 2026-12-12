@@ -1,0 +1,1100 @@
+# Storehand 脚本语言说明书（v0.30）
+
+> **这份文档是什么**：一个事件驱动脚本语言的**设计说明书**。它自包含——不需要读别的文档也能理解上下文；工程实现细节见 `PLAN.md`。
+>
+> **状态**：语法与 §10 决策已定稿，可进入实现；实现计划见 `docs/DEV_TEST_PLAN.md`。
+> **日期**：2026-12-11
+> **上一版**：v0.29（条件字段统一到 provider）
+
+---
+
+## 1. 一句话定位
+
+用纯文本规则描述：**在哪个游戏事件发生时、满足哪些条件，把哪些物品从哪个容器搬到哪个容器**。
+
+它不是编程语言。没有变量、没有循环、没有 `if`、没有函数。一个**块** = 一个触发 + 一串搬运语句，中间靠一个**待搬运队列**衔接。
+
+## 2. 硬约束（已拍板）
+
+| 约束 | 说明 |
+|---|---|
+| 只有搬运 | 语句只有 `take` / `put` / `forget` / `pour` 四种；不生成、不删除、不卖货、不改价 |
+| 只用公开事件 | 从 `ModHook` 的 44 个钩子中选 32 个搬运相关钩子（附录 A）；不做 Harmony 补丁、不碰 `dynamiccode` |
+| 无变量 / 无流程控制 | 不引入 `let`、`if`、`for`、函数、模板。条件写在 `when`（块级）与 `where`（语句级）里，不是分支 |
+| 有缓冲 | 一次触发执行期间存在一个待搬运队列，`forget` 可清空（§7.5）|
+| 确定性 | 同样的世界状态 + 同一份脚本 = 同样的执行顺序与结果；同一件物品只搬一次 |
+| 分批执行 | 单帧搬运有预算（默认 50 次），超出部分留到下一帧继续，**不中止**（§9.1）|
+| 不崩游戏 | 解析错误与运行期异常全部被捕获，只影响出错的块（§9.3）|
+
+## 3. 对象模型
+
+```
+文件 File
+└── 块 Block          触发（事件 + 时机 + 条件）+ 语句序列
+    ├── 触发行        <时机词> <事件> [, <事件>]* [when <条件>]
+    └── 语句*          take … / put … / forget / pour …
+```
+
+执行时另有**一个**隐式对象：
+
+- **待搬运队列**：块执行期间存在，`take` 往队尾放，`put` 从队首取，`forget` 清空，块结束自动清空。
+
+四个核心概念：
+
+1. **事件**：游戏生命周期节点（开店、关店、起床、入睡……），带**时机**（早期/标准/晚期）。
+2. **地址**：`front`、`fridge`、`fridge freeze`、`#BACKPACK_TAG`——描述"哪个容器"。
+3. **选择器**：`take` / `put` 后面的"什么"，是 `where` 的简写形式，支持中文名（§6.3）。
+4. **条件**：`where`（物品谓词）、`has`（容器里有几个）。
+
+**关键心智模型**：`take` 从地址里**挑**东西进队列（不搬），`put` 把队列里的东西**放到**地址去。挑和放是分开的两步，中间就是队列——这既是 SFM 的习惯，也是"先试展示柜、放不下再进暗格"这种降级链的实现方式。
+
+## 4. 语法
+
+### 4.1 一份完整脚本（覆盖五个主要场景）
+
+```
+-- scripts/日常.pssh
+
+-- ① 日常补货：起床时把后仓的存货补到展示柜
+before waking_up do
+    take 5 per where not broken from back
+    put to showcase
+end
+
+-- ② 清空机器产出：闭店后把冰箱冷藏栏的成品收走
+after shutter_closed do
+    take from fridge chill
+    put to back
+end
+
+-- ③ 收纳违禁品：闭店后把前台的违禁品收进暗格，贵的先收
+after shutter_closed when day >= 10 and front has contraband do
+    take contraband where value >= 200 order by value desc from front
+    put to hidden
+end
+
+-- ④ 批量归位：回店后把所有背包里的东西倒回后台
+after returning_store do
+    take from #BACKPACK_TAG
+    put to back
+end
+
+-- ⑤ 条件触发：第十章以后、现金紧张时，把便宜货丢进垃圾桶
+after shutter_closed when day >= 10 and cash < 5000 do
+    take * where value <= 50 from front
+    put to trash
+end
+```
+
+上面五条覆盖了主要场景。④ 用了基名 + `after` 的形式；`on` 后面也可以直接写钩子全名（§8.4）。
+
+### 4.2 最小块
+
+```
+before waking_up do
+    take from hidden
+    put to showcase
+end
+```
+
+未写的数量 / 筛选 / 排序 / 落位全部走默认值（§7）。
+
+### 4.3 结构规则
+
+- 一个文件可含多个块；块的执行顺序 = 文件名（字典序）→ 文件内出现顺序。
+- 块用 `do` 打开、`end` 关闭。
+- **换行、缩进、空白都不参与语法**：一条语句可以折成任意多行，整个块也可以写成一行。
+- 语句**不需要终结符**。语法是自界定的：每条语句由首关键字唯一确定，子句由子句关键字界定，块由 `end` 收尾（§4.5）。所以不使用分号。
+- `--` 到行尾是注释；字符串里的 `--` 不算注释。
+- 字符串用双引号或单引号，两者含义相同；支持 `\"` `\\` `\n`。
+- 块不命名、没有优先级；日志与报错用 `文件名:行号` 定位。
+
+### 4.4 文法（EBNF）
+
+```ebnf
+file       := block*
+block      := trigger "do" stmt* "end"
+trigger    := ("on" | "before" | "after" | "very_before" | "very_after" | "init")
+              event ("," event)* ["when" cond]
+stmt       := takeStmt | putStmt | forgetStmt | pourStmt
+
+takeStmt   := "take" [count ["per"]] [selector] ["where" cond]
+              ["order" "by" key ["asc" | "desc"]] "from" addrList ["with" cond]
+putStmt    := "put"  [count ["per"]] [selector] ["where" cond]
+              "to" addrList ["with" cond] [slotClause] ["overflow" ("skip" | "stop")]
+forgetStmt := "forget"
+pourStmt   := "pour" "from" addrList ["with" cond] "to" addrList ["with" cond]
+
+count      := INT
+event      := IDENT
+value      := INT | DECIMAL | VOLUME | PERCENT | STRING | IDENT | "true" | "false"
+DECIMAL    := INT ["." INT]
+VOLUME     := DECIMAL ("L" | "ml" | "ul")   -- 大小写不敏感：L=10^6、ml=10^3、ul=1
+PERCENT    := DECIMAL "%"
+addrList   := addr ("," addr)*
+addr       := [addrCore] selMod* [pane]
+addrCore   := NAME | STRING | "`" (NAME | INT) "`" | "*"
+pane       := IDENT | INT
+slotClause := "slot" ("auto" | "keep" | "index" INT | "at" INT INT)
+key        := "value" | "base_value" | "size" | "id" | "uid" | "name"
+
+selector   := selItem ("," selItem)*
+selItem    := [selCore] selMod*
+selCore    := NAME | STRING | "`" (NAME | INT) "`" | "*"
+selMod     := "#" NAME | "@" NAME | "." (NAME | STRING)
+NAME       := [A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*
+
+cond       := orExpr
+orExpr     := andExpr ("or" andExpr)*
+andExpr    := notExpr ("and" notExpr)*
+notExpr    := ["not"] ("(" cond ")" | hasExpr | cmpExpr | path)
+hasExpr    := [addr] "has" [op INT] [selector]
+cmpExpr    := path ("=" | "!=" | ">" | ">=" | "<" | "<=") value
+            | path "like" STRING
+            | path "regexp" STRING
+            | path "in" "(" value ("," value)* ")"
+path       := "event" "." IDENT | [(NS ":")] IDENT
+NS         := IDENT          -- 模组 ID，用于字段名消歧
+op         := "=" | "!=" | ">" | ">=" | "<" | "<="
+```
+
+> 说明：`take`/`put` 后面的子句顺序固定；`when` 只能出现在触发行；`where` 只能出现在语句上。
+> 修饰词（`#` / `@`）必须**紧贴**核心词，中间不能有空白；`has` 的主体在 `when` 里写地址、在 `with` 里省略。
+
+### 4.5 换行与语句边界
+
+语法不依赖换行。下面两种写法完全等价：
+
+```
+take 5 contraband where value >= 200 order by value desc from front
+```
+
+```
+take 5 contraband
+     where value >= 200
+     order by value desc
+     from front
+```
+
+解析器按关键字判断边界，**不需要分号**：
+
+| 边界 | 判定方式 |
+|---|---|
+| 语句开始 | 首关键字是 `take` / `put` / `forget` 之一 |
+| 语句结束 | 遇到下一个语句首关键字，或 `end` |
+| `take` 内部 | 子句关键字 `where` / `order by` / `from`（每个最多一次，顺序固定）|
+| `put` 内部 | 子句关键字 `where` / `to` / `slot` / `overflow` |
+| 块结束 | `end` |
+
+因此整个块写在一行也合法：
+
+```
+on shutter_closed do take from front put to hidden end
+```
+
+唯一的硬边界是块：`do` 必须与 `end` 成对。字符串里的关键字不参与边界判定。
+
+## 5. 词法
+
+### 5.1 标识符与字面量
+
+| 词 | 规则 | 例 |
+|---|---|---|
+| 标识符 | 以字母或下划线开头，可含数字与中文 | `shutter_closed`、`CONTRABAND_ITEM_TAG`、`儿童背包` |
+| 字符串 | 双引号或单引号，含义相同，可转义 | `"*背包*"`、`'儿童背包'` |
+| 整数 | 十进制 | `10` |
+| 小数 | 点号小数 | `1.2`、`99.9` |
+| 容量 | 小数 + 单位，**大小写不敏感** | `1.2L`、`120ml`、`5ul`（L=10⁶、ml=10³、ul=1 游戏单位）|
+| 百分比 | 小数 + `%` | `10%`、`99.9%` |
+| 布尔 | `true` / `false` | `stolen = true` |
+| 注释 | `--` 到行尾 | `-- 闭店后收违禁品` |
+
+`#`、`@`、`.` 是符号，词法上直接切断标识符，所以不需要空格：`fridge#FRIDGE_TAG` 切成 `fridge`、`#`、`FRIDGE_TAG` 三个 token。
+
+### 5.2 中文只用于"名字"，不用于关键字
+
+关键字**只有英文**一套（不做中英双写）。中文只出现在**名称**的位置上——也就是那些本来就来自游戏、随游戏版本和语言变化的词：
+
+| 类别 | 中文样例 | 解析时机 | 来源 |
+|---|---|---|---|
+| 事件名 | `关店`、`起床`、`顾客生成` | 加载期 | mod 内置对照表（附录 F）|
+| 根容器 | `前台`、`暗格`、`后仓` | 加载期 | mod 内置对照表（附录 F）|
+| 栏名 | `冷藏`、`冷冻` | 运行期 | 游戏本地化（`mech_fridge_label_*`）|
+| 物品名 | `儿童背包`、`铁锭` | 运行期 | 游戏本地化 + **玩家改名** |
+| 分类名 | `食物`、`医疗品`、`日用品` | 运行期 | 游戏本地化（附录 E 待核实）|
+
+因为中文 token 不可能与英文关键字冲突，**中文名可以裸写**，不必加引号：
+
+```
+after 关店 when 前台 has 违禁品 do
+    take 违禁品 from 前台
+    put to 暗格
+end
+```
+
+名称里含空格或标点时用双引号包起来（`"儿童 背包"`）。
+
+**标准名与别名**：内部名（物品 id、根名、栏 role）是唯一的标准名；中文名、本地化名都只是**别名**，随时可能变、随时可能缺，标准名永远兜底。别名与标准名在**同一个优先级序列**里参与匹配，没有"中文优先"或"英文优先"的区别；裸词解析时**内部名永远排第一**（§6.3）。
+
+**别名索引是自动建的**，不需要逐条配置：
+
+| 来源 | 取法 | 覆盖 |
+|---|---|---|
+| 内部名 | 物品目录里每个 `GameItem.identifier` | 全部物品 |
+| 显示名（游戏物品）| Unity Localization `Item` 表，键 `item_<id>_name` | **所有已装语言**（可跨语言读取）|
+| 显示名（模组物品）| `LoadedMod.Localization[locale][key]`（内存里按语言分桶）；`ModHelper.GetLocalized` 只是取当前语言 + 英文兜底 | **所有随模组提供的语言**；物品名 key 的约定待核 |
+| 玩家改名 | 活对象的 `GameItem.name` | 当前存档 |
+
+**别名索引完全自动，不接受手工配置**。想要简称/俗称，目前只能靠 `GameItem.name`（改名）或本地化表里本来就有这个名字；**手工别名注册记为待讨论**（见 `docs/PROVIDER_SPEC.md` §5）。
+
+**解析失败的处理**：事件名、根名在加载期解析，解析不到直接报错并列出候选；物品名、分类名解析不到时该选择器不命中任何物品，记一行日志（因为物品可能还没被玩家拥有）。
+
+### 5.3 关键字表（全部为英文）
+
+| 关键字 | 作用 | 关键字 | 作用 |
+|---|---|---|---|
+| `on` / `before` / `after` | 触发（时机）| `take` / `put` | 搬出 / 搬入 |
+| `very_before` / `very_after` | 触发（远早/远晚）| `from` / `to` | 来源 / 目标 |
+| `init` | 触发（初始化）| `where` | 条件 |
+| `do` / `end` | 块边界 | `order by` | 排序 |
+| `when` | 块条件 | `asc` / `desc` | 升序 / 降序 |
+| `per` | 每个容器各一份 | `slot` | 落位 |
+| `auto` / `keep` | 自动 / 原位 | `index` / `at` | 第 n 格 / 坐标 |
+| `overflow` / `skip` / `stop` | 溢出策略 | `forget` | 清空队列 |
+| `and` / `or` / `not` | 逻辑 | `has` | 容器内含 |
+| `with` | 容器条件 | | |
+
+**保留字规则**：以上全部词是保留字，不能作为容器 id / 物品 id 裸写出现；真需要时加反引号或引号（`` `at` ``）。
+
+### 5.4 大小写
+
+关键字大小写不敏感（`ON` = `on`）；**事件名、标签名、物品 id、容器 id 区分大小写**，必须与游戏内一致（中文名不受影响）。
+
+### 5.5 文件语言声明（跨语言分享）
+
+脚本第一块之前可以写一行声明，作用于整个文件：
+
+```
+-- lang: zh
+-- lang: zh, en        -- 有序：先 zh，再 en
+```
+
+**解析顺序**（语言无关的部分永远最优先）：
+
+1. 内部身份（id / uid）
+2. 声明语言，按书写顺序
+3. 到此为止——**不读玩家当前语言**
+
+所以同一份脚本在任何玩家的客户端上解析结果都一致。
+
+| 情况 | 行为 |
+|---|---|
+| 声明了 `lang` | 只加载这些语言的表；玩家切换语言不影响已加载脚本 |
+| 没声明 | 按**当前语言**解析（加载期一次性绑定），`pssh check` 提示"未声明语言" |
+| 语言代码非法 | 加载期报错，列出 `AvailableLocales` |
+| 重复声明 | 加载期报错 |
+| 同一语言内名字命中多个对象 | 加载期报错并列出候选（不按优先级静默取一个）|
+
+语言代码用游戏自己的 locale 代码：`en`、`zh`、`ja`、`de`、`ru`、`es`、`pl`、`fr`、`ptBR`、`ko`、`it`。
+
+> **为什么不做"加载全部语言 + 冲突按优先级"**：一是同一脚本在不同玩家那里可能解析成不同物品（两种语言里重名的不同物品），行为不可复现；二是要把所有语言的表都载入内存，而绝大多数脚本只用一种语言。
+
+## 6. 地址与匹配
+
+### 6.1 地址（容器选择器）
+
+地址和 §6.3 的选择器用**同一套语法**：核心词 + 修饰词。区别只在"裸词先解析成什么"。
+
+| 位置 | 写法 | 含义 |
+|---|---|---|
+| 核心词 | 裸词 | 根名 → 容器内部 id → 容器显示名 |
+| 核心词 | `"…"` / `'…'` | 容器显示名（本地化名 / 玩家改名）|
+| 核心词 | `` `…` `` | **内部身份**：纯数字 = 实例 uid，否则 = 容器内部 id（§6.3）|
+| 核心词 | `*` | 所有容器（省略核心词时等价于 `*`）|
+| 修饰词 | `#TAG` | 容器带此标签（**紧贴核心词，不留空格**）|
+| 修饰词 | `@TYPE` | 容器属于此类型（同样紧贴）|
+| 修饰词 | `.分类` | 容器属于此分类（同样紧贴）|
+| 后缀 | `chill` / `0` | 内部**栏**（§6.2）|
+
+```
+from front                  -- 根
+from fridge                 -- 容器 id（物品即容器时自动取内部空间）
+from #BACKPACK_TAG          -- 所有背包（省略核心 = *）
+from fridge#FRIDGE_TAG      -- id 为 fridge 且带该标签
+from *#CONTAINER_TAG        -- 所有带 CONTAINER_TAG 的容器
+from fridge chill           -- 冰箱冷藏栏
+from "儿童背包"#BACKPACK_TAG -- 显示名 + 标签
+```
+
+**裸词优先级**：**根名 → 内部 id → 显示名 → 分类名 → 类型 → 标签 → 标志词**。相对物品选择器只多出最前面这一层"根名"，其余完全一致。撞名**不报错**，按此顺序取第一个；要强制指定就写反引号（id）或引号（显示名）。
+
+**容器条件 `with`**：地址后面可以跟 `with <条件>`，筛选容器自身：
+
+| 字段 | 含义 |
+|---|---|
+| `free >= 4` | 剩余空格数 |
+| `locked = false` | 是否可放入 |
+| `kind = grid` / `slot` | 容器形态 |
+| `depth = 1` | 嵌套深度 |
+| `has 违禁品` | 内含匹配物品（主体 = 当前容器，见 §8.3）|
+| `value` / `tag` / `name` … | 容器本身也是物品，全部物品谓词可用 |
+
+```
+take 5 contraband from #BACKPACK_TAG with free >= 4
+put to hidden with locked = false
+```
+
+`with` 作用于整个地址列表：列表里的每个容器都必须满足。
+
+**多地址**：逗号分隔，按书写顺序排列。`take` 合并全部；`put` 对每件物品依次尝试，用第一个放得下的容器。
+
+### 6.2 栏（物品内部的储物空间）
+
+游戏里"物品即容器"的层级是：
+
+```
+物品 → 标签页(tab) → 栏(panel, 有 role 名) → 格子(slot)
+```
+
+语言层把标签页和栏**合并成一个概念：栏**。寻址用栏的名字（`role`）或序号：
+
+- `fridge`：所有栏（`take` 合并，`put` 依次找）
+- `fridge chill`：名为 `chill` 的栏
+- `fridge 0`：第 0 栏（没有名字的机器用它）
+
+冰箱的两栏在游戏里是 `chill` / `freeze`（本地化键 `mech_fridge_label_chill` / `mech_fridge_label_freeze`）。栏名可以写内部 role（`chill`），也可以写当前语言的本地化名（`冷藏`）。**根容器没有栏**，给根写栏后缀是加载期错误。
+
+### 6.3 选择器（`take` / `put` 后面的"什么"）
+
+选择器是 `where` 的**简写**，由**核心词 + 修饰词**组成，像 CSS 选择器：核心词决定匹配哪一批，修饰词紧跟其后、层层收窄（AND）。
+
+```
+<核心词><修饰词>*  [, <核心词><修饰词>*]*
+```
+
+| 位置 | 写法 | 含义 |
+|---|---|---|
+| 核心词 | 裸词 | 按优先级解析（见下）|
+| 核心词 | `"…"` / `'…'` | 显示名（本地化名或玩家改名）|
+| 核心词 | `` `…` `` | **内部身份**：纯数字 = 实例 uid，否则 = 内部 id；绕过优先级 |
+| 核心词 | `*` | 所有物品（**省略核心词时等价于 `*`**）|
+| 修饰词 | `#TAG` | 该物品带此标签（**紧贴核心词**）|
+| 修饰词 | `@TYPE` | 该物品属于此类型（同样紧贴）|
+| 修饰词 | `.分类` | 该物品属于此分类（如 `.食物`；同样紧贴）|
+
+三个修饰符号：`#` 标签、`@` 类型、`.` 分类。可以任意串联、顺序不限，全部按 **AND** 叠加：
+
+```
+*#CONTRABAND_ITEM_TAG@WEAPON      -- 所有 兼 违禁品标签 兼 武器类型
+*.食物#CONTRABAND_ITEM_TAG        -- 所有 兼 食物分类 兼 违禁品标签
+```
+
+**裸词优先级**（自上而下，命中即停）：
+
+1. 内部身份：uid（纯数字）或内部 id
+2. 显示名（本地化名 / 玩家改名）
+3. 分类名（`食物`、`医疗品`…）
+4. 类型（`FOOD`、`MEDICAL`、`MACHINE`…）
+5. 标签（`CONTRABAND_ITEM_TAG`…）
+6. 标志词（`contraband` / `违禁品`、`stolen` / `赃物`、`broken` / `损坏`、`owned` / `自有`、`machine` / `机器`）
+
+> **内部名永远是第一优先级**：裸词解析的第一档就是内部身份（id / uid），只要存在同名内部 id，就一定命中它。
+> 想明确**排除内部名**，就用不引用内部名的选择器：
+>
+> | 写法 | 只看 |
+> |---|---|
+> | `"显示名"` | 显示名（本地化 / 玩家改名）|
+> | `` `id` `` | 内部名（id / uid）|
+> | `#TAG` / `@TYPE` / `.分类` | 标签 / 类型 / 分类 |
+>
+> 例如 `type` 同时可能是物品 id 和分类名：写 `type` 取 id，写 `"type"` 取显示名，写 `.type` 取分类。
+
+**uid 怎么写**：`uniqueId` 是 `Int32`，只存在于反引号里——裸数字在 `take` 里是数量，所以 uid 不能裸写。反引号内容**全数字就按 uid 解析**，否则按内部 id：
+
+```
+take `2865` from front        -- uid 2865 的那一件
+take `kids_backpack` from front
+from `2865`                   -- 按 uid 定位容器
+```
+
+uid 与内部 id 属于同一档"内部身份"，共用反引号、共用优先级。若某个 MOD 的物品 id 恰好是纯数字，反引号会优先当 uid；要按 id 匹配就用 `where id = "1234"`。
+
+> ⚠ uid 是运行期分配的实例编号，重开游戏或重载存档后**不保证不变**。别把 uid 写进长期规则里，它只适合临时调试；控制台需要提供查看方式（计划 `pssh items`，待实现）。
+
+```
+take kids_backpack from front                -- 核心 = 内部 id
+take #CONTRABAND_ITEM_TAG from front         -- 省略核心（= *），再加标签修饰
+take *#CONTRABAND_ITEM_TAG@WEAPON from back  -- 两个修饰同时成立
+take *.食物 from front                       -- * + .分类
+take 儿童背包 from front                     -- 显示名
+take "儿童背包"#BACKPACK_TAG from front      -- 显示名 + 标签，同时成立
+```
+
+逗号分隔多项 = **OR**。
+
+**取反不做进选择器**：需要"除了某类"就写进 `where`：
+
+```
+take * where not contraband from front
+```
+
+**不支持 `*…*` 这类通配核心词**：需要"名字像什么"的匹配时，一律写进 `where`，用 `like`：
+
+```
+take * where id like "%backpack%" from front
+```
+
+命中 0 件不是错误；中文名解析不到时也不报错，只记日志（物品可能还没进店）。
+
+## 7. 语句
+
+**介词分界**：`from` / `to` **之前**的子句都在说物品（或队列），**之后**的子句都在说容器。`where` 永远修饰物品、`with` 永远修饰容器——靠位置区分，不靠语感。
+
+### 7.1 `take`
+
+```
+take [数量 [per]] [选择器] [where <条件>] [order by <键> [asc|desc]]
+     from <地址>[, <地址>]* [with <容器条件>]
+```
+
+| 子句 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| 数量 | 否 | 全部 | 最多取多少个**单位** |
+| `per` | 否 | — | 数量对**每个**地址（栏）各算一份 |
+| 选择器 | 否 | 全部 | 挑什么（§6.3）|
+| `where` | 否 | — | 物品谓词 |
+| `order by` | 否 | `uid asc` | 排序键：`value`/`base_value`/`size`/`id`/`uid`/`name` |
+| `from` | **是** | — | 搜索范围 |
+| `with` | 否 | — | 容器条件（§6.1）|
+
+执行顺序：**先按 `where` / 选择器筛选 → 再 `order by` 排序 → 再取前 N → 最后追加进队尾**。已在队列里的同一件不重复入队。
+
+> **数量单位**：`take 10` 数的是**单位**。当前游戏没有堆叠，一件 = 1 单位，所以就是 10 件。装了堆叠 Mod 导致 `unitCount > 1` 时语法语义都不变；能否从一堆里拆出 N 个单位取决于那个 Mod 的接口，**拆不了就整件搬并记日志**（见附录 E）。
+
+### 7.2 `put`
+
+```
+put [数量 [per]] [选择器] [where <条件>] to <地址>[, <地址>]* [with <容器条件>]
+    [slot <落位>] [overflow skip|stop]
+```
+
+| 子句 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| 数量 | 否 | 全部队列 | 最多搬多少个单位 |
+| `per` | 否 | — | 数量对每个目标各算一份 |
+| 选择器 | 否 | 全部 | 只挑队列里匹配的物品 |
+| `where` | 否 | — | 再过滤队列里的物品 |
+| `to` | **是** | — | 目标，多个按顺序尝试 |
+| `with` | 否 | — | 容器条件 |
+| `slot` | 否 | `auto` | 落位（§7.6）|
+| `overflow` | 否 | `skip` | 放不下时跳过 / 中止本块 |
+
+队列顺序就是搬运顺序；`put` 不会重排。
+
+### 7.3 `forget`
+
+```
+forget
+```
+
+清空待搬运队列。用于切断"上一批没搬完的剩余"和"下一批"之间的粘连（§7.5）。
+
+### 7.4 `pour`（液体）
+
+液体没有独立物品，只是「液体容器」物品上的属性，所以 `pour` 的源和目标都是**容器**，不是物品选择器。
+
+```
+pour from <地址>[, <地址>]* [with <源条件>] to <地址>[, <地址>]* [with <目标条件>]
+```
+
+**没有"倒多少"这个参数**——转移量永远由目标决定：
+
+> 从源往目标倒，**直到目标满或源空**；源没倒完就继续下一个目标。
+
+| 子句 | 必填 | 说明 |
+|---|---|---|
+| `from` | 是 | 源容器，多个按顺序 |
+| `with`（源）| 否 | 源条件，如 `liquid > 0`、`水 >= 1.2L` |
+| `to` | **是** | 目标容器。**不能省略**；倒掉液体也必须显式写目标 |
+| `with`（目标）| 否 | 目标条件，如 `liquid = 0`、`水 >= 90%` |
+
+```
+-- 把大瓶水倒进任意空瓶，倒满为止
+on waking_up do
+    pour from "瓶装水（大）" to #BOTTLE_TAG with liquid = 0
+end
+
+-- 把含重金属的脏水倒进下水道
+on shutter_closed do
+    pour from #BOTTLE_TAG with 重金属 > 100ml to drain
+end
+```
+
+**转移规则**
+
+- 目标必须是液体容器（`LIQUID_CONTAINER_TAG`），或下面两个特判地址之一；都不是就跳过。
+- 转移量 = min(源当前量, 目标剩余容量)。
+- 成分**按体积比例整体迁移**，不能只搬某一种成分。
+- 目标已有液体时，两边的成分按各自体积叠加。
+- `pour` 不进队列，与 `forget` 无关。
+
+**两个特判地址**
+
+| 写法 | 语义 |
+|---|---|
+| `from faucet` | **生水源**：直接灌满目标；水是 grade 1 生水（锈水/阴沟水），纯度取**调用当刻**的游戏值，**不是纯水** |
+| `to drain` | **丢弃**：把源里的液体直接移除（`EmptyContainer`），没有容量概念 |
+
+- 两者都不是液体容器（已静态核实），因此不参与容量/成分读取，走特判。
+- 禁止组合：`from faucet to drain`、`to faucet`、`from drain`、源与目标是同一个容器——均加载期报错。
+- `faucet` 是否可用取决于网络升级 `RUSTWATER_TAP` / `GUTTERFLOW_TAP`；未解锁时该根不可用，`pour` 跳过并记日志。
+- 水龙头灌的是**生水**（grade 1）：`RUSTWATER_TAP` 给锈水、`GUTTERFLOW_TAP` 给阴沟水，纯度取当日值（`StoreStation.todayRustwaterPurity` / `todayGutterflowPurity`）。
+- **实现方式**：直接调 `WaterHelper.AddWater(目标, 1, -1, true, 纯度, 纯度, true)`。`addAmount = -1` 是游戏自己的"填满剩余容量"分支，所以不用写死上限、也不受版本里 `9999999`/`10000` 这类字面量影响。
+- **纯度每次调用时现读**，不要缓存：`StoreStation.todayRustwaterPurity` / `todayGutterflowPurity`；两个升级都解锁时照抄游戏优先级——先 `RUSTWATER_TAP`，否则 `GUTTERFLOW_TAP`。这样每天变化自动跟随原版。
+- `AddWater` 内部用 `RNG.GetRandomInt` / `RollNearLowerEdge`，所以成分不会逐次可复现，但分布与游戏一致——这就是"跟原版一致"的极限。
+- 不要自己写 `CURRENT_PART_*`，否则会绕开游戏的分纯度与随机分布逻辑。
+- 别和**售水机**（`vending_fountain` 机器上的 Fill Bottle 按钮）混淆：那套是"每次 100ml × 电源能量、要反复点"，属于机器面板操作，不是本语言的 `faucet`。
+
+### 7.5 待搬运队列（本语言的核心语义）
+
+| 规则 | 说明 |
+|---|---|
+| 生命周期 | 进入 `do` 时为空；跨帧执行期间保留；离开 `end`（正常 / `stop` / 异常）时清空，未搬走的件数记一行日志 |
+| `take` | **只登记，不搬运**；按 §7.1 的顺序追加到队尾 |
+| `put` | 从队首逐个取，尝试放入；成功则出队 |
+| 放不下 | 按 `overflow`：`skip` 则该件**留在队列**，下一个 `put` 可以接着试；`stop` 则中止本块 |
+| `forget` | 清空队列 |
+| 去重 | 同一件物品在队列中只出现一次 |
+
+**这是必须理解的一个坑**（照抄 SFM）：
+
+```
+after shutter_closed do
+    take contraband from front
+    put to hidden          -- 假设暗格只能装下 3 件，剩下的违禁品仍在队列里
+
+    take * where not contraband from front   -- 这些新东西排到违禁品后面
+    put to back            -- 于是剩下的违禁品也会被搬进后仓
+end
+```
+
+要断开就在两条 `take` 之间写 `forget`。块结束时队列会自动清空，所以**跨触发不会泄漏**，坑只在块内。
+
+### 7.6 `slot` 落位
+
+| 值 | 含义 |
+|---|---|
+| `auto` | 游戏原生寻位（**默认**）|
+| `keep` | 放回原位（同容器内挪动用）|
+| `index 3` | 目标的第 3 格 |
+| `at 2 3` | 网格坐标 (2, 3) |
+
+`slot` 作用于**本次实际选中的那个容器**：`put to #BACKPACK_TAG slot index 3` 意思是"挑到的那个背包的第 3 格"。目标命中多个时不是错误。
+
+### 7.7 确定性
+
+- 物品默认按 `uid asc` 排序；规则的执行顺序 = 文件名 → 块出现顺序。
+- 同一事件上挂多个块时，按上述顺序依次执行。
+- 块的执行不会递归触发其它块。
+
+## 8. 条件与事件
+
+### 8.1 世界条件（World 作用域）
+
+| 字段 | 语义 | 类型 |
+|---|---|---|
+| `day >= 10` | 游戏天数 | 整数 |
+| `cash < 5000` | 现金 | 整数 |
+| `open` | 店铺是否营业 | 布尔 |
+
+`when` 里的世界条件同样走 provider（`World` 作用域），每个触发求值一次。
+
+### 8.2 字段（`where` / `with`）
+
+所有字段都由 **provider** 提供（内置 + 扩展），解析器只认"字段 + 比较符 + 值"，不再内置任何特例。
+
+**Item 作用域**（`where`，以及 `with` 里的容器物品）
+
+| 字段 | 语义 | 类型 |
+|---|---|---|
+| `id` | 内部标识符 | 字符串 |
+| `name` | 显示名（玩家改名优先，其次本地化名）| 字符串 |
+| `uid` | 实例唯一 id | 整数 |
+| `value` / `base_value` | 当前估值 / 基础价值 | 整数 |
+| `size` | 占格数 | 整数 |
+| `depth` | 从搜索根算起的嵌套深度 | 整数 |
+| `category` | 分类（本地化名 → 类型）| 字符串 |
+| `tag` | 标签集合 | 集合 |
+| `type` | 类型集合 | 集合 |
+| `feature` | 特性集合（`ItemFeature.identifier`）| 集合 |
+| `stolen` / `contraband` / `owned` / `is_container` / `is_machine` / `broken` / `powered` | 布尔属性 | 布尔 |
+| `contraband_level` | 违禁等级 0–4 | 整数 |
+
+**Container 作用域**（`with`）
+
+| 字段 | 语义 | 类型 |
+|---|---|---|
+| `free` | 剩余空格 | 整数 |
+| `locked` | 是否可放入 | 布尔 |
+| `kind` | `grid` / `slot` | 字符串 |
+| `depth` | 嵌套深度 | 整数 |
+
+> `with` 先查 Container 作用域，未命中再回退 Item 作用域（容器本身也是物品），所以 `with tag = CONTAINER_TAG` 也成立。
+
+**Liquid 作用域**
+
+| 字段 | 语义 | 类型 |
+|---|---|---|
+| `liquid` | 当前液体总量 | 容量 |
+| `capacity` | 容器容量 | 容量 |
+| 成分名 | 该成分的体积或纯度 | 容量 / 百分比 |
+
+成分名支持内部名（`WATER`、`HEAVY_METAL`）与中文本地化名（`水`、`重金属`）。
+
+**集合字段的比较**：`tag` / `type` / `feature` 是集合，按"包含"解释。
+
+| 写法 | 语义 |
+|---|---|
+| `tag = STOLEN_TAG` | 含该标签 |
+| `tag != STOLEN_TAG` | 不含 |
+| `tag in (A, B)` | 含任一 |
+| `tag like "…"` / `tag regexp "…"` | 任一元素匹配 |
+| `tag > X` 等 | **加载期报错**（集合不能比大小）|
+
+**字段名冲突**：同名字段被多个 provider 声明时，裸名按注册顺序取第一个（加载期记一条警告）；要指定来源就写 `来源ID:字段`，例如 `mymod:mana`。**带前缀的名字永远优先**（§11.1）。
+
+布尔字段可以省略 `= true`：`where contraband` 等价于 `where contraband = true`，取反写 `where not contraband`。
+
+未注册的字段名 → **加载期报错并列出该作用域的候选**。
+
+#### 比较符
+
+| 写法 | 语义 | 例 |
+|---|---|---|
+| `=` `!=` | 标量相等 / 集合包含 | `value = 200`、`tag = STOLEN_TAG` |
+| `>` `>=` `<` `<=` | 只能用于数值（集合与布尔会加载期报错）| `value >= 200` |
+| `like "…"` | SQL LIKE：`%` 任意串、`_` 单字符；字面量用 `\%` `\_` 转义 | `name like "%背包"` |
+| `regexp "…"` | .NET 正则，整串匹配；实现必须带超时（附录 E）| `id regexp "^kids_.*$"` |
+| `in (…)` | 标量：等于其中之一；集合：含任一 | `type in (FOOD, MEDICAL)` |
+
+### 8.3 `has`：由解析器处理
+
+`has` **不是字段**，也不走 provider：它的宾语是**选择器**（一批物品），不是单个值，所以由解析器直接处理。
+
+`has` 只有一个含义：**"这个容器里有多少个匹配的物品"**——有主体（被检查的容器）、有宾语（选择器），中间可选比较符 + 数量。
+
+**用在 `when`（块条件）时，主体写在前面：**
+
+```
+front has contraband        -- 前台至少 1 件违禁品
+front has >= 3 contraband   -- 至少 3 件
+前台 has 食物               -- 中文分类名
+fridge freeze has > 0 *     -- 冷冻栏非空
+```
+
+**用在 `with`（地址条件）时，主体就是当前地址，省略：**
+
+```
+take 5 from #BACKPACK_TAG with free >= 4 and has 违禁品
+```
+
+读作"从每个背包取 5 件，条件是：有 4 格空、且里面装了违禁品"。
+
+> **`has` 和 `with` 不是竞争关系**：`with` 是"给地址挂一组条件"的子句，`has` 是这组条件里的一员。
+> `with` 回答"条件挂在哪"，`has` 回答"容器里有没有东西"。
+> 早先版本用 `has` 单独承担容器过滤，是因为当时没有 `with`；现在它退化成 `with` 内部可用的一个谓词。
+
+省略主体**只在 `with` 里成立**；在 `when` / `where` 里省略主体是加载期错误（没有上下文能确定是哪个容器）。
+
+### 8.4 事件与时机词
+
+事件名用**基名**（去掉 `Early` / `Late` 后缀），时机由触发词表达：
+
+| 触发词 | 绑定 |
+|---|---|
+| `very_before` | `…VeryEarly` |
+| `before` | `…Early` |
+| `on` | 该事件的**全部**时机 |
+| `after` | `…Late` |
+| `very_after` | `…VeryLate` |
+| `init` | `…Init`（仅 `game_loaded`）|
+
+因为不同事件拥有的时机档数不同（`customer_generate` 有 5 档、`shutter_closed` 有 2 档、`game_loaded` 有 4 档），**每个事件可用的时机词见附录 A**；用了该事件没有的时机词，加载期报错并列出行之有效的档位。
+
+> 注意：`on` 绑定该事件的**全部**时机，所以 `on customer_generate` 会在一个顾客周期里触发 5 次。要精确指定就写 `before` / `after` / `very_before` / `very_after`。
+
+**转义写法**：`on` 后面允许直接写**钩子全名**（如 `on shutter_closed_late`），用于精确定位单个钩子。全名只允许配 `on`，不允许配 `before`/`after`。
+
+### 8.5 事件字段
+
+部分事件带参数（`afterhour_arrive` 带 `locationId`、`inventor_place_item` 带物品列表），允许以只读字段引用：
+
+```
+on afterhour_arrive_late when event.location = "dock" do
+    ...
+end
+```
+
+- 字段名见附录 A 的"参数"列。
+- **不支持的字段一律返回 `null`**（数字返 0、布尔返 false、字符串返空串），不抛异常、不拦截加载。
+- 这不是用户变量：不可赋值、不可跨块传递。
+
+## 9. 执行语义与错误
+
+### 9.1 分批执行
+
+- 一次触发 = 一个**跨帧**的执行任务，不是一口气搬完。
+- 每帧最多搬运 **50 次**（可配置）；预算用完就保存进度（当前语句 + 队列），下一帧接着搬。
+- 分批**不改变结果**：筛选与排序在物品入队时一次完成，分批只影响节奏，不影响顺序与最终落点。
+- 队列在任务结束前不清空；块"结束"指所有语句执行完，不是帧结束。
+
+### 9.2 并发冲突
+
+同一帧里别的 MOD 也可能在搬东西，因此每一件搬运前都要**重新校验**：
+
+| 校验项 | 失败时 |
+|---|---|
+| 物品仍存活 | 跳过该件 |
+| 仍在预期的来源容器里 | 跳过该件 |
+| `MayRemove` 为真 | 跳过该件 |
+| 目标仍有空间 | 按 `overflow` 处理 |
+
+- **不预占、不加锁**：游戏未必提供跨 MOD 的锁，所以采用"校验 → 立即搬"的最小窗口，剩余竞争交给游戏原生接口裁决，并在日志里记一行。
+- **本 MOD 内部**：多个块同时触发时先到先得；后执行的块在重新校验时发现物品已不在，直接跳过，不报错。
+- 每件跳过的原因会计入本次执行的统计，`pssh trace` 可查。
+
+### 9.3 报错交互（不把游戏搞崩）
+
+| 情况 | 行为 |
+|---|---|
+| `take` 命中 0 个物品 | 正常结束（不算错误），日志记 1 行 |
+| 地址解析不到容器 | 该语句跳过，日志报"目标不存在" |
+| 目标放不下 | 按 `overflow` 处理（默认 `skip`，物品留在队列）|
+| 语法错误 | 该块不加载，其余块照常；报文件 + 行 + 列 |
+| 未知事件名 / 时机词 / 标签 | 加载期报错（防止拼写错误静默失效）|
+| 根容器写了栏后缀 | 加载期报错 |
+| 块执行中抛异常 | 捕获、记录、不影响其它块 |
+
+- **加载期错误**：收集成列表，`pssh check` 可逐条看；屏幕角落只显示一条非阻断提示（"脚本有 N 处错误"），不弹模态框、不暂停游戏。
+- **运行期异常**：所有回调包在 `try/catch` 里；同一个块连续抛异常就**自动禁用该块**并记日志，避免每帧刷屏。
+- 任何情况下都不把异常抛给 Unity 的未捕获异常处理器。
+
+## 10. 决策台账
+
+### 10.1 已定
+
+| # | 问题 | 结论 |
+|---|---|---|
+| A | 事件字段 | 允许 `event.xxx`；不支持的字段返回 `null` / 类型默认值，不报错 |
+| B | `value` 口径 | 当前估值；基础价值另写 `base_value` |
+| C | `log` 动作 | 不做；调试走 `pssh trace` |
+| D | 扩展名与目录 | `.pssh`；脚本目录放在**本 MOD 自己的目录**下，不与其它 MOD 共用；`providers/` 子目录放扩展配置 `*.json` |
+| E | 事件时机命名 | 采用附录 A 的「基名 + 时机词」方案 |
+| F | 多值 | 支持 `in (…)`，圆括号包住、逗号分隔 |
+| G | 中文 | 不做中文关键字；中文只用于事件/根/栏/物品/分类等**名称** |
+
+### 10.2 本轮结论（H–M）
+
+| # | 问题 | 结论 |
+|---|---|---|
+| H | 裸词优先级 | 内部 id → 显示名 → 分类名 → 类型 → 标签 → 标志词 |
+| I | 选择器修饰符 | 核心词（裸词 / 引号 / 反引号 / `*`）+ 修饰词（`#` 标签、`@` 类型、`.` 分类），**紧贴核心词**，串联为 AND；取反走 `where` |
+| J | 中文名对照表 | 已按订正更新（附录 F）|
+| K | 单帧预算 | 默认 50 件/帧，可配置 |
+| L | 正则超时 | 200ms，可配置 |
+| M | 容器筛选与 `where` 歧义 | 采用下方方案 A，已落入 §6.1 / §7 |
+| N | 液体搬运 | 新增 `pour`，不设数量、按目标剩余空间转移（§10.4）|
+
+### 10.3 M：容器筛选与 `where` 歧义
+
+问题有两层：① 容器本身就是物品，理应能用同样的谓词筛选，`has` 不够；② `where` 到底修饰物品还是地址，读起来有歧义。
+
+**方案 A（已采用）：地址 = 容器选择器，容器条件用 `with`，物品条件前移**
+
+```
+take 5 contraband where value >= 200 from #BACKPACK_TAG with free >= 4
+put  3 contraband where value >= 200 to hidden with locked = false
+```
+
+- 地址与选择器共用「核心词 + 修饰词」语法，容器因此自动获得 `#标签` / `@类型` / 显示名 / `*` 全部能力；
+- 容器专有条件（`free` / `locked` / `kind` / `depth` / `has`）放在 `with`；
+- `where` 移到 `from`/`to` 之前，**位置**上就归物品，歧义消失；
+- 代价：地址不再支持 `*backpack*` 通配，改用 `#BACKPACK_TAG` 或 `with name like "%背包%"`。
+
+**方案 B（被否）：只加 `with`**
+
+```
+take 5 contraband from *backpack* with free >= 4 where value >= 200
+```
+
+改动最小，但 `where` 仍紧跟在容器条件后面，歧义没根治；地址和物品两套匹配逻辑也不一致。
+
+**方案 C（被否）：物品条件改名 `having`**
+
+```
+take 5 contraband having value >= 200 from front where free >= 4
+```
+
+普通用户读顺了，但 SQL 用户会把 `HAVING` 误当聚合后过滤，且 `having` 不常用。
+
+### 10.4 液体（N）
+
+**已核实的游戏事实**
+
+| 事实 | 证据 |
+|---|---|
+| 液体没有独立实体 | 只作为「液体容器」物品的属性存在 |
+| 容器标记 | 标签 `LIQUID_CONTAINER_TAG` |
+| 容量 | 标签 `LIQUID_CONTAINER_CAPACITY`；实测瓶装水（大）= 2,000,000 |
+| 成分 | 每个成分一个 `CURRENT_PART_<液体ID>` 的 int 标签，按成分分别记体积 |
+| 主类型 | `itemTypes` 含 `WATER`；类型同时也是标签（`SetGameItemType` 会 `EnableTag`）|
+| 转移 API | `LiquidContainerHelper.TransferLiquid(target, source)`、`CanRemoveVolume`、`RemoveVolume`、`AddLiquid` |
+
+实测的瓶装水（大）是**混合物**：水 1,998,992 + 化学污染 315 + 重金属 105 + 微生物 122 + 矿物 155 + 有机废物 208 + 物理污染 103 = 2,000,000（正好等于容量）。所以"成分"是向量，不是单个 id。
+
+**已定**
+
+| 项 | 结论 |
+|---|---|
+| 动词 | 新增 `pour`，不复用 `take`/`put`（液体转移不进队列）|
+| 数量 | **不设数量参数**：转移量 = 目标的剩余空间，倒到目标满或源空 |
+| 成分 | 全部成分都可筛选，成分名支持内部名与中文本地化名（`WATER` / `水`）|
+| 筛选格式 | 容量（`1.2L` / `120ml` / `5ul`，大小写不敏感）或纯度（`10%` / `99.9%`）|
+| 成分迁移 | 按体积比例整体迁移，不能单独搬某一成分 |
+| 单位换算 | `L` = 10⁶、`ml` = 10³、`ul` = 1 游戏单位（由 2L = 2,000,000 反推）|
+| 倒掉 | `to` **不可省略**；倒掉必须显式写 `to drain`（下水道），走丢弃特判 |
+| 灌装 | `from faucet`（水龙头）走特判：一次灌满目标，水是 grade 1 生水（锈水/阴沟水，按当日纯度）；由 `RUSTWATER_TAP` / `GUTTERFLOW_TAP` 解锁 |
+
+**实现注意**
+
+- `TransferLiquid` 与实测容器用的是两代标签（旧 `LIQUID_CONTAINER_CURRENT/MAX` vs 新 `CAPACITY` + `CURRENT_PART_*`），**必须实测后再决定是直接调用还是自行按成分拆分**。
+- 下水道（`drain`）是否被识别为可倾倒的液体目标，同样需要实测。
+
+## 11. 编译产物（给实现者的约定）
+
+```csharp
+Block {
+  string      SourcePath;     // 文件名
+  int         Line;           // 行号，作为 ID
+  EventMask   Events;         // 绑定到的具体钩子（时机已展开）
+  Predicate   Guard;          // when，可为 null
+  Statement[] Statements;
+}
+
+Statement := Take | Put | Forget | Pour
+
+Take {
+  Addr[]   From;
+  Selector What;              // 选择器（§6.3）
+  Predicate Where;            // 物品条件
+  int?     Count;             // null = 全部
+  bool     Per;
+  SortKey  Sort;              // 默认 uid asc
+  Predicate With;             // 容器条件（§6.1）
+}
+
+Put {
+  Addr[]    To;
+  Selector  What;
+  Predicate Where;            // 队列过滤
+  int?      Count;
+  bool      Per;
+  Predicate With;             // 容器条件
+  SlotSpec  Slot;             // auto | keep | index n | at x y
+  Overflow  Overflow;         // skip | stop
+}
+
+Pour {
+  Addr[]    From;
+  Predicate FromCond;         // 源容器的 with
+  Addr[]    To;
+  Predicate ToCond;           // 目标容器的 with
+}
+```
+
+谓词编译成 `Func<Ctx, bool>` 委托，避免每次触发重复解析字符串。
+
+### 11.1 字段来源
+
+谓词里的字段（`value` / `size` / `liquid` / 第三方字段）由**字段 provider** 提供：内置字段随本 MOD 注册，第三方可用 JSON 或代码 API 扩展。
+完整模型、JSON schema、注册 API 与能力限制见独立文档 **《扩展配置与字段 provider》**（`docs/PROVIDER_SPEC.md`）。
+
+脚本侧只需要知道两条：
+
+- 字段名必须至少被一个 provider 声明，否则**加载期报错并列出候选**；
+- 同一 `scope` 下字段重名：模组内禁止；跨模组用 `modid:字段` 消歧（§8.2）。
+
+## 12. 附录
+
+### A. 可用事件（15 组 / 32 个钩子）
+
+| 基名 | 可用时机 | ModHook 字段 | 参数 |
+|---|---|---|---|
+| `customer_generate` | `very_before` / `before` / `on` / `after` / `very_after` | OnGenerateCustomerVeryEarly … VeryLate | StoreClientManager |
+| `game_loaded` | `init` / `before` / `on` / `after` | OnGameLoadedInit / Early / Normal / Late | — |
+| `shutter_opened` | `before` / `after` | OnShutterOpenedEarly / Late | — |
+| `shutter_closed` | `before` / `after` | OnShutterClosedEarly / Late | — |
+| `going_sleep` | `before` / `after` | OnGoingSleepEarly / Late | — |
+| `waking_up` | `before` / `after` | OnWakingUpEarly / Late | — |
+| `leaving_store` | `before` / `after` | OnLeavingStoreEarly / Late | — |
+| `returning_store` | `before` / `after` | OnReturningStoreEarly / Late | — |
+| `nightly_services` | `before` / `after` | OnHandlingNightlyServicesEarly / Late | — |
+| `inventor_place_item` | `before` / `after` | OnPlaceInventorInventoryItemEarly / Late | List&lt;GameItem&gt; |
+| `new_game_started` | `on` | OnNewGameStarted | string |
+| `afterhour_arrive` | `before` / `after` | OnAfterhourArriveEarly / Late | string locationId |
+| `afterhour_leave` | `before` / `after` | OnAfterhourLeaveEarly / Late | string locationId |
+| `afterhour_event_started` | `on` | OnAfterhourEventStarted | string locationId, string eventId |
+| `afterhour_event_ended` | `on` | OnAfterhourEventEnded | string locationId, string eventId |
+
+**明确排除的钩子**（不属于搬运场景，脚本语言不提供，写了会加载期报错）：
+
+`OnModItemDirectoryInit`、`OnCreateTooltipEarly/Late`、`OnCreateDevTooltipEarly/Late`、`OnModAssetsLoaded`、`OnModConfigApplied`、`OnLootTablesLoaded`、`OnLootRolled`、`OnPaperOpened`、`OnNetworkUpgradeUnlocked`、`OnDifficultyApplied`（共 12 个钩子）。
+
+### B. 根容器
+
+| 地址 | EmporiumEntry 成员 | 说明 |
+|---|---|---|
+| `inv` | invElement | 随身 |
+| `back` | backInvinvElement | 后仓 |
+| `back_counter` | backInvinvElementCounter | 后仓柜台 |
+| `front` | frontInvinvElement | 前台 |
+| `doc` | docInvElement | 单据（单格）|
+| `showcase` | showcaseElement | 展示柜 |
+| `trash` | trashInvElement | 垃圾桶（单格）|
+| `hidden` | hiddenElement | 暗格 |
+| `sold` | soldElement | 已售 |
+| `vending_machine` | vendingMachineElement | 自动售货机 |
+| `vending_fountain` | vendingFountainElement | 饮料机 |
+| `trashcan` | trashcanInvElement | 垃圾桶（大）|
+| `drain` | drainInvElement | 下水道（可选）|
+| `faucet` | faucetElement | 水龙头（可选）|
+| `cassette_player` | cassettePlayerElement | 磁带机（可选）|
+| `bazar_left` | bazarLeftinvElement | 集市左侧（可选）|
+| `swap_buffer` | swapBufferElement | 交换缓冲（可选）|
+| `afterhours` | afterhourWindow | 通宵区（可选）|
+
+### C. 常用标签（已核实存在）
+
+`STOLEN_TAG`、`STOLEN_VALUE_INT`、`CONTRABAND_ITEM_TAG`、`CONTRABAND_LEVEL`、
+`IS_OWNED_TAG`、`CONTAINER_TAG`、`MACHINE`、`BROKEN_MACHINE_TAG`、`LOCKED_WORKING_TAG`、
+`FRIDGE_TAG`、`BACKPACK_TAG`、`IMPORTANT_TAG`、`CHILLED_KEPT_COLD_TAG`、`FROZEN_KEPT_FROZEN_TAG`
+
+### D. 术语
+
+| 术语 | 含义 |
+|---|---|
+| 块 | 一个触发 + 一串语句 |
+| 根 | 18 个固定的顶层容器 |
+| 容器 | 任何有内部空间的 `GameInventory`，包括背包、箱子、机器 |
+| 栏 | 物品内部的一块独立储物空间（标签页或面板），有 role 名 |
+| 格 | 栏内的一个位置；网格容器是 (x, y)，单列容器是序号 |
+| 待搬运队列 | 块执行期间 `take` 暂存、`put` 消费的隐式列表 |
+| 单位 | 物品的最小计数单位；无堆叠时 1 件 = 1 单位 |
+
+### E. 实现时必须再核实
+
+| 项 | 为什么 |
+|---|---|
+| `unitCount` 与拆堆 API | 无堆叠时恒为 1；堆叠 Mod 下能否拆出 N 个单位未知 |
+| 冰箱栏的 `role` 字符串 | 本地化键是 `mech_fridge_label_chill/freeze`，但 `role` 字段的实际取值要运行时确认 |
+| `day` / `cash` / `open` 的读取接口 | 世界谓词目前只有需求，没有 API 证据 |
+| 容器剩余空间 `free` | 旧草案标注"接口待验证"，本版没有用到它，但后续可能要用 |
+| `TryAcceptAll` 的合并/拆分行为 | 决定 `put` 的实际落位效果 |
+| 事件订阅方式 | 事件是私有委托，订阅机制属实现细节 |
+| `MayRemove` 判定 | 决定"不可移除"容器如何跳过并计数 |
+| 类型与标签的关系 | `SetGameItemType` 内部会 `EnableTag`；`itemTypes` 可能为空但类型标签仍在（`kids_backpack`：`itemTypes=[]`，tags 里有 `BACKPACK_TAG`、`backpack`），判类型要两处都看 |
+| `ITEM_TYPE_STRING` 标签 | 该标签的 string 值存的是**类型标签名**（如 `BACKPACK_TAG`），不是显示名 |
+| 分类名的本地化 | 开发菜单是硬编码英文（`Add Food Item` / `Add Medical Item` …），分类的本地化表名与键名尚未找到，需运行时确认 |
+| 正则超时 | Mono 的 `Regex` 默认无超时，灾难性回溯会卡主线程；必须用带 `TimeSpan` 的重载 |
+| `uniqueId` 的稳定性 | 是运行期分配的 `Int32`，跨存档 / 重载是否保持不变未知；若会变，uid 定位只能用于调试 |
+| i18n 跨语言读取（**已实测**）| 游戏用 Unity Localization：`LocalizationSettings.AvailableLocales.Locales` 是全部语言，`StringDatabase.GetLocalizedString(table, key, locale)` 可指定任意 locale。实测在 zh 会话下用 `en` 读 `Item/item_drain_name` 得到 "Water Drain"，且不改变当前选中语言。表按需加载（Addressables），未打包的语言会 fallback；反向查（显示名→key）没有现成索引，需自建 |
+| 游戏物品名键约定（**已实测**）| 显示名在 `Item` 表，键为 `item_<identifier>_name`；`en` / `zh` 两语言实测均可读到（`item_kids_backpack_name` → "Kid's Backpack" / "儿童背包"）|
+| 模组物品的本地化（**待核**）| `LoadedMod.Localization` 是 `Dictionary<localeCode, Dictionary<key, text>>`，随模组加载进内存，**可以读任意已提供的语言**；`ModHelper.GetLocalized(modId, key)` 只查当前语言再查 `en`，查不到返回 key 并告警。物品名在模组里用哪个 key 需要按实际模组确认 |
+| 能力扫描器（**约束**）| 官方文档：v4 把 `dynamic-code`、`reflection-external`、`native`、`threads` 列为受限能力；Workshop Compatible 会编掉"运行时程序集加载"与"计算类型的热重载反射"。发布前需确认实现未踩这些项 |
+| 跨模组 provider 的扫描时机（**待核**）| 需要"所有模组已加载"之后才能遍历 `ModLoader.Mods`；`OnModItemDirectoryInit` 是候选时机（脚本层不暴露该事件，内部可订阅），需确认它是否一定晚于所有模组的 `Init` |
+| 混合液体的按比例迁移（**待实测**）| `TransferLiquid` 只操作 `LIQUID_CONTAINER_CURRENT/MAX` 两个旧标签，而实测瓶装水用的是 `CURRENT_PART_*` + `LIQUID_CONTAINER_CAPACITY`。需实测：① 它对 `CURRENT_PART_*` 容器是否生效；② 若无效，按比例拆分成分要自行实现 |
+| 下水道不是液体容器（**已静态核实**）| `MiscItemDirectory.Drain()` 的工厂只加了 `IMPORTANT_TAG`；`Faucet()` 加 `IMPORTANT_TAG` + `IS_TOOLTIP_DISABLED_TAG`；两者都**没有** `LIQUID_CONTAINER_TAG`，`GameInventory` 也没有任何液体成员。所以 `to drain` 只能实现为丢弃（`RemoveVolume`），不能走 `TransferLiquid`。当前存档未放置这两个根，运行时仍需复核 |
+| 水龙头灌装（**已静态核实**）| `WaterHelper/<>c__DisplayClass10_0::<InitLiquidContainerItem>b__9`：把容器拖到目标上时判断目标——`IsDrain` → `EmptyContainer`（即 `to drain` 的实现）；`IsFaucet` → `AddWater(容器, grade=1, 9999999, useRange=true, 当日纯度, 当日纯度, init=true)`。`9999999` 是**硬编码字面量**（`ldc.i4 9999999`，全程序集仅此两处）。复刻时改用 `addAmount = -1`（`AddWater` 自带的"填满剩余容量"分支）并现读纯度，避免依赖该字面量 |
+| 售水机的 Fill Bottle（**已静态核实，不是 faucet**）| `StationMachinery/<>c__DisplayClass1_0::<CreateWaterFountain>b__1`：每次量 = `power_source_item_energy` × `mlPerEnergy`(100)，与容器 `LIQUID_CONTAINER_MAX − CURRENT` 取小；按 `amount / 100` 扣能量后 `LiquidContainerHelper.AddLiquid`。它读写旧的 `MAX/CURRENT` 标签，而瓶装水用 `CAPACITY` + `CURRENT_PART_*`，两种容器是否都适用待实测 |
+| 成分的本地化名 | `Liquid.displayName` 字段存在，需确认它就是可直接匹配的本地化名 |
+| 容量单位换算 | `L` = 10⁶、`ml` = 10³、`ul` = 1 是由 2L = 2,000,000 反推的，需要实测确认 |
+
+### F. 中文名对照表（待你改词）
+
+**事件**（中文 → 基名）：
+
+| 中文 | 基名 | 中文 | 基名 |
+|---|---|---|---|
+| 关店 | `shutter_closed` | 开店 | `shutter_opened` |
+| 睡觉 | `going_sleep` | 起床 | `waking_up` |
+| 离店 | `leaving_store` | 回店 | `returning_store` |
+| 顾客生成 | `customer_generate` | 游戏载入 | `game_loaded` |
+| 夜间服务 | `nightly_services` | 博士生成物品 | `inventor_place_item` |
+| 外出到场 | `afterhour_arrive` | 外出离场 | `afterhour_leave` |
+| 外出事件开始 | `afterhour_event_started` | 外出事件结束 | `afterhour_event_ended` |
+| 新游戏开始 | `new_game_started` | | |
+
+**根容器**（中文 → 地址）：
+
+| 中文 | 地址 | 中文 | 地址 |
+|---|---|---|---|
+| 随身 | `inv` | 后台 | `back` |
+| 柜台 | `back_counter` | 前台 | `front` |
+| 单据 | `doc` | 展示柜 | `showcase` |
+| 垃圾桶 | `trash` | 暗格 | `hidden` |
+| 已售 | `sold` | 自动售货机 | `vending_machine` |
+| 自动售水机 | `vending_fountain` | 大垃圾桶 | `trashcan` |
+| 下水道 | `drain` | 水龙头 | `faucet` |
+| 磁带机 | `cassette_player` | 集市左侧（占位）| `bazar_left` |
+| 交换缓冲（占位）| `swap_buffer` | 通宵区（占位）| `afterhours` |
+
+> `bazar_left` / `swap_buffer` / `afterhours` 的具体含义待调试确认，中文名暂用现名占位。
+
+**栏**：`冷藏` → `chill`、`冷冻` → `freeze`。栏名来自游戏本地化，不需要内置表，运行时按当前语言解析。
+
+**标志词**（裸词解析的最后一档优先级，内置表）：
+
+| 中文 | 标志词 |
+|---|---|
+| 违禁品 | `contraband` |
+| 赃物 | `stolen` |
+| 损坏 | `broken` |
+| 自有 | `owned` |
+| 机器 | `machine` |
+
+---
+
+## 变更记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v0.1 | 2026-12-10 | 初稿；`rule { on/when/move(...) }` 嵌套式语法，留 12 个待定问题 |
+| v0.2 | 2026-12-10 | **语法重写**：SFM 风格 `on … do … end` 块；`move` 拆成 `take`/`put`/`forget`；引入待搬运队列与 `forget`；容器寻址改为裸词地址（`front` / `fridge` / `fridge chill` / `"*backpack*"`）；新增"栏"概念；`limit`/`amount`/`shelf` 删除，数量前置、`per` 表达每容器；事件名去 `_early`/`_late` 后缀，时机词 `before`/`on`/`after`/`very_before`/`very_after`/`init`；注释改 `--`；块不命名、用 `文件名:行号` 作 ID |
+| v0.3 | 2026-12-10 | **中文策略反转**：取消中文关键字（语法只有英文），中文只用于事件/根/栏/物品/分类等名称，且中文可裸写；`target` 升级为**选择器**（裸词按优先级解析、引号=显示名、反引号=内部 id、`#`=标签、`@`=类型、`*`=通配、逗号=OR）；`where` 的 `~` 换成 `like` / `regexp`，新增 `in (…)`；`name` 以玩家改名为准；分类名支持；§9 改为**跨帧分批**（默认 50 件/帧）+ 逐件重新校验的并发冲突方案 + 不崩游戏的报错交互；§10 A–G 全部拍板 |
+| v0.4 | 2026-12-11 | **换行退出语法**：语句自界定、无需分号，可自由折行（§4.5）；字符串支持单引号；**地址与选择器统一**为「核心词 + 修饰词」，地址因此获得 `#标签`/`@类型`/显示名/`*`，新增容器条件 `with`（`free`/`locked`/`kind`/`depth`/`has` + 全部物品谓词）；`where` 前移到 `from`/`to` 之前，消除归属歧义；裸词优先级改为 内部 id → 显示名 → 分类名 → 类型 → 标签 → 标志词；取消选择器与地址的 `*…*` 通配（改用 `where … like`）；事件表剔除 12 个非搬运钩子（剩 32 个 / 15 组）；中文名按订正更新（睡觉、博士生成物品、外出到场…；后台、柜台、自动售水机；赃物）|
+| v0.5 | 2026-12-11 | 选择器与地址的修饰词改为**紧贴核心词**（`fridge#FRIDGE_TAG`、`*#CONTAINER_TAG`、`"儿童背包"#BACKPACK_TAG`），`#`/`@` 在词法上直接切断标识符；澄清 `has` 与 `with` 的关系：`has` 是"容器含物"谓词（`when` 里带地址主体、`with` 里省略主体），`with` 只负责挂条件，二者不重叠 |
+| v0.6 | 2026-12-11 | 地址裸词优先级补全为与物品一致（根名前置，其余相同：内部 id → 显示名 → 分类名 → 类型 → 标签 → 标志词）；新增**分类修饰词** `.分类`（`*.食物`、`.食物`）；选择器取消 `not`，取反一律写进 `where`（`take * where not contraband from front`）|
+| v0.7 | 2026-12-11 | 选择器与地址新增 **uid**：反引号内全数字按实例 `uid`（`Int32`）解析，否则按内部 id；uid 与内部 id 同属"内部身份"优先级档；裸数字仍是数量，所以 uid 必须用反引号；注明 uid 是运行期编号、稳定性待核实 |
+| v0.8 | 2026-12-11 | 新增 §10.4 液体设计草案：核实液体以「容器物品 + `CURRENT_PART_*` 成分向量」存在（容量 `LIQUID_CONTAINER_CAPACITY`，转移走 `TransferLiquid`），给出 `pour` 新动词 / 复用 `take`+`put` / 只搬容器 三个方案，待选 |
+| v0.9 | 2026-12-11 | 液体定稿：新增动词 `pour`（§7.4），**不设数量参数**，倒到目标满或源空；全部成分可筛选，成分名支持内部名/中文名；比较值新增容量字面量（`1.2L`/`120ml`/`5ul`，大小写不敏感）与百分比（`10%`/`99.9%`）；新增谓词 `liquid`、`capacity`、成分谓词；§10.2 的 N 项结案 |
+| v0.10 | 2026-12-11 | `pour` 的 `to` 改为**必填**，倒掉液体必须显式写 `to drain`；把 `TransferLiquid` 与下水道是否可倾倒列为**待实测**项（附录 E）|
+| v0.11 | 2026-12-11 | 静态核实下水道/水龙头：两者的物品工厂都没有 `LIQUID_CONTAINER_TAG`，`GameInventory` 也没有液体成员；因此 `pour … to drain` 定为**丢弃语义**（`RemoveVolume`），不能按液体转移实现 |
+| v0.12 | 2026-12-11 | `from faucet` 同样走**特判**：纯水源、倒到目标满（由 `RUSTWATER_TAP` / `GUTTERFLOW_TAP` 解锁）；补充禁止组合（`from faucet to drain`、`to faucet`、`from drain`、源目标同一容器）；把"从水龙头灌装"列入待实测 |
+| v0.13 | 2026-12-11 | 核实灌装上限：每次量 = 电源剩余能量 × `mlPerEnergy`(100)，与容器剩余容量取小，按实际灌入量扣能量；`from faucet` 的"倒到目标满"因此可能需多次。新增 `tools/IlScan` 全程序集 IL 检索工具 |
+| v0.14 | 2026-12-11 | **修正水龙头语义**：真正的水龙头逻辑在 `WaterHelper` 的拖拽回调里——目标 `IsDrain` → `EmptyContainer`，目标 `IsFaucet` → `AddWater(…, 9999999, …)` **一次灌满**；水是 grade 1 生水（锈水/阴沟水，按当日纯度），不是纯水。v0.13 的"100ml × 电源能量"属于**售水机**的 Fill Bottle，与水龙头无关 |
+| v0.15 | 2026-12-11 | 确认水龙头单次灌装上限是**硬编码字面量** `9999999`（`ldc.i4`，全程序集仅两处，无字段/配置读取）；因此该值随游戏版本或改过 DLL 的模组而变，语言层不写死，实现按当前值处理，必要时循环灌装 |
+| v0.16 | 2026-12-11 | 水龙头灌装定为"直接灌满"：实现用 `WaterHelper.AddWater(…, -1, …)`（游戏自带的"填满剩余容量"分支），不再依赖硬编码上限；纯度**每次调用现读** `StoreStation.todayRustwaterPurity` / `todayGutterflowPurity`，升级优先级照抄游戏（先 `RUSTWATER_TAP` 后 `GUTTERFLOW_TAP`），以保持每日变化与原版一致 |
+| v0.17 | 2026-12-11 | 新增 §11.1：条件取值方式**尚未规定**，列反射 / 注册 provider / 表达式树三选一（建议注册 provider，按 Item / Container / Liquid / Event 分表）；记录 i18n 已实测可跨语言读取（全部已安装语言，不只当前语言）|
+| v0.18 | 2026-12-11 | 新增 §5.5 文件语言声明 `-- lang: en, zh`（有序；声明后**不读玩家当前语言**，未声明按当前语言）；§11.1 定为 **provider 注册表**（分作用域、加载期绑定、绑定失败即报错），并新增外部扩展配置 |
+| v0.19 | 2026-12-11 | 扩展配置独立为 `*.psprov` 并给出完整文法（§11.2）：`provider` / `alias`、四个作用域、`tag:` 与 `field:` 两种来源、逐项错误处理；§6.3 明确**裸词以内部名为最高优先级**并列出排除内部名的写法；§11.1 的引用改为 `*.psprov` |
+| v0.20 | 2026-12-11 | 扩展配置改用通用 **JSON**（`providers/*.json`），基于游戏自带的 `Newtonsoft.Json`，不再自研 `.psprov` 解析器；§11.2 改为 schema + 语义校验 + 未知字段忽略，§11.1 与目录约定同步 |
+| v0.21 | 2026-12-11 | provider 增加**适用范围** `onlyFor`（选择器语法，不匹配的物品上谓词为 false）；`field:` 改为缓存 `MemberInfo` 读取并注明扫描器对 `dynamic-code` / `reflection-external` 的限制；§5.2 改为**自动建别名索引**（内部名 + `item_<id>_name` 跨语言显示名 + 模组 CSV + 玩家改名），配置 `aliases` 只作补充 |
+| v0.22 | 2026-12-11 | 新增 §11.3 **代码注册（跨模组）**：`ModManifest.Prerequisites` + 程序集引用 + 公开静态 API，说明依赖解析与启动顺序、耦合代价、扫描器注意点，以及"JSON 松耦合 / 代码紧耦合"双轨与注册顺序；§5.2 与附录 E 修正模组本地化结论（`LoadedMod.Localization` 可按语言读全）|
+| v0.23 | 2026-12-11 | 集成方式收敛为**只走可选依赖**：§11.2 增加"从每个已加载模组目录发现 `storehand/providers/*.json`"；§11.3 代码注册降级为"仅硬依赖、默认不用"，解释编译期引用与 `Prerequisites` 如何把对方变成硬依赖，并给出三种集成方式对比 |
+| v0.24 | 2026-12-11 | 改为**双轨并行**：JSON 保持"零依赖"常规路径，代码注册恢复为**可选进阶路径**（硬依赖换性能与任意计算值）；补 API 契约（`Version` / `IsReady` / 返回 bool / 可回滚）、调用时机与 `getter` 廉价无副作用的约束 |
+| v0.25 | 2026-12-11 | 注册范式改为**接口式**：一个 provider 负责一类物品、一次注册一组字段（`IItemFieldProvider` 的 `Scope` / `Fields` / `Supports` / `TryGet`），不再是逐字段定义；解析改为"加载期建索引 + 运行期派发 + 按 `(字段, identifier)` 缓存"，并约束 `Supports` 必须是纯函数；新增 `modid:字段` 前缀消歧；JSON 改为 provider 对象（`id` / `scope` / `supports` / `fields`），与代码接口同构 |
+| v0.26 | 2026-12-11 | 处理"一个模组多个 provider"：接口去掉 `ModId`，命名空间改由**注册来源**决定（代码用 `ModLoader.CallingModId()`，JSON 用文件所在模组或文件 `id`）；明确同模组内同 `scope` 字段重名即注册失败、跨模组重名由 `modid:字段` 消歧；JSON 改为 `{ id, providers[], aliases[] }`，一个文件对应一个模组的多组 provider |
+| v0.27 | 2026-12-11 | **取消手工别名**：别名索引只由 i18n（游戏 `Item` 表 + 模组 `LoadedMod.Localization`）与 `GameItem.name` 自动生成；JSON 去掉 `aliases` 与相关校验，代码 API 去掉 `RegisterAlias` / `UnregisterAlias`；provider 命名保持"模组 + 字段"两层 |
+| v0.28 | 2026-12-11 | **配置内容拆分**：字段 provider 模型、`providers/*.json` schema、代码注册 API 与能力限制移入独立文档 `docs/PROVIDER_SPEC.md`；本文件 §11 只保留"字段来源"的两条脚本侧约定；手工别名注册列入新文档的待讨论 |
+| v0.29 | 2026-12-11 | **条件字段统一到 provider**（含 `when`）：§8.1 改为 World 作用域字段，§8.2 按 World/Item/Container/Liquid 列字段；`tag`/`type`/`feature` 明确为**集合**，按"包含"比较且禁止比大小；`has` 明确由解析器处理、不走 provider；文法 `value` 允许裸标识符（`tag = STOLEN_TAG`）；同步 `PROVIDER_SPEC.md` v0.2（`IFieldProvider` + `FieldContext` + `Set`）|
+| v0.30 | 2026-12-11 | **MOD 定名 Storehand**：命令前缀 `psst`→`pssh`；脚本扩展名 `.psst`→`.pssh`（形似 `sh`/`pwsh`）；程序集 `Storehand.dll` + `Storehand.Core.dll`；provider 目录 `psst/providers`→`storehand/providers` |

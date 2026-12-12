@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod>
+  <ID>storehand</ID>
+  <Name>店伙计 / Storehand</Name>
+  <Author>大钊</Author>
+  <ModVersion>0.0.1</ModVersion>
+  <Description>事件驱动仓储脚本引擎：用 .pssh 脚本描述「在哪个游戏事件、满足什么条件时，把哪些物品从哪个容器搬到哪个容器」。/ Event-driven storage scripting: .pssh scripts describe which items move between which containers, on which game event and under which conditions. Dev build S0.</Description>
+  <GameVersions>
+    <Version>1.0.1.5</Version>
+  </GameVersions>
+  <Prerequisites />
+  <Assemblies>
+    <Assembly>Storehand.Core.dll</Assembly>
+    <Assembly>Storehand.dll</Assembly>
+  </Assemblies>
+  <Capabilities>
+    <Capability>files</Capability>
+  </Capabilities>
+</Mod>

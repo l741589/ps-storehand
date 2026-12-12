@@ -1,0 +1,6 @@
+-- 自检夹具：夜间服务时把一件小物品从随身移到后仓（S5 真实事件触发用）
+-- 不要与 daily.pssh 共用事件，避免测试顺带执行正式脚本。
+after nightly_services do
+    take 1 * where size <= 4 from inv
+    put to back
+end

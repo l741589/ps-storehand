@@ -1,4 +1,4 @@
-# Storehand 脚本语言说明书（v0.30）
+# Storehand 脚本语言说明书（v0.36）
 
 > **这份文档是什么**：一个事件驱动脚本语言的**设计说明书**。它自包含——不需要读别的文档也能理解上下文；工程实现细节见 `PLAN.md`。
 >
@@ -12,16 +12,16 @@
 
 用纯文本规则描述：**在哪个游戏事件发生时、满足哪些条件，把哪些物品从哪个容器搬到哪个容器**。
 
-它不是编程语言。没有变量、没有循环、没有 `if`、没有函数。一个**块** = 一个触发 + 一串搬运语句，中间靠一个**待搬运队列**衔接。
+它不是编程语言。没有变量、没有循环、没有 `if`、没有函数。一个**块** = 一个触发 + 一串搬运语句，中间靠一个虚拟地址 **`memory`（暂存）**衔接。
 
 ## 2. 硬约束（已拍板）
 
 | 约束 | 说明 |
 |---|---|
-| 只有搬运 | 语句只有 `take` / `put` / `forget` / `pour` 四种；不生成、不删除、不卖货、不改价 |
+| 语句集合固定 | `take` / `put` / `forget` / `pour` / `within` + 物品动作 `activate` / `toggle` / `unload` / `pin` / `use … on …`；不生成、不删除、不卖货、不改价 |
 | 只用公开事件 | 从 `ModHook` 的 44 个钩子中选 32 个搬运相关钩子（附录 A）；不做 Harmony 补丁、不碰 `dynamiccode` |
 | 无变量 / 无流程控制 | 不引入 `let`、`if`、`for`、函数、模板。条件写在 `when`（块级）与 `where`（语句级）里，不是分支 |
-| 有缓冲 | 一次触发执行期间存在一个待搬运队列，`forget` 可清空（§7.5）|
+| 有缓冲 | 一次触发执行期间存在一个虚拟地址 `memory`（暂存），`forget` 可清空（§7.7）|
 | 确定性 | 同样的世界状态 + 同一份脚本 = 同样的执行顺序与结果；同一件物品只搬一次 |
 | 分批执行 | 单帧搬运有预算（默认 50 次），超出部分留到下一帧继续，**不中止**（§9.1）|
 | 不崩游戏 | 解析错误与运行期异常全部被捕获，只影响出错的块（§9.3）|
@@ -32,21 +32,21 @@
 文件 File
 └── 块 Block          触发（事件 + 时机 + 条件）+ 语句序列
     ├── 触发行        <时机词> <事件> [, <事件>]* [when <条件>]
-    └── 语句*          take … / put … / forget / pour …
+    └── 语句*          take … / put … / forget / pour … / within … / activate … / toggle … / unload … / pin … / use … on …
 ```
 
 执行时另有**一个**隐式对象：
 
-- **待搬运队列**：块执行期间存在，`take` 往队尾放，`put` 从队首取，`forget` 清空，块结束自动清空。
+- **`memory`（暂存）**：块执行期间的虚拟地址，`take` 默认写这里，`put` / `take … from memory` 从这里取，`forget` 清空，块结束自动清空。
 
 四个核心概念：
 
 1. **事件**：游戏生命周期节点（开店、关店、起床、入睡……），带**时机**（早期/标准/晚期）。
 2. **地址**：`front`、`fridge`、`fridge freeze`、`#BACKPACK_TAG`——描述"哪个容器"。
 3. **选择器**：`take` / `put` 后面的"什么"，是 `where` 的简写形式，支持中文名（§6.3）。
-4. **条件**：`where`（物品谓词）、`has`（容器里有几个）。
+4. **条件**：`where`（物品谓词）；容器条件 `with` 与内含物条件 `has` 都是**地址修饰词**（§6.1）。
 
-**关键心智模型**：`take` 从地址里**挑**东西进队列（不搬），`put` 把队列里的东西**放到**地址去。挑和放是分开的两步，中间就是队列——这既是 SFM 的习惯，也是"先试展示柜、放不下再进暗格"这种降级链的实现方式。
+**关键心智模型**：`take` 从地址里**挑**东西。不写 `to` 时挑进 `memory`（暂存），写了 `to` 就直接搬；`put` 只做"把 `memory` 里的东西放到地址"这一步。挑和放是分开还是合一，由 `to` 决定——这既是 SFM 的习惯，也是"先试展示柜、放不下再进暗格"这种降级链的实现方式。
 
 ## 4. 语法
 
@@ -57,7 +57,7 @@
 
 -- ① 日常补货：起床时把后仓的存货补到展示柜
 before waking_up do
-    take 5 per where not broken from back
+    take 5 per from back where not broken
     put to showcase
 end
 
@@ -68,8 +68,8 @@ after shutter_closed do
 end
 
 -- ③ 收纳违禁品：闭店后把前台的违禁品收进暗格，贵的先收
-after shutter_closed when day >= 10 and front has contraband do
-    take contraband where value >= 200 order by value desc from front
+after shutter_closed when day >= 10 do
+    take max by value contraband from front where value >= 200
     put to hidden
 end
 
@@ -81,7 +81,7 @@ end
 
 -- ⑤ 条件触发：第十章以后、现金紧张时，把便宜货丢进垃圾桶
 after shutter_closed when day >= 10 and cash < 5000 do
-    take * where value <= 50 from front
+    take * from front where value <= 50
     put to trash
 end
 ```
@@ -117,26 +117,39 @@ block      := trigger "do" stmt* "end"
 trigger    := ("on" | "before" | "after" | "very_before" | "very_after" | "init")
               event ("," event)* ["when" cond]
 stmt       := takeStmt | putStmt | forgetStmt | pourStmt
+            | verbStmt | withinStmt
 
-takeStmt   := "take" [count ["per"]] [selector] ["where" cond]
-              ["order" "by" key ["asc" | "desc"]] "from" addrList ["with" cond]
-putStmt    := "put"  [count ["per"]] [selector] ["where" cond]
-              "to" addrList ["with" cond] [slotClause] ["overflow" ("skip" | "stop")]
+itemRef    := [selector] ["from" ("memory" | addrList)] ["where" cond]
+
+verbStmt   := ("activate" | "toggle" | "unload") itemRef
+            | "pin" itemRef ("on" | "off")
+            | "use" itemRef "on" itemRef
+
+takeStmt   := "take" [count ["per"]] [sort] itemRef
+              ["to" ("memory" | addrList) ["overflow" ("skip" | "stop")]]
+putStmt    := "put"  [count ["per"]] [sort] [selector] ["where" cond]
+              "to" addrList ["overflow" ("skip" | "stop")]
 forgetStmt := "forget"
-pourStmt   := "pour" "from" addrList ["with" cond] "to" addrList ["with" cond]
+pourStmt   := "pour" pourOperand "into" pourOperand
+pourOperand:= "faucet" | "drain" | itemRef
+withinStmt := "within" addrList "do" stmt* "end"
 
 count      := INT
+sort       := ("max" | "min") "by" key
 event      := IDENT
 value      := INT | DECIMAL | VOLUME | PERCENT | STRING | IDENT | "true" | "false"
 DECIMAL    := INT ["." INT]
 VOLUME     := DECIMAL ("L" | "ml" | "ul")   -- 大小写不敏感：L=10^6、ml=10^3、ul=1
 PERCENT    := DECIMAL "%"
 addrList   := addr ("," addr)*
-addr       := [addrCore] selMod* [pane]
+addr       := [addrCore] selMod* [pane] addrMod*
+addrMod    := "with" cond
+            | "has" [op INT] [selector]
+            | "cell" cellSpec
+cellSpec   := "auto" | "keep" | INT INT ["rot" INT] ["flip"]
 addrCore   := NAME | STRING | "`" (NAME | INT) "`" | "*"
 pane       := IDENT | INT
-slotClause := "slot" ("auto" | "keep" | "index" INT | "at" INT INT)
-key        := "value" | "base_value" | "size" | "id" | "uid" | "name"
+key        := path                     -- 由 provider 提供，加载期校验可排序
 
 selector   := selItem ("," selItem)*
 selItem    := [selCore] selMod*
@@ -147,8 +160,7 @@ NAME       := [A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]*
 cond       := orExpr
 orExpr     := andExpr ("or" andExpr)*
 andExpr    := notExpr ("and" notExpr)*
-notExpr    := ["not"] ("(" cond ")" | hasExpr | cmpExpr | path)
-hasExpr    := [addr] "has" [op INT] [selector]
+notExpr    := ["not"] ("(" cond ")" | cmpExpr | path)
 cmpExpr    := path ("=" | "!=" | ">" | ">=" | "<" | "<=") value
             | path "like" STRING
             | path "regexp" STRING
@@ -159,31 +171,34 @@ op         := "=" | "!=" | ">" | ">=" | "<" | "<="
 ```
 
 > 说明：`take`/`put` 后面的子句顺序固定；`when` 只能出现在触发行；`where` 只能出现在语句上。
-> 修饰词（`#` / `@`）必须**紧贴**核心词，中间不能有空白；`has` 的主体在 `when` 里写地址、在 `with` 里省略。
+> 修饰词（`#` / `@` / `.`）必须**紧贴**核心词，中间不能有空白。
+> `cond` 是纯比较表达式，`when` / `where` / `with` 三处共用同一套。
+> `cell` / `has` 都写在地址里，不是语句子句（§6.1）。
 
 ### 4.5 换行与语句边界
 
 语法不依赖换行。下面两种写法完全等价：
 
 ```
-take 5 contraband where value >= 200 order by value desc from front
+take 5 max by value contraband from front where value >= 200
 ```
 
 ```
-take 5 contraband
-     where value >= 200
-     order by value desc
+take 5 max by value contraband
      from front
+     where value >= 200
 ```
 
 解析器按关键字判断边界，**不需要分号**：
 
 | 边界 | 判定方式 |
 |---|---|
-| 语句开始 | 首关键字是 `take` / `put` / `forget` 之一 |
+| 语句开始 | 首关键字是 `take` / `put` / `forget` / `pour` / `within` / `activate` / `toggle` / `unload` / `pin` / `use` 之一 |
 | 语句结束 | 遇到下一个语句首关键字，或 `end` |
-| `take` 内部 | 子句关键字 `where` / `order by` / `from`（每个最多一次，顺序固定）|
-| `put` 内部 | 子句关键字 `where` / `to` / `slot` / `overflow` |
+| `take` 内部 | 数量段 `max`/`min by`；短语 `from` → `where` → `to` → `overflow`（每个最多一次，顺序固定）|
+| `put` 内部 | 子句关键字 `where` / `to` / `overflow`（`cell` 属于地址）|
+| `pour` 内部 | `into` 分隔两个物品引用 |
+| `within` 内部 | `do` … `end` |
 | 块结束 | `end` |
 
 因此整个块写在一行也合法：
@@ -226,7 +241,7 @@ on shutter_closed do take from front put to hidden end
 因为中文 token 不可能与英文关键字冲突，**中文名可以裸写**，不必加引号：
 
 ```
-after 关店 when 前台 has 违禁品 do
+after 关店 when day >= 10 do
     take 违禁品 from 前台
     put to 暗格
 end
@@ -256,13 +271,17 @@ end
 | `on` / `before` / `after` | 触发（时机）| `take` / `put` | 搬出 / 搬入 |
 | `very_before` / `very_after` | 触发（远早/远晚）| `from` / `to` | 来源 / 目标 |
 | `init` | 触发（初始化）| `where` | 条件 |
-| `do` / `end` | 块边界 | `order by` | 排序 |
+| `do` / `end` | 块边界 | `max` / `min` / `by` | 排序取前 N |
 | `when` | 块条件 | `asc` / `desc` | 升序 / 降序 |
-| `per` | 每个容器各一份 | `slot` | 落位 |
-| `auto` / `keep` | 自动 / 原位 | `index` / `at` | 第 n 格 / 坐标 |
-| `overflow` / `skip` / `stop` | 溢出策略 | `forget` | 清空队列 |
+| `per` | 每个容器各一份 | `cell` | 落位 |
+| `rot` | 旋转角度 | `flip` | 水平翻转 |
+| `auto` / `keep` | 自动 / 原位 | | |
+| `overflow` / `skip` / `stop` | 溢出策略 | `forget` | 清空 memory |
+| `memory` / `暂存` | 暂存地址 | | |
 | `and` / `or` / `not` | 逻辑 | `has` | 容器内含 |
-| `with` | 容器条件 | | |
+| `with` | 地址条件 | `within` | 作用域块 |
+| `activate` / `toggle` / `unload` | 物品动作 | `pin` / `use` | 物品动作 |
+| `into` | `pour` 的物品分隔符 | `on` / `off` | `pin` 状态（`on` 也是触发词）|
 
 **保留字规则**：以上全部词是保留字，不能作为容器 id / 物品 id 裸写出现；真需要时加反引号或引号（`` `at` ``）。
 
@@ -303,48 +322,45 @@ end
 
 ### 6.1 地址（容器选择器）
 
-地址和 §6.3 的选择器用**同一套语法**：核心词 + 修饰词。区别只在"裸词先解析成什么"。
+地址 = 核心词 + 修饰词。核心词选"哪个容器"，修饰词逐层收窄，最终可以精确到**某一格**。
 
 | 位置 | 写法 | 含义 |
 |---|---|---|
 | 核心词 | 裸词 | 根名 → 容器内部 id → 容器显示名 |
 | 核心词 | `"…"` / `'…'` | 容器显示名（本地化名 / 玩家改名）|
-| 核心词 | `` `…` `` | **内部身份**：纯数字 = 实例 uid，否则 = 容器内部 id（§6.3）|
+| 核心词 | `` `…` `` | **内部身份**：纯数字 = 实例 uid，否则 = 容器内部 id |
 | 核心词 | `*` | 所有容器（省略核心词时等价于 `*`）|
-| 修饰词 | `#TAG` | 容器带此标签（**紧贴核心词，不留空格**）|
-| 修饰词 | `@TYPE` | 容器属于此类型（同样紧贴）|
-| 修饰词 | `.分类` | 容器属于此分类（同样紧贴）|
+| 修饰词 | `#TAG` / `@TYPE` / `.分类` | **紧贴**核心词，中间不能有空格 |
 | 后缀 | `chill` / `0` | 内部**栏**（§6.2）|
+| 修饰词 | `with <条件>` | 容器字段条件 |
+| 修饰词 | `has [op N] [选择器]` | 容器内含匹配物品（§8.3）|
+| 修饰词 | `cell auto` / `keep` / `X Y` | 落位策略或指定格（§7.8）|
 
 ```
-from front                  -- 根
-from fridge                 -- 容器 id（物品即容器时自动取内部空间）
-from #BACKPACK_TAG          -- 所有背包（省略核心 = *）
-from fridge#FRIDGE_TAG      -- id 为 fridge 且带该标签
-from *#CONTAINER_TAG        -- 所有带 CONTAINER_TAG 的容器
-from fridge chill           -- 冰箱冷藏栏
-from "儿童背包"#BACKPACK_TAG -- 显示名 + 标签
+from front
+from fridge chill
+from #BACKPACK_TAG with free >= 4
+from front has >= 3 contraband
+to hidden cell 2 3
+to front cell 0 0 rot 90
 ```
 
-**裸词优先级**：**根名 → 内部 id → 显示名 → 分类名 → 类型 → 标签 → 标志词**。相对物品选择器只多出最前面这一层"根名"，其余完全一致。撞名**不报错**，按此顺序取第一个；要强制指定就写反引号（id）或引号（显示名）。
+- 修饰词都可省略；**每个地址各带各的**，不作用于逗号分隔的其它地址。
+- `with` / `has` / `cell` 顺序不限；`pane` 紧跟在核心词后。
+- `cell auto` / `keep` 是**目标地址**才有的落位策略，写在来源地址是加载期错误。
+- `cell X Y [rot N] [flip]` 精确到格，来源或目标都能用（来源即只取该格）。
 
-**容器条件 `with`**：地址后面可以跟 `with <条件>`，筛选容器自身：
+**裸词优先级**：**根名 → 内部 id → 显示名 → 分类名 → 类型 → 标签 → 标志词**。撞名不报错，按此顺序取第一个；要强制指定就写反引号（id）或引号（显示名）。
 
-| 字段 | 含义 |
-|---|---|
-| `free >= 4` | 剩余空格数 |
-| `locked = false` | 是否可放入 |
-| `kind = grid` / `slot` | 容器形态 |
-| `depth = 1` | 嵌套深度 |
-| `has 违禁品` | 内含匹配物品（主体 = 当前容器，见 §8.3）|
-| `value` / `tag` / `name` … | 容器本身也是物品，全部物品谓词可用 |
+**`with` 例子**
 
 ```
 take 5 contraband from #BACKPACK_TAG with free >= 4
 put to hidden with locked = false
+from back with free >= 2, back_counter   -- with 只约束 back
 ```
 
-`with` 作用于整个地址列表：列表里的每个容器都必须满足。
+`with` 只属于**紧挨着它的那个地址**：`from a, b with X` 只约束 `b`；要让多个地址都受约束，每个地址各写一次。
 
 **多地址**：逗号分隔，按书写顺序排列。`take` 合并全部；`put` 对每件物品依次尝试，用第一个放得下的容器。
 
@@ -435,61 +451,73 @@ take "儿童背包"#BACKPACK_TAG from front      -- 显示名 + 标签，同时�
 **取反不做进选择器**：需要"除了某类"就写进 `where`：
 
 ```
-take * where not contraband from front
+take * from front where not contraband
 ```
 
 **不支持 `*…*` 这类通配核心词**：需要"名字像什么"的匹配时，一律写进 `where`，用 `like`：
 
 ```
-take * where id like "%backpack%" from front
+take * from front where id like "%backpack%"
 ```
 
 命中 0 件不是错误；中文名解析不到时也不报错，只记日志（物品可能还没进店）。
 
 ## 7. 语句
 
-**介词分界**：`from` / `to` **之前**的子句都在说物品（或队列），**之后**的子句都在说容器。`where` 永远修饰物品、`with` 永远修饰容器——靠位置区分，不靠语感。
+**介词分界**：`from` 引入物品的来源地址，`with` 是这个地址自己的条件，`where` 永远修饰物品；`use … on …` 里的 `on` 引入第二个物品引用；`take … to …` 里的 `to` 引入目标地址（简写）；`pour … into …` 里的 `into` 引入目标物品。
 
 ### 7.1 `take`
 
 ```
-take [数量 [per]] [选择器] [where <条件>] [order by <键> [asc|desc]]
-     from <地址>[, <地址>]* [with <容器条件>]
+take [数量 [per]] [max|min by <键>] [选择器]
+     [from (<地址>[, <地址>]* | memory)] [where <条件>]
+     [to (<地址>[, <地址>]* | memory)] [overflow skip|stop]
 ```
 
 | 子句 | 必填 | 默认 | 说明 |
 |---|---|---|---|
 | 数量 | 否 | 全部 | 最多取多少个**单位** |
-| `per` | 否 | — | 数量对**每个**地址（栏）各算一份 |
+| `per` | 否 | — | 数量对**每个**来源各算一份 |
+| `max by` / `min by` | 否 | `uid asc` | 排序键：**Item 作用域的可排序字段**（`Int`/`Long`/`Float`/`String`，如 `value`、`name`）；集合/布尔/对象字段加载期报错 |
 | 选择器 | 否 | 全部 | 挑什么（§6.3）|
-| `where` | 否 | — | 物品谓词 |
-| `order by` | 否 | `uid asc` | 排序键：`value`/`base_value`/`size`/`id`/`uid`/`name` |
-| `from` | **是** | — | 搜索范围 |
-| `with` | 否 | — | 容器条件（§6.1）|
+| `from` | 否 | `within` / `back` | 来源；可写 `memory`（§7.7）|
+| `where` | 否 | — | 物品条件 |
+| `to` | 否 | `memory` | 目标；省略即暂存 |
+| `overflow` | 否 | `skip` | 放不下时跳过 / 中止本块 |
 
-执行顺序：**先按 `where` / 选择器筛选 → 再 `order by` 排序 → 再取前 N → 最后追加进队尾**。已在队列里的同一件不重复入队。
+执行顺序：**筛选 → 按 `max`/`min` 排序 → 取前 N → 逐件处理**。
+
+**目标决定行为**
+
+- `to` 省略（或显式 `to memory`）：只登记进 `memory`，不发生真实搬运；
+- `to <真实地址>`：逐件搬；**放不下的留在原处**，不丢弃；
+- `overflow stop`：遇到第一件放不下就中止本块（已处理的保留）。
+
+```
+take 5 contraband from front to hidden
+take 5 max by value contraband from front to hidden cell 2 3
+take 3 min by size * from back
+take 10 * from back                  -- 只进 memory
+take 5 from memory to front          -- 把暂存里的搬到前台
+```
+
+> `memory` 与 `暂存` 同义。`from memory` 任何物品引用都能用（§7.7）；`to memory` 只用于 `take`。
 
 > **数量单位**：`take 10` 数的是**单位**。当前游戏没有堆叠，一件 = 1 单位，所以就是 10 件。装了堆叠 Mod 导致 `unitCount > 1` 时语法语义都不变；能否从一堆里拆出 N 个单位取决于那个 Mod 的接口，**拆不了就整件搬并记日志**（见附录 E）。
 
 ### 7.2 `put`
 
 ```
-put [数量 [per]] [选择器] [where <条件>] to <地址>[, <地址>]* [with <容器条件>]
-    [slot <落位>] [overflow skip|stop]
+put [数量 [per]] [max|min by <键>] [选择器] [where <条件>]
+    to <地址>[, <地址>]* [overflow skip|stop]
 ```
 
-| 子句 | 必填 | 默认 | 说明 |
-|---|---|---|---|
-| 数量 | 否 | 全部队列 | 最多搬多少个单位 |
-| `per` | 否 | — | 数量对每个目标各算一份 |
-| 选择器 | 否 | 全部 | 只挑队列里匹配的物品 |
-| `where` | 否 | — | 再过滤队列里的物品 |
-| `to` | **是** | — | 目标，多个按顺序尝试 |
-| `with` | 否 | — | 容器条件 |
-| `slot` | 否 | `auto` | 落位（§7.6）|
-| `overflow` | 否 | `skip` | 放不下时跳过 / 中止本块 |
+`put` 是 `take … from memory to <地址>` 的简写：源固定是 `memory`，所以 `within` 不影响它。
 
-队列顺序就是搬运顺序；`put` 不会重排。
+- 放不下的物品**留在 memory**，下一个 `put` 可以接着试；
+- `overflow stop`：遇到第一件放不下就中止本块。
+
+`memory` 里的顺序就是搬运顺序，`put` 不会重排；需要重排就在 `take` 时用 `max`/`min by`。
 
 ### 7.3 `forget`
 
@@ -497,15 +525,32 @@ put [数量 [per]] [选择器] [where <条件>] to <地址>[, <地址>]* [with <
 forget
 ```
 
-清空待搬运队列。用于切断"上一批没搬完的剩余"和"下一批"之间的粘连（§7.5）。
+清空 `memory`（丢弃其中物品并记日志）。用于切断"上一批没搬完的剩余"和"下一批"之间的粘连（§7.7）。
 
 ### 7.4 `pour`（液体）
 
-液体没有独立物品，只是「液体容器」物品上的属性，所以 `pour` 的源和目标都是**容器**，不是物品选择器。
+液体没有独立物品，只是「液体容器」物品上的属性。所以 `pour` 的两个操作数都是**物品引用**，不是地址：
 
 ```
-pour from <地址>[, <地址>]* [with <源条件>] to <地址>[, <地址>]* [with <目标条件>]
+pour <物品引用> into <物品引用>
+
+物品引用 := [选择器] [from (<地址>[, <地址>]* | memory)] [where <条件>]
 ```
+
+```
+-- 后仓的大瓶水倒进前台的任意空瓶
+on waking_up do
+    pour 瓶装水 from back into #BOTTLE_TAG from front with liquid = 0
+end
+
+-- 暂存里的那瓶水倒进空瓶（瓶子留在 memory）
+on waking_up do
+    take 瓶装水 from back
+    pour 瓶装水 from memory into #BOTTLE_TAG from front with liquid = 0
+end
+```
+
+**为什么用 `into` 而不是 `to`**：`to` 在语言里已经专门引入**地址**（`put to <地址>`、`take … to <地址>`）；`pour` 的操作数是物品，用 `to` 会让人分不清"to 后面是地址还是物品"。`into` 只在 `pour` 里出现，语义就是"倒进……里"。
 
 **没有"倒多少"这个参数**——转移量永远由目标决定：
 
@@ -513,85 +558,150 @@ pour from <地址>[, <地址>]* [with <源条件>] to <地址>[, <地址>]* [wit
 
 | 子句 | 必填 | 说明 |
 |---|---|---|
-| `from` | 是 | 源容器，多个按顺序 |
-| `with`（源）| 否 | 源条件，如 `liquid > 0`、`水 >= 1.2L` |
-| `to` | **是** | 目标容器。**不能省略**；倒掉液体也必须显式写目标 |
-| `with`（目标）| 否 | 目标条件，如 `liquid = 0`、`水 >= 90%` |
-
-```
--- 把大瓶水倒进任意空瓶，倒满为止
-on waking_up do
-    pour from "瓶装水（大）" to #BOTTLE_TAG with liquid = 0
-end
-
--- 把含重金属的脏水倒进下水道
-on shutter_closed do
-    pour from #BOTTLE_TAG with 重金属 > 100ml to drain
-end
-```
+| 源物品引用 | 是 | 液体容器物品 |
+| `into` | 是 | 分隔符 |
+| 目标物品引用 | 是 | 要装液的液体容器物品 |
 
 **转移规则**
 
-- 目标必须是液体容器（`LIQUID_CONTAINER_TAG`），或下面两个特判地址之一；都不是就跳过。
+- 源必须是液体容器（`LIQUID_CONTAINER_TAG`）或有液体的物品；目标必须是液体容器。
 - 转移量 = min(源当前量, 目标剩余容量)。
 - 成分**按体积比例整体迁移**，不能只搬某一种成分。
 - 目标已有液体时，两边的成分按各自体积叠加。
 - `pour` 不进队列，与 `forget` 无关。
 
-**两个特判地址**
+**两个特判词**：`faucet`（只能作源）和 `drain`（只能作目标）不是液体容器物品，在操作数位置直接写裸词。
 
-| 写法 | 语义 |
-|---|---|
-| `from faucet` | **生水源**：直接灌满目标；水是 grade 1 生水（锈水/阴沟水），纯度取**调用当刻**的游戏值，**不是纯水** |
-| `to drain` | **丢弃**：把源里的液体直接移除（`EmptyContainer`），没有容量概念 |
+```
+pour faucet into #BOTTLE_TAG from front     -- 接生水，灌满
+pour 瓶装水 from back into drain             -- 倒掉
+```
 
-- 两者都不是液体容器（已静态核实），因此不参与容量/成分读取，走特判。
-- 禁止组合：`from faucet to drain`、`to faucet`、`from drain`、源与目标是同一个容器——均加载期报错。
+| 位置 | 词 | 语义 |
+|---|---|---|
+| 源 | `faucet` | **生水源**：直接灌满目标；水是 grade 1 生水（锈水/阴沟水），纯度取**调用当刻**的游戏值，**不是纯水** |
+| 目标 | `drain` | **丢弃**：把源里的液体直接移除（`EmptyContainer`），没有容量概念 |
+
+- 两者都不参与容量/成分读取，走特判；放错位置（`into faucet`、`pour drain into`）是加载期错误。
+- 禁止组合：`pour faucet into drain`、源与目标是同一个容器——加载期报错。
 - `faucet` 是否可用取决于网络升级 `RUSTWATER_TAP` / `GUTTERFLOW_TAP`；未解锁时该根不可用，`pour` 跳过并记日志。
 - 水龙头灌的是**生水**（grade 1）：`RUSTWATER_TAP` 给锈水、`GUTTERFLOW_TAP` 给阴沟水，纯度取当日值（`StoreStation.todayRustwaterPurity` / `todayGutterflowPurity`）。
 - **实现方式**：直接调 `WaterHelper.AddWater(目标, 1, -1, true, 纯度, 纯度, true)`。`addAmount = -1` 是游戏自己的"填满剩余容量"分支，所以不用写死上限、也不受版本里 `9999999`/`10000` 这类字面量影响。
-- **纯度每次调用时现读**，不要缓存：`StoreStation.todayRustwaterPurity` / `todayGutterflowPurity`；两个升级都解锁时照抄游戏优先级——先 `RUSTWATER_TAP`，否则 `GUTTERFLOW_TAP`。这样每天变化自动跟随原版。
-- `AddWater` 内部用 `RNG.GetRandomInt` / `RollNearLowerEdge`，所以成分不会逐次可复现，但分布与游戏一致——这就是"跟原版一致"的极限。
+- **纯度每次调用时现读**，不要缓存；两个升级都解锁时照抄游戏优先级——先 `RUSTWATER_TAP`，否则 `GUTTERFLOW_TAP`。
+- `AddWater` 内部用 `RNG.GetRandomInt` / `RollNearLowerEdge`，所以成分不会逐次可复现，但分布与游戏一致。
 - 不要自己写 `CURRENT_PART_*`，否则会绕开游戏的分纯度与随机分布逻辑。
 - 别和**售水机**（`vending_fountain` 机器上的 Fill Bottle 按钮）混淆：那套是"每次 100ml × 电源能量、要反复点"，属于机器面板操作，不是本语言的 `faucet`。
 
-### 7.5 待搬运队列（本语言的核心语义）
+### 7.5 物品动作：`activate` / `toggle` / `unload` / `pin` / `use`
+
+这些动词对应右键菜单里**会改变物品状态或位置**的操作。它们直接作用于物品、**不经过 `memory`**、与 `forget` 无关。
+
+**物品引用**：和 `take` 一样，由"选择器 + 来源"组成，所以每个动词都能跨容器取物。
+
+```
+[选择器] [from <地址>[, <地址>]*] [where <条件>]
+```
+
+```
+activate fridge from back
+toggle * #FRIDGE_TAG from back
+unload fridge from back
+pin "儿童背包" from inv on
+use water_test_strip from inv on water_bottle from back
+activate 备用电池 from memory
+```
+
+| 动词 | 游戏调用 | 说明 |
+|---|---|---|
+| `activate` | `GameItem.ActivateSlotItem()` | 激活 |
+| `toggle` | `GameItem.ToggleSlotItem()` | 切换开/关（游戏菜单里叫 Toggle，不是 Switch）|
+| `unload` | `GameItem.TryUnloadAll(skipPinned: true)` | 倒出内容；**被 pin 的物品不会倒出**，与菜单一致 |
+| `pin … on\|off` | `ItemPinHelper.SetPinned(item, bool)` | 固定 / 取消固定 |
+| `use A on B` | `GameItem.Target(B)` | 把 A 用在 B 上（试纸、滤芯这类）|
+
+**执行规则**
+
+- 每件先做 `May*` / `Can*` 预检，false → 跳过该件并记日志，不中断块；
+- 来源可以写 `from memory`；**默认不离开 memory**，只有动作结束后物品**消失**，才自动出队（不判断是否还在原容器——动词一般不动物品，真动了也不可靠）；
+- 命中多件时逐件执行，顺序同 §7.9；
+- `use A on B`：对每个 A，在 B 的候选里找第一个 `CanTarget` 为真的；没有就跳过；
+- 动作计入单帧预算（§9.1）。
+
+> `pin` 的状态**必须显式**写 `on` / `off`。不带状态等于"切换"，而切换依赖当前状态——同一份脚本在不同时刻结果不同，违反确定性。
+
+### 7.6 `within` 作用域块
+
+`from` 在每个语句里都写会很啰嗦。`within` 给一组语句指定**默认来源地址**：
+
+```
+within back do
+    take 5 contraband
+    put to front
+end
+```
+
+- 块内省略 `from` 的语句，来源就是 `within` 的地址列表（可写多个，每个地址可带 `with`）；
+- 嵌套时**内层遮蔽外层**；`end` 之后恢复；
+- 只影响**来源**；`take` 的目标默认仍是 `memory`，要直接搬就显式写 `to`；
+- 块内仍可用 `from` 覆盖某一条语句的来源。
+
+```
+within back, back_counter do
+    take 5 #CONTRABAND_ITEM_TAG
+    take * from front where value >= 500   -- 这一条显式覆盖
+end
+```
+
+**默认来源**：既没有 `within`、也没写 `from` 的语句，来源按 `back` 处理。这是**合法用法**，不报错、不警告——脚本可以写得很短。
+
+### 7.7 `memory`（暂存）
+
+`memory` 是块内的虚拟地址：`take` 不写 `to` 时物品进这里，`put` / `take … from memory` 从这里取。
 
 | 规则 | 说明 |
 |---|---|
-| 生命周期 | 进入 `do` 时为空；跨帧执行期间保留；离开 `end`（正常 / `stop` / 异常）时清空，未搬走的件数记一行日志 |
-| `take` | **只登记，不搬运**；按 §7.1 的顺序追加到队尾 |
-| `put` | 从队首逐个取，尝试放入；成功则出队 |
-| 放不下 | 按 `overflow`：`skip` 则该件**留在队列**，下一个 `put` 可以接着试；`stop` 则中止本块 |
-| `forget` | 清空队列 |
-| 去重 | 同一件物品在队列中只出现一次 |
+| 生命周期 | 进入 `do` 时为空；跨帧执行期间保留；离开 `end`（正常 / `stop` / 异常）时清空，未移出的件数记一行日志 |
+| 写入 | `take … to memory`（省略 `to` 即默认）|
+| 读出 | `take … from memory … to <地址>`，或 `put … to <地址>` |
+| 放不下 | 留在 `memory` |
+| `forget` | 清空 `memory` |
+| 去重 | 同一件物品在 `memory` 里只出现一次 |
+| 写法 | `memory` / `暂存` 同义；`from memory` 任何物品引用都能用，`to memory` 只用于 `take` |
+| 其他语句 | 动词、`pour` 可从 `memory` 取物品，**默认不出队**；只有动作后物品消失才自动出队 |
 
 **这是必须理解的一个坑**（照抄 SFM）：
 
 ```
 after shutter_closed do
-    take contraband from front
-    put to hidden          -- 假设暗格只能装下 3 件，剩下的违禁品仍在队列里
+    take contraband from front            -- 进 memory
+    put to hidden                          -- 假设暗格只能装下 3 件，剩下的违禁品仍在 memory
 
-    take * where not contraband from front   -- 这些新东西排到违禁品后面
-    put to back            -- 于是剩下的违禁品也会被搬进后仓
+    take * from front                       -- 这些新东西排到违禁品后面
+    put to back                             -- 于是剩下的违禁品也会被搬进后仓
 end
 ```
 
-要断开就在两条 `take` 之间写 `forget`。块结束时队列会自动清空，所以**跨触发不会泄漏**，坑只在块内。
+要断开就在两条 `take` 之间写 `forget`。块结束时 `memory` 会自动清空，所以**跨触发不会泄漏**，坑只在块内。
 
-### 7.6 `slot` 落位
+### 7.8 `cell`：地址里的落位
 
-| 值 | 含义 |
+落位不是语句子句，而是**地址修饰词**（§6.1）：
+
+| 写法 | 含义 |
 |---|---|
-| `auto` | 游戏原生寻位（**默认**）|
-| `keep` | 放回原位（同容器内挪动用）|
-| `index 3` | 目标的第 3 格 |
-| `at 2 3` | 网格坐标 (2, 3) |
+| `cell auto` | 游戏原生寻位（**默认**）|
+| `cell keep` | 放回原位（同容器内挪动用）|
+| `cell X Y` | 网格容器里的第 X 列、第 Y 行（0 起）|
+| `cell X Y rot N` | 顺时针旋转 N 度（0 / 90 / 180 / 270）|
+| `cell X Y rot N flip` | 再水平翻转 |
 
-`slot` 作用于**本次实际选中的那个容器**：`put to #BACKPACK_TAG slot index 3` 意思是"挑到的那个背包的第 3 格"。目标命中多个时不是错误。
+`put to #BACKPACK_TAG cell 3 0` 意思是"挑到的那个背包的 (3,0) 格"；目标命中多个时不是错误。`cell auto` / `keep` 只对目标地址有意义。
 
-### 7.7 确定性
+**为什么没有 `index`**：游戏里的容器只有两类——网格（`GameGridInventory` / `GameGridScrollableInventory`）和单格（`GameSlotInventory`，内部只有一个 `currentItem`），**没有列表式多格容器**。单格容器统一写 `cell 0 0`。
+
+`rot` / `flip` 对应 `GridShape.orientation`（0–3 个 90° 步进）与 `GridShape.flipped`。
+
+### 7.9 确定性
 
 - 物品默认按 `uid asc` 排序；规则的执行顺序 = 文件名 → 块出现顺序。
 - 同一事件上挂多个块时，按上述顺序依次执行。
@@ -607,7 +717,7 @@ end
 | `cash < 5000` | 现金 | 整数 |
 | `open` | 店铺是否营业 | 布尔 |
 
-`when` 里的世界条件同样走 provider（`World` 作用域），每个触发求值一次。
+`when` 里的世界条件同样走 provider（`World` 作用域），每个触发求值一次。`when` **只接受标准 `cond`**（字段比较 + 逻辑运算），不支持 `has`、也不接受地址——想"有货才搬"直接写 `take`，命中 0 件是正常空跑。
 
 ### 8.2 字段（`where` / `with`）
 
@@ -677,34 +787,17 @@ end
 | `regexp "…"` | .NET 正则，整串匹配；实现必须带超时（附录 E）| `id regexp "^kids_.*$"` |
 | `in (…)` | 标量：等于其中之一；集合：含任一 | `type in (FOOD, MEDICAL)` |
 
-### 8.3 `has`：由解析器处理
+### 8.3 `has`：地址修饰词
 
-`has` **不是字段**，也不走 provider：它的宾语是**选择器**（一批物品），不是单个值，所以由解析器直接处理。
-
-`has` 只有一个含义：**"这个容器里有多少个匹配的物品"**——有主体（被检查的容器）、有宾语（选择器），中间可选比较符 + 数量。
-
-**用在 `when`（块条件）时，主体写在前面：**
+`has` 既不是字段，也不是 `with` 里的谓词，而是**地址的修饰词**：把地址筛成"内含匹配物品"的那些容器。
 
 ```
-front has contraband        -- 前台至少 1 件违禁品
-front has >= 3 contraband   -- 至少 3 件
-前台 has 食物               -- 中文分类名
-fridge freeze has > 0 *     -- 冷冻栏非空
+from front has contraband
+from #BACKPACK_TAG has >= 3 违禁品
 ```
 
-**用在 `with`（地址条件）时，主体就是当前地址，省略：**
-
-```
-take 5 from #BACKPACK_TAG with free >= 4 and has 违禁品
-```
-
-读作"从每个背包取 5 件，条件是：有 4 格空、且里面装了违禁品"。
-
-> **`has` 和 `with` 不是竞争关系**：`with` 是"给地址挂一组条件"的子句，`has` 是这组条件里的一员。
-> `with` 回答"条件挂在哪"，`has` 回答"容器里有没有东西"。
-> 早先版本用 `has` 单独承担容器过滤，是因为当时没有 `with`；现在它退化成 `with` 内部可用的一个谓词。
-
-省略主体**只在 `with` 里成立**；在 `when` / `where` 里省略主体是加载期错误（没有上下文能确定是哪个容器）。
+- 语法 `has [op N] [选择器]`；省略比较符等价于 `>= 1`。
+- 只出现在**地址**里；`where` / `with` 只接受比较表达式，`when` 也不接受 `has`（§8.1）。
 
 ### 8.4 事件与时机词
 
@@ -744,7 +837,7 @@ end
 ### 9.1 分批执行
 
 - 一次触发 = 一个**跨帧**的执行任务，不是一口气搬完。
-- 每帧最多搬运 **50 次**（可配置）；预算用完就保存进度（当前语句 + 队列），下一帧接着搬。
+- 每帧最多执行 **50 次**动作（搬运与物品动作共用同一预算，可配置）；预算用完就保存进度（当前语句 + 队列），下一帧接着做。
 - 分批**不改变结果**：筛选与排序在物品入队时一次完成，分批只影响节奏，不影响顺序与最终落点。
 - 队列在任务结束前不清空；块"结束"指所有语句执行完，不是帧结束。
 
@@ -809,16 +902,17 @@ end
 
 问题有两层：① 容器本身就是物品，理应能用同样的谓词筛选，`has` 不够；② `where` 到底修饰物品还是地址，读起来有歧义。
 
-**方案 A（已采用）：地址 = 容器选择器，容器条件用 `with`，物品条件前移**
+**方案 A（已采用）：地址 = 容器选择器，容器条件内化进地址，`where` 跟在 `from` 之后**
 
 ```
-take 5 contraband where value >= 200 from #BACKPACK_TAG with free >= 4
+take 5 contraband from #BACKPACK_TAG with free >= 4 where value >= 200
 put  3 contraband where value >= 200 to hidden with locked = false
 ```
 
 - 地址与选择器共用「核心词 + 修饰词」语法，容器因此自动获得 `#标签` / `@类型` / 显示名 / `*` 全部能力；
-- 容器专有条件（`free` / `locked` / `kind` / `depth` / `has`）放在 `with`；
-- `where` 移到 `from`/`to` 之前，**位置**上就归物品，歧义消失；
+- 容器条件全部**内化进地址**：`with` / `has` / `cell`（§6.1）；
+- `where` 只修饰物品，位置在 `from` 之后、`to` 之前，与 SQL 同序；
+- 歧义靠"容器条件属于地址"根治，不再需要把 `where` 前移；
 - 代价：地址不再支持 `*backpack*` 通配，改用 `#BACKPACK_TAG` 或 `with name like "%背包%"`。
 
 **方案 B（被否）：只加 `with`**
@@ -862,8 +956,8 @@ take 5 contraband having value >= 200 from front where free >= 4
 | 筛选格式 | 容量（`1.2L` / `120ml` / `5ul`，大小写不敏感）或纯度（`10%` / `99.9%`）|
 | 成分迁移 | 按体积比例整体迁移，不能单独搬某一成分 |
 | 单位换算 | `L` = 10⁶、`ml` = 10³、`ul` = 1 游戏单位（由 2L = 2,000,000 反推）|
-| 倒掉 | `to` **不可省略**；倒掉必须显式写 `to drain`（下水道），走丢弃特判 |
-| 灌装 | `from faucet`（水龙头）走特判：一次灌满目标，水是 grade 1 生水（锈水/阴沟水，按当日纯度）；由 `RUSTWATER_TAP` / `GUTTERFLOW_TAP` 解锁 |
+| 倒掉 | 必须显式写 `pour … into drain`（下水道），走丢弃特判 |
+| 灌装 | `pour faucet into …`（水龙头）走特判：一次灌满目标，水是 grade 1 生水（锈水/阴沟水，按当日纯度）；由 `RUSTWATER_TAP` / `GUTTERFLOW_TAP` 解锁 |
 
 **实现注意**
 
@@ -881,35 +975,57 @@ Block {
   Statement[] Statements;
 }
 
-Statement := Take | Put | Forget | Pour
+Statement := Take | Put | Forget | Pour | Within
+           | Activate | Toggle | Unload | Pin | UseOn
+
+// 地址自带容器条件（with）
+Addr {
+  string      Core;           // 根名 / 内部 id / 显示名 / *
+  Modifier[]  Mods;           // #tag / @type / .category
+  Pane        Pane;           // 栏名或序号
+  bool        Memory;         // true = memory（暂存），其它字段为空
+  Predicate   With;           // with 条件
+  HasSpec     Has;            // 可选：has [op N] [selector]
+  CellSpec    Cell;           // 可选：auto | keep | X Y [rot N] [flip]
+}
 
 Take {
-  Addr[]   From;
+  Addr[]   From;              // 空 = within 作用域，再退到 back；可为 memory
   Selector What;              // 选择器（§6.3）
   Predicate Where;            // 物品条件
   int?     Count;             // null = 全部
   bool     Per;
-  SortKey  Sort;              // 默认 uid asc
-  Predicate With;             // 容器条件（§6.1）
+  SortSpec Sort;              // max|min by key；默认 uid asc
+  Addr[]   To;                // null = memory
+  Overflow Overflow;          // skip | stop
 }
 
 Put {
   Addr[]    To;
   Selector  What;
-  Predicate Where;            // 队列过滤
+  Predicate Where;            // memory 过滤
   int?      Count;
   bool      Per;
-  Predicate With;             // 容器条件
-  SlotSpec  Slot;             // auto | keep | index n | at x y
+  SortSpec  Sort;
   Overflow  Overflow;         // skip | stop
 }
 
 Pour {
-  Addr[]    From;
-  Predicate FromCond;         // 源容器的 with
-  Addr[]    To;
-  Predicate ToCond;           // 目标容器的 with
+  ItemRef   From;             // 或 Faucet 特判
+  ItemRef   To;               // 或 Drain 特判
 }
+
+Within {
+  Addr[]      Scope;          // 默认来源
+  Statement[] Body;
+}
+
+// 物品动作共用 itemRef = 选择器 + where + from
+Activate { ItemRef Target; }
+Toggle   { ItemRef Target; }
+Unload   { ItemRef Target; }
+Pin      { ItemRef Target; bool State; }   // 必须显式 on/off
+UseOn    { ItemRef Source; ItemRef Target; }
 ```
 
 谓词编译成 `Func<Ctx, bool>` 委托，避免每次触发重复解析字符串。
@@ -988,7 +1104,7 @@ Pour {
 | 容器 | 任何有内部空间的 `GameInventory`，包括背包、箱子、机器 |
 | 栏 | 物品内部的一块独立储物空间（标签页或面板），有 role 名 |
 | 格 | 栏内的一个位置；网格容器是 (x, y)，单列容器是序号 |
-| 待搬运队列 | 块执行期间 `take` 暂存、`put` 消费的隐式列表 |
+| `memory`（暂存）| 块执行期间 `take` 写入、`put` 读出的虚拟地址 |
 | 单位 | 物品的最小计数单位；无堆叠时 1 件 = 1 单位 |
 
 ### E. 实现时必须再核实
@@ -1006,6 +1122,7 @@ Pour {
 | `ITEM_TYPE_STRING` 标签 | 该标签的 string 值存的是**类型标签名**（如 `BACKPACK_TAG`），不是显示名 |
 | 分类名的本地化 | 开发菜单是硬编码英文（`Add Food Item` / `Add Medical Item` …），分类的本地化表名与键名尚未找到，需运行时确认 |
 | 正则超时 | Mono 的 `Regex` 默认无超时，灾难性回溯会卡主线程；必须用带 `TimeSpan` 的重载 |
+| `GridShape.orientation` 取值 | 是 `int`，按 0–3 个 90° 步进理解；`rot 0/90/180/270` 映射 0/1/2/3，需实测确认。`flip` 对应 `GridShape.flipped` |
 | `uniqueId` 的稳定性 | 是运行期分配的 `Int32`，跨存档 / 重载是否保持不变未知；若会变，uid 定位只能用于调试 |
 | i18n 跨语言读取（**已实测**）| 游戏用 Unity Localization：`LocalizationSettings.AvailableLocales.Locales` 是全部语言，`StringDatabase.GetLocalizedString(table, key, locale)` 可指定任意 locale。实测在 zh 会话下用 `en` 读 `Item/item_drain_name` 得到 "Water Drain"，且不改变当前选中语言。表按需加载（Addressables），未打包的语言会 fallback；反向查（显示名→key）没有现成索引，需自建 |
 | 游戏物品名键约定（**已实测**）| 显示名在 `Item` 表，键为 `item_<identifier>_name`；`en` / `zh` 两语言实测均可读到（`item_kids_backpack_name` → "Kid's Backpack" / "儿童背包"）|
@@ -1098,3 +1215,9 @@ Pour {
 | v0.28 | 2026-12-11 | **配置内容拆分**：字段 provider 模型、`providers/*.json` schema、代码注册 API 与能力限制移入独立文档 `docs/PROVIDER_SPEC.md`；本文件 §11 只保留"字段来源"的两条脚本侧约定；手工别名注册列入新文档的待讨论 |
 | v0.29 | 2026-12-11 | **条件字段统一到 provider**（含 `when`）：§8.1 改为 World 作用域字段，§8.2 按 World/Item/Container/Liquid 列字段；`tag`/`type`/`feature` 明确为**集合**，按"包含"比较且禁止比大小；`has` 明确由解析器处理、不走 provider；文法 `value` 允许裸标识符（`tag = STOLEN_TAG`）；同步 `PROVIDER_SPEC.md` v0.2（`IFieldProvider` + `FieldContext` + `Set`）|
 | v0.30 | 2026-12-11 | **MOD 定名 Storehand**：命令前缀 `psst`→`pssh`；脚本扩展名 `.psst`→`.pssh`（形似 `sh`/`pwsh`）；程序集 `Storehand.dll` + `Storehand.Core.dll`；provider 目录 `psst/providers`→`storehand/providers` |
+| v0.31 | 2026-12-12 | `with` 并入地址（每个地址自带条件）；新增 §7.5 物品动作（`activate`/`toggle`/`unload`/`pin`/`use … on …`）与 §7.6 `within` 作用域块（`within`/`from` 都不写时默认 `back`，合法且不警告）；`take … to …` 简写（可带 `with`/`slot`，不支持 `overflow`）；`pour` 改为物品操作数 `pour A into B`，`faucet`/`drain` 作特判词；文法、关键字表、编译产物同步 |
+| v0.32 | 2026-12-12 | `slot` / `at` / `has` 内化为**地址修饰词**；`has` 从 `with`/条件里独立，`with` / `where` 只保留比较表达式；`when` 支持地址原子（解析非空即为真）；`put` 与 `take … to …` 不再有语句级 `slot`；文法、§4.5、编译产物（`Addr` 增加 `Has`/`Slot`/`At`）同步 |
+| v0.33 | 2026-12-12 | `when` 不再接受地址/`has`，只保留标准 `cond`；`slot` / `at` 合并为 `cell`，支持 `cell X Y [rot N] [flip]`（`rot` 映射 `GridShape.orientation`，`flip` 映射 `flipped`）；因游戏无列表式多格容器，`index` 取消（单格容器写 `cell 0 0`）；文法、关键字表、示例、编译产物同步 |
+| v0.34 | 2026-12-12 | `where` 移到 `from` 之后（与 SQL 一致）；`order by` 并入数量段为 `max` / `min` `by`；`take` 统一为「来源 → 目标」，省略 `to` 默认写入新增虚拟地址 `memory`（中文别名 `暂存`）；`take … to X` 放不下留在原处；`put` 降为 `take … from memory to X` 的简写、`forget` 为清空 `memory`；文法、关键字表、示例、编译产物同步 |
+| v0.35 | 2026-12-12 | `memory` 不再专属于 `take`/`put`：`itemRef` 的来源统一允许 `from memory`，动词与 `pour` 可直接引用暂存；这些语句默认不把物品移出 `memory`，只有动作后物品消失才自动出队。文法、示例、§7.7 同步 |
+| v0.36 | 2026-12-12 | 修正 §2 心智模型（`take` 不写 `to` 才进暂存）；动词从 `memory` 取物后**只按物品消失**判定出队，不再判断是否还在原容器；文法 `key` 由写死枚举改为 `path`（排序键来自 provider，加载期校验类型）|

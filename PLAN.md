@@ -10,7 +10,7 @@
 > - 语言本体：[docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md)（`take/put/forget/pour`、地址与选择器、事件时机词）
 > - 字段扩展：[docs/PROVIDER_SPEC.md](docs/PROVIDER_SPEC.md)
 > - 开发与测试：[docs/DEV_TEST_PLAN.md](docs/DEV_TEST_PLAN.md)（**本文 §9 阶段计划被它取代**）
-> - 界面设计：[docs/I_MENU_DESIGN.md](docs/I_MENU_DESIGN.md)（I 菜单讨论稿，待设计会话定稿）
+> - 界面设计：[docs/SCRIPT_MANAGER_DESIGN.md](docs/SCRIPT_MANAGER_DESIGN.md)（脚本管理器设计稿）
 >
 > 本文保留的价值：游戏 API 核实结论（§1、§4.1）、解析器选型理由（§7）、风险清单（§10）。
 
@@ -41,7 +41,7 @@
 | 容器怎么寻址 | 三层：`EmporiumEntry` 的 **12 个具名根**（另有 6 个可选，已核实）→ 物品内含的 `GameInventory`（背包/箱/冰箱）→ 机器槽位 `MachineHelper.GetBodyStorage(machine, i)` |
 | 物品/容器/机器筛选 | 基于 `GameItem` 的 identifier / itemTypes / TagSystem / ItemFeature / 估值 / 数量 / 形状 / 位置，以及 `GameInventory` 的类型、锁、容量、父物品；见 §5 |
 | 解析器 | **自研**（手写递归下降），但只做「声明式规则 DSL」，不做通用语言；理由与备选方案见 §7，语法见 [SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md) |
-| 命令行 | 玩家侧没有官方控制台（没有 `dev.txt` 时 `DevConsoleStripper` 会销毁 `QuantumConsole`），所以用 **IMGUI 覆盖层 + 热键 `I`** 自建，命令前缀 `pssh`；有 `dev.txt` 时同一批命令也注册进 F8 官方控制台 |
+| 命令行 | 玩家侧没有官方控制台（没有 `dev.txt` 时 `DevConsoleStripper` 会销毁 `QuantumConsole`），所以用 **IMGUI 覆盖层 + 可改绑快捷键（默认 `I`）** 自建脚本管理器；开发命令前缀 `pssh` 暂不在玩家菜单暴露；有 `dev.txt` 时同一批命令曾计划注册进 F8 官方控制台 |
 
 ---
 
@@ -445,7 +445,7 @@ end
 | 1 | 事件来源只用 `ModHook` 44 个原生钩子，不碰 Harmony / `dynamiccode` | ✅ 已定（2026-12-10） |
 | 2 | v1 只做 `move` | ✅ 已定 |
 | 3 | 命令行前缀 `pssh` | ✅ 已定 |
-| 4 | 控制台热键 `I`（F8 是官方控制台） | ✅ 已定 |
+| 4 | 脚本管理器快捷键（默认 `I`，可在游戏按键设置中改绑；F8 是官方控制台） | ✅ 已定 |
 | 5 | 4 号档只读；需要写测试时先提示用户备份存档并精简 MOD | ✅ 已定 |
 | 6 | 语言关键字用英文（`rule/on/when/move`）+ 标签原名 | ⏳ 待定 → [SCRIPT_SPEC §10](docs/SCRIPT_SPEC.md) |
 | 7 | 脚本文件扩展名（暂定 `.pscript`） | ⏳ 待定 → SCRIPT_SPEC §10 |

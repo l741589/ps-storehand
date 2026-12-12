@@ -847,7 +847,7 @@ from #BACKPACK_TAG has >= 3 违禁品
 
 **转义写法**：`on` 后面允许直接写**钩子全名**（如 `on shutter_closed_late`），用于精确定位单个钩子。全名只允许配 `on`，不允许配 `before`/`after`。
 
-**测试事件 `test`**：这是本 MOD 自己派发的事件，不是游戏钩子。点一次 I 菜单的"测试"按钮触发一次；它接受全部时机词（`very_before` / `before` / `on` / `after` / `very_after` / `init`），但**无论写哪个都只触发一次**，没有早期/晚期之分，也没有事件字段。
+**测试事件 `test`**：这是本 MOD 自己派发的事件，不是游戏钩子。点一次脚本管理器的“测试”按钮触发一次；它接受全部时机词（`very_before` / `before` / `on` / `after` / `very_after` / `init`），但**无论写哪个都只触发一次**，没有早期/晚期之分，也没有事件字段。
 
 ```
 on test do

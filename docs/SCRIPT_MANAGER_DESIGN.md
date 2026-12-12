@@ -1,7 +1,10 @@
-# I 菜单（玩家脚本管理器）设计方案 v1.4
+# 脚本管理器（Script Manager）设计方案 v1.6
 
-> **状态：方案基本确定，待最后一个构建范围决定；尚未开始实现。**
-> 当前工作区没有本功能的实现改动；文档确认后才开始改代码。
+> **状态：方案已确定（D21=A），尚未改代码。**
+> 本文只描述方案与实施计划；等确认后再开始改代码。
+>
+> **命名**：正式名称为 **脚本管理器 / Script Manager**。设计期间曾用名“I 菜单”，
+> 因打开快捷键可改绑，该叫法已废弃；文档文件名同步改为 `SCRIPT_MANAGER_DESIGN.md`。
 >
 > 日期：2026-12-12
 > 相关文档：[SCRIPT_SPEC.md](SCRIPT_SPEC.md)、[DEV_TEST_PLAN.md](DEV_TEST_PLAN.md)、[PROVIDER_SPEC.md](PROVIDER_SPEC.md)
@@ -20,16 +23,18 @@
 | 编码 | 读兼容 UTF-8 BOM；写 UTF-8 无 BOM |
 | 外部变化 | 不自动监听；提供“刷新”按钮 |
 | 编译消息 | 默认英文；内置中文；其他语言留注册口 |
-| `test` | 只对当前脚本发送；`pssh test <脚本名>` 只针对指定脚本，不广播 |
+| `test` | 只对当前脚本发送；同一脚本内所有绑 `test` 的块各执行一次；`pssh test <脚本名>` 只针对指定脚本，不广播 |
 | 测试按钮 | 自动保存后测试；有错弹窗且不触发 |
 | 新建文件 | 自带 `-- lang: <zh/en>` 头 |
 | 删除 | 二次确认 |
 | 未保存切换 | 弹窗询问是否保存 |
+| 窗口 | 标题栏可拖动；位置持久化；跑出屏幕后自动夹回可拖动区域 |
+| 名称 | **脚本管理器 / Script Manager**；不再用快捷键命名 |
+| 打开快捷键 | 游戏原生可改绑按键；默认 `I`，可在游戏按键设置中修改 |
 | F8 | 本期不做；玩家 DLL 不引用 Quantum Console |
 | 游戏操作 | 禁止启停/点击游戏；只允许探测 |
 
-**唯一待确认**：玩家构建是否拆掉开发自检代码，以去掉 manifest 的 `files` 能力
-（见 §9 D21）。不拆也能工作，但玩家仍会看到 `files` 的 Severe 提示。
+**D21=A 已确认**：玩家构建拆掉开发自检/请求/报告代码，manifest 不声明 `files`。
 
 ---
 
@@ -37,14 +42,14 @@
 
 ### 1.1 必须满足
 
-- I 菜单给**玩家**用，管理脚本文件。
+- 脚本管理器给**玩家**用，管理脚本文件。
 - 侧边栏单层列表；允许新增；鼠标操作。
 - 右侧纯文本编辑器；允许编辑；不做格式高亮；允许外部编辑后粘贴。
 - 键盘编辑；保存 / 删除 / 测试用鼠标。
 - 按钮文本跟随语言，只做中/英；非中文回落英文。
 - 脚本名由玩家输入。
 - 打开不暂停游戏。
-- I 菜单不能有开发/作弊功能。
+- 脚本管理器不能有开发/作弊功能。
 - 脚本保存进存档侧，不读 mod 目录的全局脚本。
 - 存档侧路径使用官方 ModHelper 文件方法；不直接写任意路径。
 - 读取兼容 BOM；保存无 BOM。
@@ -57,7 +62,7 @@
 ### 1.2 不做
 
 - 不做 F8 注册（本期）。
-- 不做开发者命令界面（I 菜单内不出现任何 `pssh` 命令）。
+- 不做开发者命令界面（脚本管理器内不出现任何 `pssh` 命令）。
 - 不做全局脚本目录读取/合并/优先。
 - 不做自动文件监听。
 - 不做语法高亮、文件夹、标签、搜索、重命名。
@@ -114,7 +119,7 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 - 不使用 `SaveFiles`。
 - `ModData/storehand` 由 `ModHelper.GetModDataFolder("storehand")` 创建；
   slot 子目录是我们自己的约定，用来隔离不同存档。
-- 没有存档（主菜单/未载入）：不能管理存档侧脚本；I 菜单可以显示提示，
+- 没有存档（主菜单/未载入）：不能管理存档侧脚本；脚本管理器可以显示提示，
   不显示任何脚本，新建/保存/删除禁用。
 
 ### 2.3 文件操作
@@ -170,13 +175,13 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 
 ---
 
-## 3. I 菜单
+## 3. 脚本管理器
 
 ### 3.1 布局
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│  店伙计 · 脚本                                         ×     │
+│  店伙计 · 脚本管理器                                   ×     │
 │  管理当前存档的 .pssh 脚本                                   │
 ├────────────────────┬─────────────────────────────────────────┤
 │ [+ 新建] [刷新]    │  日常补货                            *   │
@@ -192,7 +197,8 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 └────────────────────┴─────────────────────────────────────────┘
 ```
 
-- 居中缩放，约 1200×720，按屏幕高度 0.9–1.5 缩放。
+- 首次打开居中；之后恢复上次位置（见 §3.7）。
+- 标题栏可拖动；窗口大小仍按屏幕高度缩放。
 - 左侧：新建、刷新、单层列表；没有来源标签（全部是存档侧）。
 - 右侧：脚本名、脏标记；编辑器；保存/测试/删除；状态区。
 - 无存档：不显示脚本；新建/保存/删除禁用，提示“请先载入存档”。
@@ -202,8 +208,8 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 
 | 操作 | 方式 | 行为 |
 |---|---|---|
-| 打开 | `I` | 读取当前存档侧脚本；恢复上次选择；编译 |
-| 关闭 | `I` / `Esc` / × | 有脏内容先弹保存/放弃/取消 |
+| 打开 | 打开快捷键（默认 `I`，可改绑） | 读取当前存档侧脚本；恢复上次选择；编译 |
+| 关闭 | 打开快捷键 / `Esc` / × | 有脏内容先弹保存/放弃/取消 |
 | 选择 | 鼠标点列表 | 有脏内容先弹确认；载入 |
 | 新建 | 鼠标点“新建” | 输入名称；创建到存档侧；带 `-- lang:` 头；自动选中 |
 | 刷新 | 鼠标点“刷新” | 有脏内容先确认；重读 slot 目录、重编译、重建列表 |
@@ -257,21 +263,61 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 
 ### 3.6 焦点、输入与不暂停
 
-- `I` 打开；编辑器聚焦时 `I` 是普通字符，不关闭。
-- 游戏输入框聚焦时，`I` 不打开菜单。
+- 打开快捷键（默认 `I`，可在游戏按键设置中改绑）打开；编辑器聚焦时该快捷键是普通字符，不关闭。
+- 游戏输入框聚焦时，该快捷键不打开菜单。
 - `Esc`：对话框 → 关闭对话框；编辑器 → 取消焦点；否则关闭菜单（脏则先问）。
 - 不修改 `Time.timeScale`；不暂停游戏。
 - 已知限制：IMGUI 无法在游戏 `Update` 前吞掉所有按键；游戏可能收到其它按键。
-  本期接受，I 热键做焦点保护。
+  本期接受，打开快捷键做焦点保护。
 - 输入法不作为方案依赖：能键盘输入/系统粘贴即可；中文 IME 不阻塞，
   必要时玩家外部编辑后粘贴。
 
-### 3.7 本地化
+### 3.7 窗口拖动与位置持久化
+
+- **拖动**：鼠标按住标题栏（关闭按钮以外的区域）拖动窗口；拖动事件由 IMGUI 处理。
+  与其他菜单鼠标操作一样，不暂停游戏，不保证游戏世界完全收不到鼠标事件（见 §3.6）。
+- **位置持久化**：
+  - 只持久化窗口左上角 `(x, y)`，窗口大小仍由分辨率缩放决定；
+  - 存储位置：`ModData/storehand/ui/window.json`（模组级 UI 偏好，跨存档共享；
+    走 `ModHelper` 免能力文件方法，不依赖 `files`）；
+  - 保存时机：拖动结束（MouseUp）以及关闭菜单时；
+  - 载入时机：菜单创建/打开时；文件缺失或损坏则居中。
+- **跑出屏幕的自动夹回**：
+  - 恢复位置或分辨率变化后，必须保证标题栏至少有一部分在屏幕内，
+    用户还能继续拖动；
+  - 不要求窗口完整回到屏幕内（允许一部分在屏幕外）；
+  - 建议夹取规则：至少在水平方向保留约 80px、垂直方向保留完整标题栏高度，
+    使标题栏可抓取；窗口完全在屏幕外时移回最近边缘；
+  - 拖动过程中允许越界，MouseUp 后夹回可拖动区域。
+- 多显示器游戏窗口：以游戏窗口坐标系 `Screen.width/height` 为准；
+  不跨物理显示器保存绝对桌面坐标。
+
+### 3.8 本地化
 
 - UI 语言：游戏 locale 以 `zh` 开头 → 中文；其它 → 英文。
 - 按钮、标题、对话框、状态、校验错误走 zh/en 文案。
 - 脚本名、脚本内容不翻译。
 - 编译消息按 §5 单独本地化。
+
+---
+
+### 3.9 打开快捷键与改绑
+
+- 菜单名称固定为 **脚本管理器 / Script Manager**；不要按快捷键叫它。
+- 快捷键必须接游戏自己的按键系统，不能硬编码 `Input.GetKeyDown(KeyCode.I)`。
+- 注册方式（P0 先验证）：
+  - 使用游戏 `KeyBindHelper` 增加一个绑定；
+  - id：`storehand.script_manager`；
+  - 默认键：`I`（P0 需确认 `I` 未被游戏保留；若被占用，选一个空闲默认键并记录）；
+  - 显示名：本地的“打开脚本管理器” / “Open Script Manager”；
+  - 绑定加入 `KeyBindHelper.Bindings`，让游戏按键设置界面能显示并改绑；
+  - 菜单打开判定用 `KeyBindHelper.GetKeyDown("storehand.script_manager")`；
+  - 菜单底部显示当前键名：`KeyBindHelper.KeyName(KeyBindHelper.Get(id))`；
+  - 改绑捕获期间用 `KeyBindHelper.IsCapturing` / `SuppressHotkeys` 防止误开菜单；
+  - 按键持久化由 `KeyBindHelper` 自己的存档完成，不额外写文件。
+- 若 P0 发现 `KeyBindHelper` 不能安全加入新绑定或不会显示在按键设置里：
+  - 不静默硬编码；回到设计会话确认替代方案（例如模组配置键位 + 说明无法进原生改绑 UI）。
+- 文档中涉及“打开/关闭”的地方统一写“打开快捷键”，默认值只在括号里注明，不作为名称。
 
 ---
 
@@ -293,7 +339,9 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 | `init test` | 1 |
 
 - 重复绑定（`on test, test`）在绑定层去重。
-- 一个脚本内多个 `test` 块各执行一次；不跨脚本。
+- **同一脚本内多个 `test` 块：每个块都收到一次，全部各执行一次**；
+  这就是“一个事件被该脚本的每个绑定块各处理一次”，与其他事件的行为一致。
+- 不跨脚本。
 
 ### 4.2 脚本身份
 
@@ -316,12 +364,13 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 ### 4.4 与 F8 的关系（本期不实现）
 
 - 未来 `pssh test <脚本名>`：只触发指定脚本；不传参数报错，不广播。
-- 本期 F8 不做，I 菜单测试按钮是唯一入口。
+- 本期 F8 不做，脚本管理器测试按钮是唯一入口。
 
 ### 4.5 验收
 
 - 6 个时机词可编译；`on test` 只登记 1 个钩子。
 - 两个脚本都有 `on test` 时，测试 A 只执行 A 的块。
+- **同一脚本内有 3 个 `on test` 块时，一次点击使这 3 个块各执行一次**。
 - 一次点击只派发一次。
 - 测试前自动保存；有错误时弹窗且不触发。
 
@@ -368,14 +417,14 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 
 | 组件 | 职责 |
 |---|---|
-| `ScriptMenuWindow` | I 菜单布局、焦点、对话框、按钮、状态 |
+| `ScriptMenuWindow` | 脚本管理器布局、焦点、对话框、按钮、状态 |
 | `ScriptFileStore` | 存档侧 slot 路径、列表、读写、删除、BOM、名称校验、ModHelper 封装 |
 | `ScriptSaveSlot` | `PlayerStore.saveSlotId` + `Application.persistentDataPath`；无存档/切档 |
 | `MenuText` | UI zh/en 文案与语言判定 |
 | `MessageCatalog` | 编译消息英文默认 + 中文 + 扩展注册 |
 | `ScriptRuntime` | 从存档侧加载有效脚本、按脚本过滤 `test`、最近编译结果 |
 | `Compiler` / `EventTable` | `test` 事件：6 个时机词 → 同一内部钩子 |
-| `StorehandDriver` | `I` 热键、菜单开关、不暂停、存档载入后重载脚本 |
+| `StorehandDriver` | 打开快捷键、菜单开关、不暂停、存档载入后重载脚本 |
 | 旧 `ConsoleWindow` | 从 I 入口移除；开发者命令本期不暴露 |
 
 - 无 UI 资源；纯 IMGUI。
@@ -421,7 +470,7 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 ### 8.2 本期决定
 
 - **不做 F8 注册**。
-- 玩家构建不引用 `QFSW.QC`；I 菜单移除旧 `pssh` 命令行。
+- 玩家构建不引用 `QFSW.QC`；脚本管理器移除旧 `pssh` 命令行。
 - 开发者命令本期不可用；等 F8 问题有受支持方案后再单独立项。
 - 不通过反射、改信任文件、伪装程序集名绕过扫描器。
 
@@ -432,7 +481,7 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 
 ---
 
-## 9. 玩家构建能力（待确认）
+## 9. 玩家构建能力（D21=A）
 
 当前 `manifest.xml` 声明了 `files`。脚本管理改成 ModHelper 后，**脚本功能本身
 不再需要 `files`**，但现有开发自检代码仍在同一个程序集里使用 `System.IO`：
@@ -444,22 +493,16 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 | `StorehandDriver.PollRequest` | 轮询自检请求 | 否（开发用） |
 | `DeveloperCommands` | `pssh` 命令实现 | 否（本期无入口） |
 
-### D21 选项
+### D21 决定：A（拆开发自检）
 
-- **A（推荐）：玩家构建拆掉开发自检**
+- **A（已选）：玩家构建拆掉开发自检**
   - 用编译符号或独立开发组件排除 `SelfTest`/`DeveloperCommands`/
     `selftest.request` 轮询；
   - 玩家 `manifest.xml` 改成 `<Capabilities />`；
   - 开发构建保留 `files`，用独立 manifest 或开发部署；
   - 玩家不再看到 `files` 的 Severe 提示。
   - 代价：构建/部署分两种；自检脚本用例要适配。
-- **B：本期不拆**
-  - 保留现有 `files`；
-  - 脚本功能仍走 ModHelper，但玩家启用时仍会看到
-    “Read and write files anywhere on this computer”；
-  - 实现量小，但合规/信任收益有限。
-
-> 如果目标是“玩家版不带 `files`”，选 A；如果先做功能、后续再拆，选 B。
+- **B（未选）**：保留 `files`；实现量小，但玩家仍看到 Severe 提示。
 
 ---
 
@@ -484,35 +527,103 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 | D14 | F8 | 本期做 / 不做 | **不做** | 已确认 |
 | D15 | 有编译错误时测试 | 不触发+弹窗 / 触发其它块 | **不触发 + 明确错误弹窗** | 已确认 |
 | D16 | 新建名重名 | 拒绝 / 覆盖 | **拒绝（单目录）** | 已确认 |
-| D17 | I 菜单技术形态 | IMGUI / uGUI+TMP | **IMGUI；不依赖 IME，复制粘贴即可** | 已确认 |
-| D18 | 窗口位置持久化 | 不做 / 做 | **不做** | 建议 |
+| D17 | 脚本管理器技术形态 | IMGUI / uGUI+TMP | **IMGUI；不依赖 IME，复制粘贴即可** | 已确认 |
+| D18 | 窗口位置持久化 | 不做 / 做 | **做**：标题栏可拖动；保存位置；越界自动夹回可拖动区域 | 已确认 |
 | D19 | 游戏输入 | 不暂停、不吞键 / 暂停 | **不暂停、不吞键** | 已确认 |
-| D20 | 开发者命令实现 | 本期保留但不可达 / 移除 | **从 I 菜单移除；玩家构建不引用 QC** | 已确认 |
-| D21 | 玩家构建是否去掉 `files` | 拆开发自检 / 保留 | **拆（A）** | 待确认 |
+| D20 | 开发者命令实现 | 本期保留但不可达 / 移除 | **从 脚本管理器移除；玩家构建不引用 QC** | 已确认 |
+| D21 | 玩家构建是否去掉 `files` | 拆开发自检 / 保留 | **拆（A）** | 已确认 |
+| D22 | 打开快捷键 | 硬编码 `I` / 游戏原生可改绑 | **原生 `KeyBindHelper`，默认 I，可改绑** | 已确认（P0 验证技术可行性） |
 
 ---
 
-## 11. 分期与验收
+## 11. 实施计划（尚未执行）
+
+### 11.0 文件级清单
+
+> 这里只写“要做什么”，不写实现代码。确认后按顺序执行。
+
+#### A. 存储层
+
+| 文件 | 动作 |
+|---|---|
+| `src/Storehand.Game/Scripts/ScriptStore.cs` | **新增**：ModHelper 封装；slot 路径；列表/读/写/创建/删除/BOM/名称校验 |
+| `src/Storehand.Game/Scripts/ScriptLoader.cs` | **改**：从 `Mods/Storehand/scripts` 改为 `ScriptStore.ListFiles/Read`；去除 `File`/`Directory` |
+| `src/Storehand.Game/Scripts/ScriptRuntime.cs` | **改**：增加 `LastResults`、`Reload(out results)`；增加按脚本过滤的 `TriggerTestEvent(scriptName)`；移除全局 `test` 广播 |
+| `src/Storehand.Game/Paths.cs` | **改**：`selftest.request` / 报告方法用 `#if STOREHAND_DEV_BUILD` 包住；玩家构建不引用 `File` |
+
+#### B. 脚本管理器
+
+| 文件 | 动作 |
+|---|---|
+| `src/Storehand.Game/Menu/MenuText.cs` | **新增**：zh/en UI 文案；新增 refresh/no_save/folder_hint/test_error 等键 |
+| `src/Storehand.Game/Menu/ScriptMenuWindow.cs` | **新增**：双栏窗口、列表、编辑器、保存/测试/删除、新建、刷新、未保存弹窗、删除确认、测试错误弹窗、中文字体回退、标题栏拖动 |
+| `src/Storehand.Game/Menu/WindowPlacement.cs` | **新增**：位置读取/保存/夹回；`ModHelper` 的 `ui/window.json`；分辨率变化时重夹 |
+| `src/Storehand.Game/Menu/KeyBindHook.cs` | **新增**：向 `KeyBindHelper.Bindings` 注册 `storehand.script_manager`；默认 `I`；提供“是否按下”“当前键名” |
+| `src/Storehand.Game/ConsoleWindow.cs` | **删除**：旧 脚本管理器控制台；开发命令不再从这里进入 |
+| `src/Storehand.Game/StorehandDriver.cs` | **改**：打开快捷键改为可改绑按键 + `ScriptMenuWindow`；不暂停；存档载入/切换后重载；开发轮询/自检用 `#if` 包住 |
+| `src/Storehand.Game/StorehandMod.cs` | **检查**：只保留生命周期/事件桥；移除对旧控制台的隐含依赖 |
+
+#### C. `test` 事件
+
+| 文件 | 动作 |
+|---|---|
+| `src/Storehand.Core/Lang/Compiler.cs` | **核对/调整**：已有 `test` 事件 6 个时机词绑同一钩子；确认 `on/before/after/very_*/init test` 都能编译 |
+| `src/Storehand.Game/Scripts/ScriptRuntime.cs` | **改**：`TriggerTestEvent(scriptName)` 用 `Block.Path` 过滤；遍历**所有**匹配块，每个块执行一次，不在第一个块后提前结束 |
+| `src/Storehand.Game/Menu/ScriptMenuWindow.cs` | **改**：测试按钮先自动保存；有错时弹窗不触发；无错调用一次 |
+| `src/Storehand.Game/ConsoleWindow.cs` | 删除后不再有 `pssh test` 入口；F8 本期不做 |
+
+#### D. 编译消息本地化
+
+| 文件 | 动作 |
+|---|---|
+| `src/Storehand.Core/Lang/Diagnostics.cs` | **改**：`Diagnostic` 增加 `Code`/`Args`/`Fallback`；默认英文 `ToString` |
+| `src/Storehand.Core/Lang/MessageCatalog.cs` | **新增**：英文默认表、中文表、`RegisterLocale` 扩展口、缺键回落 |
+| `src/Storehand.Core/Lang/*` 的 30 处诊断点 | **改**：中文硬编码换成 key + 参数 |
+| `src/Storehand.Game` 注册中文表 | 由 Game 层在启动时注册；UI 按当前 locale 渲染 |
+| `tests/Storehand.Core.Tests/*` | **改**：断言 `Code` 或英文文本，避免依赖中文 |
+
+#### E. 构建分层（D21=A）
+
+| 文件/配置 | 动作 |
+|---|---|
+| `src/Storehand.Game/Storehand.Game.csproj` | **改**：`StorehandDevBuild=true` 时定义 `STOREHAND_DEV_BUILD`；玩家默认不定义 |
+| `src/Storehand.Game/SelfTest.cs` | **改**：整文件用 `#if STOREHAND_DEV_BUILD` 包住；玩家构建不编译 |
+| `src/Storehand.Game/Paths.cs` | **改**：请求/报告方法只在开发构建存在 |
+| `src/Storehand.Game/StorehandDriver.cs` | **改**：`PollRequest` / `SelfTest` 只在开发构建存在 |
+| `mod/manifest.xml` | **改**：玩家版 `<Capabilities />`，无 `files` |
+| `mod/manifest.dev.xml` | **新增**：开发版声明 `files`（自检/报告需要） |
+| `tools/deploy.ps1` | **改**：`-DevBuild` 构建/部署开发版；玩家版不写 `selftest.request`；选择对应 manifest |
+| `src/Storehand.Game/Scripts/ScriptStore.cs` 等 | 确认玩家构建无 `System.IO.File/Directory`、无 `QFSW.QC` 引用 |
+
+> 若现有 `SelfTest` 太大不便整文件 guard，可把它移到独立开发工程/程序集；
+> 目标相同：玩家 DLL 不包含文件 IO 与自检代码。
+
+#### F. 自检适配（开发构建）
+
+| 文件 | 动作 |
+|---|---|
+| `src/Storehand.Game/SelfTest.cs` | **改**：P20/I01 等依赖 `Mods/Storehand/scripts` 的用例改为 ModData 临时脚本，或仅在存在脚本时运行；新增 `menu` 套件覆盖存储/测试事件 |
+| `mod/scripts/*.pssh` | **改**：不再作为运行时数据；保留为示例/测试夹具时需在文档里注明不加载 |
 
 ### 11.1 分期
 
 | 期 | 内容 | 备注 |
 |---|---|---|
-| P0 | 确认 D21；静态核实 `PlayerStore.saveSlotId`、`persistentDataPath`、 ModHelper 文件方法/递归列表/BOM；确认无存档/切档行为 | 不操作游戏；只读探测/查文档 |
-| P1 | 存储层：slot 路径、列表、读写、删除、BOM、名称校验、刷新 | 纯逻辑可单测 |
-| P2 | I 菜单 UI：布局、列表、新建、保存、删除、未保存弹窗、刷新、zh/en | 不暂停 |
-| P3 | `test`：编译期事件、按脚本过滤、自动保存、错误弹窗 | 一次点击一次 |
-| P4 | 编译消息 i18n：代码键 + 英文默认 + 中文表 + 扩展口 | 同步改测试 |
-| P5 | 构建分层（若 D21=A）：玩家/开发构建、manifest 能力、部署脚本 | 玩家版无 `files` |
-| P6 | 硬化：长文本、性能、文档、验收 | 游戏空闲时做游戏内验证 |
+| P0 | 静态核实 ModHelper API/递归列表/BOM、`PlayerStore.saveSlotId`、无存档/切档；核对现有 `test` 事件；**核实 `KeyBindHelper` 能否加入新绑定并显示在按键设置/保存** | 不操作游戏 |
+| P1 | 存储层（A） | 纯逻辑可单测 |
+| P2 | 脚本管理器（B）+ 窗口拖动/位置持久化 + 可改绑快捷键 | 不暂停 |
+| P3 | `test` 按脚本过滤（C） | 一次点击一次 |
+| P4 | 编译消息 i18n（D） | 同步改测试 |
+| P5 | 构建分层（E）+ 自检适配（F） | 玩家版无 `files` |
+| P6 | 硬化、文档、静态验收 | 游戏空闲时再做游戏内验证 |
 
 ### 11.2 验收
 
 | ID | 验收点 |
 |---|---|
-| M1 | `I` 打开；`I`/`Esc`/× 关闭；编辑器聚焦时 `I` 不关闭 |
+| M1 | 打开快捷键（默认 I，可改绑）打开；快捷键/`Esc`/× 关闭；编辑器聚焦时快捷键不关闭 |
 | M2 | 不改变 `Time.timeScale`；游戏继续运行 |
-| M3 | 三种分辨率不越界、文字不裁切 |
+| M3 | 默认/首次打开时三种分辨率不越界、文字不裁切；恢复保存位置后夹回可拖动区域 |
 | M4 | zh/en 按钮文案；非中文 locale 英文 |
 | M5 | 新建带 `-- lang:` 头；名称校验；重名拒绝 |
 | M6 | 编辑、复制粘贴、长脚本滚动正常；保存无 BOM；不依赖游戏内 IME |
@@ -521,13 +632,16 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 | M9 | 删除二次确认；删除后列表/编辑器/块数更新 |
 | M10 | 刷新能同步外部新增/修改/删除；脏内容先询问 |
 | M11 | 测试只影响当前脚本；两个脚本都有 test 时互不影响 |
-| M12 | `on/before/after/very_*/init test` 都可编译；点一次只执行一次 |
+| M12 | `on/before/after/very_*/init test` 都可编译；**同一脚本 3 个 on test 块时 3 个各执行一次**；点一次只派发一次 |
 | M13 | 测试前自动保存；当前文件有错误时**弹窗提示且不触发**；无监听块也有提示 |
-| M14 | I 菜单无任何 `pssh`/selftest/run/fire/作弊入口 |
+| M14 | 脚本管理器无任何 `pssh`/selftest/run/fire/作弊入口 |
 | M15 | 编译消息英文默认、中文可用；未知键回退英文；第三方可注册 |
 | M16 | 不读 `Mods/Storehand/scripts`；无存档时不显示脚本、禁用写操作 |
 | M17 | 玩家构建扫描通过；若 D21=A，玩家构建无 `files` 能力、无 QC 引用 |
 | M18 | 现有脚本/事件/自检不回归（自检用例按新存储适配） |
+| M19 | 标题栏可拖动；关闭后重开/重启后位置保持 |
+| M20 | 位置在屏幕外或分辨率变化后，标题栏仍有可拖动区域；不要求完整回到屏幕内 |
+| M21 | 打开快捷键在游戏按键设置中可见、可改绑；改绑后菜单按新键打开；菜单底部显示当前键名 |
 
 ---
 
@@ -548,16 +662,18 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 8. **编译消息改造**：30 处诊断换键 + 参数，现有测试需同步调整。
 9. **禁止操作游戏**：开发期间不能启停/点击游戏；游戏内验收等空闲时。
 10. **旧 ConsoleWindow**：从 I 入口移除后，开发命令本期无入口。
+11. **窗口位置持久化**：跨分辨率/多显示器需要夹回；JSON 损坏要回落居中；
+    拖动标题栏不能误触关闭按钮；位置写入失败不能阻塞菜单。
+12. **快捷键改绑**：`KeyBindHelper` 加入新绑定是否会被按键设置界面显示、
+    默认 `I` 是否被保留、冲突检测是否覆盖 MOD 绑定，都需要 P0 验证；
+    验证失败时不硬编码，回到设计会话确认替代方案。
 
 ---
 
-## 13. 待你回复
+## 13. 状态
 
-**只差一个**：
-
-- **D21**：玩家构建要不要拆掉开发自检代码，以去掉 manifest 的 `files` 能力？
-  - **A（推荐）**：拆；玩家版 `<Capabilities />`，开发版保留 `files`；
-  - **B**：不拆；先做功能，玩家仍看到 `files` Severe 提示。
-
-选 A 我会把构建分层纳入实现计划；选 B 我按现有单一构建先做。
-其余 D0–D20 已确认；确认 D21 后开始 P0，不操作游戏。
+- D21 选 **A**：玩家构建拆掉开发自检/请求/报告代码，`<Capabilities />`；
+  开发构建保留 `files` 和自检。
+- D0–D21 已确认。
+- **当前只完成方案文档，尚未改代码，也未操作游戏。**
+- 等实施计划确认后，按 §11 的 A→F / P0→P6 执行。

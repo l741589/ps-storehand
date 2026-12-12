@@ -128,7 +128,7 @@ namespace Storehand.Core.Lang
                 if (!_events.TryResolve(reference.Name, out definition, out hookName))
                 {
                     diagnostics.Add(Diagnostic.Error(block.Path, reference.Line, reference.Column,
-                        "未知事件 '" + reference.Name + "'，可用：" + _events.BaseNamesText()));
+                        "compile.unknown_event", reference.Name, _events.BaseNamesText()));
                     ok = false;
                     continue;
                 }
@@ -138,7 +138,7 @@ namespace Storehand.Core.Lang
                     if (block.Trigger.Timing != TimingWord.On)
                     {
                         diagnostics.Add(Diagnostic.Error(block.Path, reference.Line, reference.Column,
-                            "钩子全名 '" + reference.Name + "' 只能配 on，不能配 " + block.Trigger.TimingText));
+                            "compile.hook_requires_on", reference.Name, block.Trigger.TimingText));
                         ok = false;
                         continue;
                     }
@@ -153,7 +153,7 @@ namespace Storehand.Core.Lang
                 if (hooks.Length == 0)
                 {
                     diagnostics.Add(Diagnostic.Error(block.Path, reference.Line, reference.Column,
-                        "事件 '" + definition.BaseName + "' 没有时机 '" + block.Trigger.TimingText + "'；可用：" +
+                        "compile.timing_unsupported", definition.BaseName, block.Trigger.TimingText,
                         definition.AvailableTimingsText()));
                     ok = false;
                     continue;
@@ -246,23 +246,23 @@ namespace Storehand.Core.Lang
             bool ok = true;
             if (pour.From == null || pour.To == null)
             {
-                diagnostics.Add(Diagnostic.Error(file.Path, pour.Line, pour.Column, "'pour' 需要源和目标"));
+                diagnostics.Add(Diagnostic.Error(file.Path, pour.Line, pour.Column, "compile.pour_operands"));
                 return false;
             }
 
             if (pour.From.Drain)
             {
-                diagnostics.Add(Diagnostic.Error(file.Path, pour.From.Line, pour.From.Column, "'drain' 只能作 pour 的目标"));
+                diagnostics.Add(Diagnostic.Error(file.Path, pour.From.Line, pour.From.Column, "compile.drain_target_only"));
                 ok = false;
             }
             if (pour.To.Faucet)
             {
-                diagnostics.Add(Diagnostic.Error(file.Path, pour.To.Line, pour.To.Column, "'faucet' 只能作 pour 的来源"));
+                diagnostics.Add(Diagnostic.Error(file.Path, pour.To.Line, pour.To.Column, "compile.faucet_source_only"));
                 ok = false;
             }
             if (pour.From.Faucet && pour.To.Drain)
             {
-                diagnostics.Add(Diagnostic.Error(file.Path, pour.Line, pour.Column, "禁止 'pour faucet into drain'"));
+                diagnostics.Add(Diagnostic.Error(file.Path, pour.Line, pour.Column, "compile.faucet_drain_forbidden"));
                 ok = false;
             }
 
@@ -271,7 +271,7 @@ namespace Storehand.Core.Lang
 
             if (pour.From.Ref != null && pour.To.Ref != null && SamePourOperand(pour.From.Ref, pour.To.Ref))
             {
-                diagnostics.Add(Diagnostic.Error(file.Path, pour.Line, pour.Column, "pour 的源和目标不能是同一个容器"));
+                diagnostics.Add(Diagnostic.Error(file.Path, pour.Line, pour.Column, "compile.pour_same_container"));
                 ok = false;
             }
             return ok;
@@ -328,7 +328,7 @@ namespace Storehand.Core.Lang
                 }
                 if (isPutTarget)
                 {
-                    diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column, "'put' 不能以 memory 为目标（memory 是暂存）"));
+                    diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column, "compile.put_memory_target"));
                     return false;
                 }
                 return true;
@@ -338,7 +338,7 @@ namespace Storehand.Core.Lang
             if (addr.CellSpecified && (addr.Cell.Kind == CellKind.Auto || addr.Cell.Kind == CellKind.Keep) && !isTarget)
             {
                 diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column,
-                    "cell " + addr.Cell + " 只用于目标地址，不能写在来源上"));
+                    "compile.cell_source_only", addr.Cell));
                 ok = false;
             }
             if (addr.CellSpecified && addr.Cell.Kind == CellKind.At && addr.Name != null &&
@@ -356,25 +356,22 @@ namespace Storehand.Core.Lang
                     if (addr.Pane != null)
                     {
                         diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column,
-                            "根容器 '" + canonical + "' 没有栏，不能写栏后缀"));
+                            "compile.root_pane", canonical));
                         ok = false;
                     }
                     if (string.Equals(canonical, "faucet", StringComparison.Ordinal))
                     {
-                        diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column,
-                            "faucet 只能作为 pour 的来源特判词"));
+                        diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column, "compile.faucet_special"));
                         ok = false;
                     }
                     if (string.Equals(canonical, "drain", StringComparison.Ordinal))
                     {
-                        diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column,
-                            "drain 只能作为 pour 的目标特判词"));
+                        diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column, "compile.drain_special"));
                         ok = false;
                     }
                     if (string.Equals(canonical, "default", StringComparison.Ordinal) && isTarget)
                     {
-                        diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column,
-                            "默认/default 只能作为来源"));
+                        diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column, "compile.default_source_only"));
                         ok = false;
                     }
                 }

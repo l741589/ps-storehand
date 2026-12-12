@@ -1330,6 +1330,58 @@ I 套件现有 **I01/I03/I05/I06/I07/I08/I09** 全绿（I02/I04 由 E2E 与 soak
 
 ---
 
+## 31. 脚本管理器实现（进行中，2026-12-12）
+
+- 设计见 [SCRIPT_MANAGER_DESIGN.md](SCRIPT_MANAGER_DESIGN.md) v1.6（D21=A）；
+- 存储改为 `ModData/storehand/slots/<slot>/scripts/`（`ScriptStore`，全部走 ModHelper）；
+- 旧全局目录只在 **dev build** 里作为“播种来源”（缺失时复制，不读取运行）；
+- 构建/部署拆分为两档：
+  - `tools/deploy.ps1 -DevBuild`：`STOREHAND_DEV_BUILD`、`manifest.dev.xml`（`files`）、
+    写 `selftest.request`、复制示例脚本；
+  - `tools/deploy.ps1`（默认）：`manifest.xml`（`<Capabilities />`），清掉 request 与示例脚本；
+- 玩家构建验证：`-p:StorehandDevBuild=false` 编译 **0 错误**；DLL 内
+  `System.IO` / `QFSW` / `SelfTest` 字符串引用均为 **0**；用玩家 manifest 启动后
+  mod 正常加载（hook probe 32/32），未被扫描器拒绝；
+- 开发自检新增 `menu` 套件：
+
+| 用例 | 结果 |
+|---|---|
+| MENU1 名称校验 | ✅ 接受 2 / 拒绝 5 |
+| MENU2 快捷键注册 | ✅ `KeyBindHelper` 已注册，键名 I |
+| MENU3 ModData 写入/读取/删除 + BOM 剥离 | ✅ |
+| MENU4 `test` 按脚本过滤（A=2 块，B=1 块） | ✅ |
+| MENU5 编译错误不触发测试 | ✅ |
+
+`{"suite":"menu"}` 可单独运行；`all` 也包含它。
+当前整套：**55 通过 / 0 失败 / 1 跳过（M07）**；L0 37/37。
+
+### P4 诊断 i18n（已完成）
+
+- `Diagnostic` 增加 `Code` / `Args` / `Fallback`；`Message` 返回英文，`Localized(locale)` 按语言表格式化；
+- `MessageCatalog`（Core）：内置英文（默认）+ 中文；`RegisterLocale(locale, table)` 扩展口；
+  未知 locale/键回退英文，再回退 `Fallback`；
+- 已迁移：**词法 8 条**、**编译 14 条**、**解析 45 条**（`lex.*` / `compile.*` / `parse.*`）；
+  解析器内部旧 `AddError/AddErrorAt` 已删除，只保留无键 `LegacyError` API 供第三方；
+- 菜单按当前语言渲染诊断；L0 断言改为 `Code`（`lex.unclosed_string`、`compile.unknown_event` 等），37/37 通过；
+- 实机 `all` 55/0/1，MENU1–MENU5 全绿。
+
+### P6 原生窗口实测（玩家构建）
+
+- 脚本管理器最终改用游戏 **CustomUI**（`CustomUIManager.CreateWindow` + `CustomUIBuilder`），
+  与 F5 存档等 mod 同款窗口风格；不再使用 IMGUI；
+- 真实按键/鼠标注入验证：按 I 打开，日志 `[menu] open slot=4 scripts=2`；
+  截图确认游戏风格窗口、左栏列表、右栏多行编辑器（从首行开始）、按钮与关闭按钮；
+- 新建弹窗为原生小窗口，名称输入框可用，关闭 X 正常；
+- 原生标题栏关闭按钮已替换为 `AttemptClose`（有未保存修改会先确认）；
+- Tab 插入 4 个空格（打开期间关闭 uGUI 导航事件）；
+- 位置写入 `ModData/storehand/ui/window.native.json`；
+- 已知限制：TMP_InputField 不能安全实现语法高亮；Windows 输入法候选框为系统浮层；
+  MENU6/MENU7 尚未在开发构建实跑（开发构建需重新信任）。
+
+待办：原生窗口按钮/拖动/改绑的最终人工验收；P6 验收表；迁移提示已在列表为空时常驻显示。
+
+---
+
 ## 附录 A：目录与产物
 ```
 <游戏>/Mods/Storehand/

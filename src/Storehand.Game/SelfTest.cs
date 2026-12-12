@@ -1,5 +1,7 @@
+#if STOREHAND_DEV_BUILD
 using System;
 using System.Collections.Generic;
+using Storehand.Scripts;
 using System.Text;
 using Storehand.Core.Fields;
 using Storehand.Core.Select;
@@ -67,6 +69,7 @@ namespace Storehand.Game
             if (all || requested == "perf") suites.Add(RunPerf());
             if (all || requested == "diag") suites.Add(RunDiag());
             if (all || requested == "soak") suites.Add(RunSoak());
+            if (all || requested == "menu") suites.Add(RunMenu());
             if (!all && requested == "days") suites.Add(RunDays());
             if (!all && requested == "r") suites.Add(RunR());
             if (!all && requested == "i") suites.Add(RunI());
@@ -1626,6 +1629,132 @@ namespace Storehand.Game
             return !result.Skipped;
         }
 
+        // ---------------------------------------------------------------- menu
+
+        private static SuiteResult RunMenu()
+        {
+            var suite = new SuiteResult { Name = "menu" };
+
+            // MENU1: name validation
+            int validOk = 0;
+            validOk += ScriptStore.IsValidName("日常", out _) ? 1 : 0;
+            validOk += ScriptStore.IsValidName("a.b", out _) ? 1 : 0;
+            int rejected = 0;
+            rejected += !ScriptStore.IsValidName("a/b", out _) ? 1 : 0;
+            rejected += !ScriptStore.IsValidName("..", out _) ? 1 : 0;
+            rejected += !ScriptStore.IsValidName(".hidden", out _) ? 1 : 0;
+            rejected += !ScriptStore.IsValidName("con", out _) ? 1 : 0;
+            rejected += !ScriptStore.IsValidName("", out _) ? 1 : 0;
+            Add(suite, validOk == 2 && rejected == 5
+                ? Ok("MENU1", "名称校验: 接受 2，拒绝 5")
+                : No("MENU1", "名称校验异常: 接受 " + validOk + "，拒绝 " + rejected));
+
+            // MENU2: key binding is registered and has a display name
+            Storehand.Menu.KeyBindHook.EnsureRegistered();
+            KeyBindHelper.Binding binding = KeyBindHelper.Find(Storehand.Menu.KeyBindHook.Id);
+            string keyName = Storehand.Menu.KeyBindHook.CurrentKeyName();
+            Add(suite, binding != null && !string.IsNullOrEmpty(keyName)
+                ? Ok("MENU2", "快捷键已注册: " + keyName)
+                : No("MENU2", "快捷键未注册"));
+
+            int slot = ScriptStore.CurrentSlot();
+            if (slot < 0)
+            {
+                Add(suite, Skip("MENU3", "没有存档，无法测试存档侧存储"));
+                Add(suite, Skip("MENU4", "没有存档"));
+                Add(suite, Skip("MENU5", "没有存档"));
+                return suite;
+            }
+
+            string nameA = "_menu_selftest_a";
+            string nameB = "_menu_selftest_b";
+            string nameC = "_menu_bad";
+            try
+            {
+                ScriptStore.Delete(nameA);
+                ScriptStore.Delete(nameB);
+                ScriptStore.Delete(nameC);
+
+                // MENU3: write/read/list/delete with BOM stripping
+                string contentA = "\uFEFFafter test do\n    forget\nend\n";
+                bool wrote = ScriptStore.Write(nameA, contentA);
+                bool exists = ScriptStore.Exists(nameA);
+                string read = ScriptStore.Read(nameA);
+                bool listed = ScriptStore.ListScriptNames().Contains(nameA);
+                bool bomStripped = read != null && read.Length > 0 && read[0] != '\uFEFF' && read.Contains("after test");
+                bool deleted = ScriptStore.Delete(nameA) && !ScriptStore.Exists(nameA);
+                Add(suite, wrote && exists && listed && bomStripped && deleted
+                    ? Ok("MENU3", "存档侧写入/读取/删除 + BOM 剥离")
+                    : No("MENU3", "存储异常: wrote=" + wrote + " exists=" + exists + " listed=" + listed
+                                  + " bom=" + bomStripped + " deleted=" + deleted));
+
+                // MENU4: test event is scoped to the named script and runs every test block once
+                ScriptStore.Write(nameA, "on test do\n    forget\nend\non test do\n    forget\nend\n");
+                ScriptStore.Write(nameB, "on test do\n    forget\nend\n");
+                ScriptRuntime.Reload(out _);
+                int movedA = ScriptRuntime.TriggerTestEvent(nameA);
+                int blocksA = ScriptRuntime.LastTestBlockCount;
+                int movedB = ScriptRuntime.TriggerTestEvent(nameB);
+                int blocksB = ScriptRuntime.LastTestBlockCount;
+                Add(suite, blocksA == 2 && blocksB == 1
+                    ? Ok("MENU4", "test 按脚本过滤: A=" + blocksA + " 块, B=" + blocksB + " 块")
+                    : No("MENU4", "test 过滤异常: A=" + blocksA + " 块 (moved " + movedA + "), B="
+                                  + blocksB + " 块 (moved " + movedB + ")"));
+
+                // MENU5: compile error blocks the test and is reported
+                ScriptStore.Write(nameC, "after test do\n    take from\nend\n");
+                ScriptRuntime.Reload(out List<Storehand.Core.Lang.CompileResult> results);
+                bool hasError = false;
+                for (int i = 0; i < results.Count; i++)
+                {
+                    if (results[i].File == null || results[i].File.Path == null) continue;
+                    if (!results[i].File.Path.StartsWith(nameC, StringComparison.Ordinal)) continue;
+                    if (!results[i].Success) hasError = true;
+                }
+                int movedC = ScriptRuntime.TriggerTestEvent(nameC);
+                int blocksC = ScriptRuntime.LastTestBlockCount;
+                Add(suite, hasError && blocksC == 0
+                    ? Ok("MENU5", "编译错误被识别且不触发测试")
+                    : No("MENU5", "错误处理异常: error=" + hasError + " blocks=" + blocksC + " moved=" + movedC));
+
+                // MENU6: window placement roundtrip + off-screen clamping
+                float oldX;
+                float oldY;
+                bool hadPlacement = Storehand.Menu.WindowPlacement.TryLoad(out oldX, out oldY);
+                Storehand.Menu.WindowPlacement.Save(-5000f, -5000f);
+                float newX;
+                float newY;
+                bool reloaded = Storehand.Menu.WindowPlacement.TryLoad(out newX, out newY);
+                Vector2 clamped = Storehand.Menu.WindowPlacement.Clamp(newX, newY, 600f, 30f);
+                bool visible = reloaded
+                               && clamped.x > -600f && clamped.x <= Screen.width
+                               && clamped.y >= 0f && clamped.y <= Screen.height;
+                if (hadPlacement) Storehand.Menu.WindowPlacement.Save(oldX, oldY);
+                else Storehand.Menu.WindowPlacement.Save((Screen.width - 600f) * 0.5f, (Screen.height - 400f) * 0.5f);
+                Add(suite, visible
+                    ? Ok("MENU6", "位置持久化 + 越界夹回: (" + clamped.x + "," + clamped.y + ")")
+                    : No("MENU6", "位置异常: reloaded=" + reloaded + " (" + newX + "," + newY + ")"));
+
+                // MENU7: window state machine opens/closes without GUI
+                var probe = new Storehand.Menu.ScriptMenuWindow();
+                probe.Open();
+                bool opened = probe.IsOpen;
+                probe.AttemptClose();
+                bool closed = !probe.IsOpen;
+                Add(suite, opened && closed
+                    ? Ok("MENU7", "窗口打开/关闭状态机")
+                    : No("MENU7", "状态机异常: opened=" + opened + " closed=" + closed));
+            }
+            finally
+            {
+                ScriptStore.Delete(nameA);
+                ScriptStore.Delete(nameB);
+                ScriptStore.Delete(nameC);
+                ScriptRuntime.Reload(out _);
+            }
+            return suite;
+        }
+
         // ---------------------------------------------------------------- I
 
         private static SuiteResult RunI()
@@ -2166,3 +2295,4 @@ namespace Storehand.Game
         }
     }
 }
+#endif

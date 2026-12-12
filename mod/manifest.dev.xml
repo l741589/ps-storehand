@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod>
+  <ID>storehand</ID>
+  <Name>店伙计 / Storehand（开发版）</Name>
+  <Author>大钊</Author>
+  <ModVersion>0.0.1</ModVersion>
+  <Description>开发构建：含自检/请求/报告与示例脚本播种，需要 files 能力。玩家版不要使用这个 manifest。</Description>
+  <GameVersions>
+    <Version>1.0.1.5</Version>
+  </GameVersions>
+  <Prerequisites />
+  <Assemblies>
+    <Assembly>Storehand.Core.dll</Assembly>
+    <Assembly>Storehand.dll</Assembly>
+  </Assemblies>
+  <Capabilities>
+    <Capability>files</Capability>
+  </Capabilities>
+</Mod>

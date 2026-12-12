@@ -30,14 +30,14 @@ namespace Storehand.Core.Tests
                     "on no_such_event do\n take from back\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
-                    ctx.True(HasMessage(result, "未知事件"), "提示未知事件");
+                    ctx.True(HasCode(result, "compile.unknown_event"), "提示未知事件");
                 }),
 
                 Case("C2-03", "事件没有该时机时列出可用时机",
                     "before new_game_started do\n take from back\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
-                    ctx.True(HasMessage(result, "没有时机"), "提示时机不支持");
+                    ctx.True(HasCode(result, "compile.timing_unsupported"), "提示时机不支持");
                 }),
 
                 Case("C2-04", "钩子全名只能配 on",
@@ -54,14 +54,14 @@ namespace Storehand.Core.Tests
                     "on test do\n take from front 0\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
-                    ctx.True(HasMessage(result, "没有栏"), "提示栏错误");
+                    ctx.True(HasCode(result, "compile.root_pane"), "提示栏错误");
                 }),
 
                 Case("C2-06", "默认/default 只能作来源",
                     "on test do\n put to 默认\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
-                    ctx.True(HasMessage(result, "只能作为来源"), "提示来源限制");
+                    ctx.True(HasCode(result, "compile.default_source_only"), "提示来源限制");
                 }),
 
                 Case("C2-07", "put 不能以 memory 为目标",
@@ -75,16 +75,16 @@ namespace Storehand.Core.Tests
                     (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
-                    ctx.True(HasMessage(result, "只能作为 pour 的来源"), "faucet 位置");
-                    ctx.True(HasMessage(result, "只能作 pour 的目标"), "drain 位置");
-                    ctx.True(HasMessage(result, "faucet into drain"), "禁止组合");
+                    ctx.True(HasCode(result, "compile.faucet_special"), "faucet 位置");
+                    ctx.True(HasCode(result, "compile.drain_target_only"), "drain 位置");
+                    ctx.True(HasCode(result, "compile.faucet_drain_forbidden"), "禁止组合");
                 }),
 
                 Case("C2-09", "cell auto/keep 只能写在目标地址",
                     "on test do\n take from back cell auto\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
-                    ctx.True(HasMessage(result, "只用于目标地址"), "提示来源 cell");
+                    ctx.True(HasCode(result, "compile.cell_source_only"), "提示来源 cell");
                 }),
 
                 Case("C2-10", "中文根名规范化成内部名",
@@ -100,7 +100,7 @@ namespace Storehand.Core.Tests
                     "on test do\n pour 瓶 from back into 瓶 from back\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
-                    ctx.True(HasMessage(result, "同一个容器"), "提示同容器");
+                    ctx.True(HasCode(result, "compile.pour_same_container"), "提示同容器");
                 }),
 
                 Case("C2-12", "完整脚本无错误",
@@ -120,11 +120,11 @@ namespace Storehand.Core.Tests
             };
         }
 
-        private static bool HasMessage(CompileResult result, string fragment)
+        private static bool HasCode(CompileResult result, string code)
         {
             for (int i = 0; i < result.Diagnostics.Count; i++)
             {
-                if (result.Diagnostics[i].Message.IndexOf(fragment, StringComparison.Ordinal) >= 0) return true;
+                if (string.Equals(result.Diagnostics[i].Code, code, StringComparison.Ordinal)) return true;
             }
             return false;
         }

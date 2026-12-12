@@ -105,7 +105,7 @@ namespace Storehand.Core.Lang
 
                 if (c == ';')
                 {
-                    Error(line, column, "本语言不需要分号：语句由首关键字自界定，块由 do / end 界定（见说明书 4.5）");
+                    ErrorCode(line, column, "lex.semicolon");
                     AdvanceChar();
                     continue;
                 }
@@ -181,7 +181,7 @@ namespace Storehand.Core.Lang
                         }
                         else
                         {
-                            Error(line, column, "无法识别的字符 '!'（不等号请写 '!='）");
+                            ErrorCode(line, column, "lex.bang");
                             AdvanceChar();
                         }
                         break;
@@ -212,7 +212,7 @@ namespace Storehand.Core.Lang
                         }
                         break;
                     default:
-                        Error(line, column, "无法识别的字符 '" + c + "'");
+                        ErrorCode(line, column, "lex.unknown_char", c);
                         AdvanceChar();
                         break;
                 }
@@ -262,7 +262,7 @@ namespace Storehand.Core.Lang
                 if (code.Length == 0)
                 {
                     directive.IsValid = false;
-                    Error(line, column, "'lang' 声明里出现空的语言代码（声明格式：-- lang: zh, en）");
+                    ErrorCode(line, column, "lex.lang_empty");
                     continue;
                 }
 
@@ -270,8 +270,8 @@ namespace Storehand.Core.Lang
                 if (canonical == null)
                 {
                     directive.IsValid = false;
-                    Error(line, column, "未知语言代码 '" + code + "'；" +
-                                        Candidates.List("可用语言", KnownLocales));
+                    ErrorCode(line, column, "lex.lang_unknown", code,
+                        Candidates.List("Available", KnownLocales));
                     continue;
                 }
                 languages.Add(canonical);
@@ -342,8 +342,7 @@ namespace Storehand.Core.Lang
                             AdvanceChar();
                             break;
                         default:
-                            Error(escapeLine, escapeColumn,
-                                "未知的转义序列 '\\" + escaped + "'（支持 \\\" \\' \\\\ \\n \\t \\r）");
+                            ErrorCode(escapeLine, escapeColumn, "lex.bad_escape", escaped);
                             sb.Append(escaped);
                             AdvanceChar();
                             break;
@@ -355,7 +354,7 @@ namespace Storehand.Core.Lang
                 AdvanceChar();
             }
 
-            if (!closed) Error(line, column, "字符串缺少结束引号");
+            if (!closed) ErrorCode(line, column, "lex.unclosed_string");
             AddToken(MakeToken(TokenKind.String, sb.ToString(), start, line, column));
         }
 
@@ -371,7 +370,7 @@ namespace Storehand.Core.Lang
                 AdvanceChar();
                 closed = true;
             }
-            if (!closed) Error(line, column, "反引号缺少结束的 '`'");
+            if (!closed) ErrorCode(line, column, "lex.unclosed_backtick");
             AddToken(MakeToken(TokenKind.Backtick, text, start, line, column));
         }
 
@@ -506,9 +505,9 @@ namespace Storehand.Core.Lang
             _result.Tokens.Add(token);
         }
 
-        private void Error(int line, int column, string message)
+        private void ErrorCode(int line, int column, string code, params object[] args)
         {
-            _result.Diagnostics.Add(Diagnostic.Error(_path, line, column, message));
+            _result.Diagnostics.Add(Diagnostic.Error(_path, line, column, code, args));
         }
 
         private static bool IsIdentStart(char c)

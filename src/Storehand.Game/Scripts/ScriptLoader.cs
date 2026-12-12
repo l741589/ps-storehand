@@ -1,34 +1,49 @@
 using System;
 using System.Collections.Generic;
 using Storehand.Core.Lang;
-using Storehand.Core.Lang;
 using Storehand.Game;
 
 namespace Storehand.Scripts
 {
     /// <summary>
-    /// Loads and compiles .pssh files from the mod's scripts folder (SCRIPT_SPEC v0.39).
+    /// Compiles the save-slot scripts from ModData. Player builds read only ModData; the dev
+    /// build also seeds missing entries from <c>Mods/Storehand/scripts</c> so existing fixtures
+    /// keep working during development (design M16 applies to player builds).
     /// </summary>
     internal static class ScriptLoader
     {
         public static string ScriptDir
         {
-            get { return System.IO.Path.Combine(Paths.ModDir, "scripts"); }
+            get
+            {
+#if STOREHAND_DEV_BUILD
+                return System.IO.Path.Combine(Paths.ModDir, "scripts");
+#else
+                return "";
+#endif
+            }
         }
 
         public static List<CompileResult> CheckAll()
         {
             var results = new List<CompileResult>();
+            int slot = ScriptStore.CurrentSlot();
+            if (slot < 0) return results;
+
+#if STOREHAND_DEV_BUILD
+            SeedDevScripts(slot);
+#endif
+
             try
             {
-                if (!System.IO.Directory.Exists(ScriptDir)) return results;
-                string[] files = System.IO.Directory.GetFiles(ScriptDir, "*.pssh");
-                Array.Sort(files, StringComparer.Ordinal);
                 var compiler = new Compiler();
-                for (int i = 0; i < files.Length; i++)
+                List<string> names = ScriptStore.ListScriptNames();
+                for (int i = 0; i < names.Count; i++)
                 {
-                    string text = System.IO.File.ReadAllText(files[i]);
-                    results.Add(compiler.Compile(text, System.IO.Path.GetFileName(files[i])));
+                    string name = names[i];
+                    string text = ScriptStore.Read(name);
+                    if (text == null) continue;
+                    results.Add(compiler.Compile(text, name + ScriptStore.Extension));
                 }
             }
             catch (Exception e)
@@ -37,6 +52,31 @@ namespace Storehand.Scripts
             }
             return results;
         }
+
+#if STOREHAND_DEV_BUILD
+        /// <summary>Dev only: copy fixtures that are missing from the slot (never overwrite).</summary>
+        private static void SeedDevScripts(int slot)
+        {
+            try
+            {
+                string dir = System.IO.Path.Combine(Paths.ModDir, "scripts");
+                if (!System.IO.Directory.Exists(dir)) return;
+                string[] files = System.IO.Directory.GetFiles(dir, "*" + ScriptStore.Extension);
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string name = System.IO.Path.GetFileNameWithoutExtension(files[i]);
+                    if (ScriptStore.Exists(name)) continue;
+                    string text = System.IO.File.ReadAllText(files[i]);
+                    ScriptStore.Write(name, text);
+                    ShLog.Info("[scripts] 已从示例目录播种 " + name + ScriptStore.Extension);
+                }
+            }
+            catch (Exception e)
+            {
+                ShLog.Warn("seed dev scripts: " + e.Message);
+            }
+        }
+#endif
 
         public static List<string> Describe(List<CompileResult> results)
         {
@@ -62,7 +102,7 @@ namespace Storehand.Scripts
                     shown++;
                 }
             }
-            if (results.Count == 0) lines.Add("没有找到 *.pssh（目录 " + ScriptDir + "）");
+            if (results.Count == 0) lines.Add("当前存档没有脚本（目录 " + ScriptStore.FolderForDisplay() + "）");
             else lines.Add("—— " + results.Count + " 个文件，" + errors + " 个有错误");
             return lines;
         }

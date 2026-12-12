@@ -675,5 +675,39 @@ D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\scr
 - D21 选 **A**：玩家构建拆掉开发自检/请求/报告代码，`<Capabilities />`；
   开发构建保留 `files` 和自检。
 - D0–D21 已确认。
-- **当前只完成方案文档，尚未改代码，也未操作游戏。**
-- 等实施计划确认后，按 §11 的 A→F / P0→P6 执行。
+- **实现完成（2026-12-12 23:45）**：P0、P1、P2、P3、P4、P5 完成；P6 已做自动可验证部分。
+  **P2 最终改为游戏原生 CustomUI**（CustomUIManager/CustomUIBuilder，API 参考
+  [CUSTOM_UI_API.md](CUSTOM_UI_API.md)），不再使用 IMGUI；
+  窗口、标题栏、关闭/拖动、按钮、输入框和弹窗都使用游戏 prefab，与 F5 存档等 mod 同款风格。
+  P4 覆盖 `MessageCatalog` + `Diagnostic.Code/Args/Fallback`，词法/编译/解析三类诊断全部迁移
+  （`lex.*` 8 条、`compile.*` 14 条、`parse.*` 45 条）；旧的无键构造仅留 `LegacyError` API。
+- 原生窗口实测（玩家构建 + 真实按键/鼠标注入）：
+  - 按 I 打开：`[menu] open slot=4 scripts=2`；
+  - 截图确认：游戏风格窗口、左栏脚本列表、右侧多行编辑器从首行显示、保存/测试/删除/关闭按钮；
+  - 新建弹窗为原生小窗口，支持关闭 X、名称输入；
+  - 原生标题栏关闭按钮已替换为 `AttemptClose`（有未保存修改时先弹确认）；
+  - Tab 键插入 4 个空格（导航事件已临时关闭）；
+  - 列表按钮统一 236×36、工具栏按钮 120×36；移除 ">" 选中前缀，选中用按钮底色；
+    超长名称用 TMP 实测宽度截断并加 "…"；标题栏固定高度（内容面板定高）；
+    编辑器输入框 prefab 无 Scrollbar（实测 `editor scrollbars=0`），暂无滚动条。
+  - 位置写入 `ModData/storehand/ui/window.native.json`（与旧 IMGUI 位置文件分离）。
+  - 已知限制：TMP_InputField 无法安全做语法高亮；Windows 输入法候选框是系统浮层。
+- 已落地文件：
+  - `ScriptStore.cs`（ModData 存档侧读写/列表/删除/名称校验/BOM 剥离）
+  - `ScriptLoader.cs`/`ScriptRuntime.cs`（改读 ModData；`Reload`/`LastResults`/`TriggerTestEvent(name)`）
+  - `Menu/MenuText.cs`、`KeyBindHook.cs`、`WindowPlacement.cs`、`ScriptMenuWindow.cs`
+  - `StorehandDriver.cs`（KeyBindHelper 打开、菜单替换旧控制台、自检/请求 `#if STOREHAND_DEV_BUILD`）
+  - `ConsoleWindow.cs` 已删除；`SelfTest.cs`/`Paths.cs` 整文件 dev guard；`StorehandDevBuild` 默认 true
+  - `mod/manifest.xml`（玩家，`<Capabilities />`）/ `mod/manifest.dev.xml`（开发，`files`）
+  - `tools/deploy.ps1 -DevBuild`：开发版写 request/脚本、选 dev manifest；玩家版清掉 request/脚本、选玩家 manifest
+- P0 静态结论：`ModHelper` 文件方法是 **static**；`ListModDataFiles` 递归返回相对路径；
+  `WriteModDataFileText` 用 `File.WriteAllText`（UTF-8 无 BOM）；`PlayerStore.Instance.saveSlotId` 可读；
+  `KeyBindHelper.Bindings` 是 public 静态列表，`GetKeyDown` 对未加载 id 回落 `GetDefault`，
+  因此运行期追加 Binding 可生效（MENU2 实测键名 I）。
+- 玩家构建验证：`DevBuild=false` 编译 0 错误；DLL 中 `System.IO` / `QFSW` / `SelfTest` 引用均为 0；
+  用玩家 manifest 启动游戏后 mod 正常加载（hook probe 32/32）。
+- 开发自检新增 `menu` 套件（MENU1–MENU5），当前结果 **55 通过 / 0 失败 / 1 跳过（M07）**。
+- 迁移提示已加（列表为空时在左栏常驻显示）；仍非“只首次显示”的严格实现。
+- 旧 IMGUI 实现（MenuSkin.cs）已删除；ScriptMenuWindow 只保留原生 UI。
+- 待办：原生窗口的按钮/拖动/改绑最终人工验收；P6 验收表；语法高亮（TMP 输入框限制）。
+- 注意：开发构建与玩家构建的 capabilities 不同，切换后扫描器会要求重新信任（本次切回玩家版后开发版被拒载）。

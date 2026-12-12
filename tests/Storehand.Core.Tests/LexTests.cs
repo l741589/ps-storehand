@@ -73,7 +73,7 @@ namespace Storehand.Core.Tests
                 {
                     LexResult lex = Lexer.Tokenize(brokenString, "test.pssh");
                     ctx.Equal(1, lex.Diagnostics.Count, "词法诊断数");
-                    ctx.Contains(lex.Diagnostics[0].Message, "结束引号", "诊断内容");
+                    ctx.Equal("lex.unclosed_string", lex.Diagnostics[0].Code, "诊断 Code");
                     ctx.Equal(1, lex.Diagnostics[0].Line, "诊断行号");
                     ctx.Equal(6, lex.Diagnostics[0].Column, "诊断列号");
                 }

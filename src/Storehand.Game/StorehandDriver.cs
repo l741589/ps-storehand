@@ -1,22 +1,30 @@
 using System;
 using UnityEngine;
+using Storehand.Menu;
 
 namespace Storehand.Game
 {
     /// <summary>
-    /// Persistent MonoBehaviour. Owns the console hotkey and waits for the world to become
-    /// reachable before running the S0 report (mods load before a save is restored).
+    /// Persistent MonoBehaviour. Owns the script-manager hotkey and waits for the world to
+    /// become reachable before loading scripts (mods load before a save is restored).
     /// </summary>
     public sealed class StorehandDriver : MonoBehaviour
     {
-        private ConsoleWindow _console;
+        private ScriptMenuWindow _menu;
         private bool _s0Done;
         private float _nextProbe;
         private float _nextHookRetry;
+        private bool _probeLogged;
+#if STOREHAND_DEV_BUILD
+        private DateTime _lastRequestWrite = DateTime.MinValue;
+        private bool _menuAutoTried;
+#endif
 
         private void Awake()
         {
-            _console = new ConsoleWindow();
+            _menu = new ScriptMenuWindow();
+            KeyBindHook.EnsureRegistered();
+#if STOREHAND_DEV_BUILD
             try
             {
                 if (System.IO.File.Exists(Paths.RequestPath))
@@ -26,10 +34,12 @@ namespace Storehand.Game
             {
                 // ignore: request polling simply starts empty
             }
+#endif
             ShLog.Info("driver awake");
         }
 
-        /// <summary>Re-runs the self test when selftest.request is rewritten, without a restart.</summary>
+#if STOREHAND_DEV_BUILD
+        /// <summary>Dev only: re-runs the self test when selftest.request is rewritten.</summary>
         private void PollRequest()
         {
             try
@@ -46,18 +56,38 @@ namespace Storehand.Game
                 ShLog.Warn("poll request: " + e.Message);
             }
         }
-
-        private bool _probeLogged;
-        private DateTime _lastRequestWrite = DateTime.MinValue;
+#endif
 
         private void Update()
         {
             try
             {
-                if (Input.GetKeyDown(KeyCode.I) && (_console == null || !_console.IsInputFocused))
+                if (_menu != null) _menu.Tick();
+                if (_menu != null && !_menu.IsInputFocused && !_menu.HasDialog && KeyBindHook.OpenPressed())
                 {
-                    if (_console != null) _console.Toggle();
+                    _menu.Toggle();
                 }
+
+#if STOREHAND_DEV_BUILD
+                // Dev-only rendering probe: presence of Mods/Storehand/menu.open auto-opens once.
+                if (!_menuAutoTried && _s0Done && Time.realtimeSinceStartup > 3f)
+                {
+                    _menuAutoTried = true;
+                    try
+                    {
+                        string marker = System.IO.Path.Combine(Paths.ModDir, "menu.open");
+                        if (System.IO.File.Exists(marker))
+                        {
+                            _menu.Open();
+                            ShLog.Info("[menu] auto-open (dev marker)");
+                        }
+                    }
+                    catch (Exception autoError)
+                    {
+                        ShLog.Warn("menu auto-open: " + autoError.Message);
+                    }
+                }
+#endif
 
                 // ModHook may not exist yet when OnEnable runs; keep retrying cheaply.
                 if (!_probeLogged && Time.realtimeSinceStartup > 1f)
@@ -75,7 +105,9 @@ namespace Storehand.Game
 
                 if (_s0Done)
                 {
+#if STOREHAND_DEV_BUILD
                     PollRequest();
+#endif
                     return;
                 }
                 if (Time.realtimeSinceStartup < _nextProbe) return;
@@ -88,8 +120,9 @@ namespace Storehand.Game
                     StorehandMod.Bridge.Subscribe(StorehandMod.OnGameEvent);
                 ShLog.Info("world ready; hooks=" + (StorehandMod.Bridge != null ? StorehandMod.Bridge.SubscribedCount : 0)
                            + " blocks=" + Scripts.ScriptRuntime.Load());
-                string path = SelfTest.RunRequested();
-                ShLog.Info("self test report: " + path);
+#if STOREHAND_DEV_BUILD
+                ShLog.Info("self test report: " + SelfTest.RunRequested());
+#endif
             }
             catch (Exception e)
             {
@@ -99,7 +132,7 @@ namespace Storehand.Game
 
         private void OnGUI()
         {
-            if (_console != null) _console.Draw();
+            if (_menu != null) _menu.Draw();
         }
 
         private static bool WorldReady()

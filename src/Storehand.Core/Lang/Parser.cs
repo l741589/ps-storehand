@@ -44,7 +44,7 @@ namespace Storehand.Core.Lang
             {
                 if (!IsTriggerWord(Current))
                 {
-                    AddError(Current, "这里应该是触发词（on/before/after/very_before/very_after/init），实际是 " + Current.Describe());
+                    AddErrorCode(Current, "parse.expected_trigger", Current.Describe());
                     Advance();
                     continue;
                 }
@@ -81,12 +81,12 @@ namespace Storehand.Core.Lang
                 LangDirective directive = _directives[i];
                 if (firstBlockOffset >= 0 && directive.Offset > firstBlockOffset)
                 {
-                    AddErrorAt(directive.Line, directive.Column, "'lang' 声明必须写在第一个块之前");
+                    AddErrorAtCode(directive.Line, directive.Column, "parse.lang_before_block");
                     continue;
                 }
                 if (declared)
                 {
-                    AddErrorAt(directive.Line, directive.Column, "重复的 'lang' 声明（第 " + declaredLine + " 行已经声明过）");
+                    AddErrorAtCode(directive.Line, directive.Column, "parse.lang_duplicate", declaredLine);
                     continue;
                 }
                 declared = true;
@@ -105,7 +105,7 @@ namespace Storehand.Core.Lang
             Storehand.Core.Lang.TimingWord timing;
             if (!TryTimingWord(timingToken, out timing))
             {
-                AddError(timingToken, "未知时机词 " + timingToken.Describe());
+                AddErrorCode(timingToken, "parse.unknown_timing", timingToken.Describe());
                 Advance();
                 return null;
             }
@@ -133,7 +133,7 @@ namespace Storehand.Core.Lang
                     Advance();
                     block.Trigger.When = ParseCond();
                 }
-                ExpectKeyword("do", "块缺少 'do'（触发行后面必须是 do，块以 end 结束）");
+                ExpectKeyword("do", "parse.block_needs_do");
                 _doDepth = 1;
                 _blockHadError = false;
                 while (!AtEnd && !IsKeyword("end"))
@@ -144,7 +144,7 @@ namespace Storehand.Core.Lang
                 if (_blockHadError) block.IsValid = false;
                 if (AtEnd)
                 {
-                    AddErrorAt(timingToken.Line, timingToken.Column, "块缺少 'end'（块开始于第 " + timingToken.Line + " 行）");
+                    AddErrorAtCode(timingToken.Line, timingToken.Column, "parse.block_missing_end", timingToken.Line);
                     block.IsValid = false;
                 }
                 else
@@ -155,7 +155,7 @@ namespace Storehand.Core.Lang
             }
             catch (ParseError error)
             {
-                AddError(error.Token, error.Detail);
+                AddErrorCode(error.Token, error.Code, error.Args);
                 block.IsValid = false;
                 Recover();
             }
@@ -169,7 +169,7 @@ namespace Storehand.Core.Lang
                 Token name = Current;
                 if (name.Kind != TokenKind.Identifier)
                 {
-                    throw Fail(name, "'" + trigger.TimingText + "' 后面需要事件名");
+                    throw Fail(name, "parse.event_name_required", trigger.TimingText);
                 }
                 Advance();
                 trigger.Events.Add(new EventRef
@@ -203,14 +203,14 @@ namespace Storehand.Core.Lang
 
                 Token token = Current;
                 _blockHadError = true;
-                AddError(token, "这里应该是一条语句（take/put/forget/pour/within/activate/toggle/unload/pin/use），实际是 " + token.Describe());
+                AddErrorCode(token, "parse.statement_expected", token.Describe());
                 Advance();
                 if (_position == startPosition) Advance();
                 return null;
             }
             catch (ParseError error)
             {
-                AddError(error.Token, error.Detail);
+                AddErrorCode(error.Token, error.Code, error.Args);
                 _blockHadError = true;
                 SkipFailedStatement();
                 return null;
@@ -297,7 +297,7 @@ namespace Storehand.Core.Lang
                 put.Where = ParseCond();
             }
 
-            ExpectKeyword("to", "'put' 需要 'to <地址>'");
+            ExpectKeyword("to", "parse.put_needs_to");
             put.To = ParseAddrList();
             if (IsKeyword("overflow"))
             {
@@ -321,7 +321,7 @@ namespace Storehand.Core.Lang
             Advance();
             var pour = new Pour { Line = start.Line, Column = start.Column };
             pour.From = ParsePourOperand();
-            ExpectKeyword("into", "'pour' 需要 'into' 分隔源和目标（例：pour 瓶装水 from back into #BOTTLE_TAG）");
+            ExpectKeyword("into", "parse.pour_needs_into");
             pour.To = ParsePourOperand();
             return pour;
         }
@@ -349,7 +349,7 @@ namespace Storehand.Core.Lang
             Advance();
             var within = new Within { Line = start.Line, Column = start.Column };
             within.Scope = ParseAddrList();
-            ExpectKeyword("do", "'within' 需要 'do'");
+            ExpectKeyword("do", "parse.within_needs_do");
             _doDepth++;
             while (!AtEnd && !IsKeyword("end"))
             {
@@ -358,7 +358,7 @@ namespace Storehand.Core.Lang
             }
             if (AtEnd)
             {
-                throw Fail(start, "'within' 缺少 'end'");
+                throw Fail(start, "parse.within_missing_end");
             }
             Advance();
             _doDepth--;
@@ -386,7 +386,7 @@ namespace Storehand.Core.Lang
             Token state = Current;
             if (!IsKeyword("on") && !IsKeyword("off"))
             {
-                throw Fail(state, "'pin' 必须显式写 on 或 off");
+                throw Fail(state, "parse.pin_state_required");
             }
             Advance();
             return new Pin
@@ -403,7 +403,7 @@ namespace Storehand.Core.Lang
             Token start = Current;
             Advance();
             ItemRef source = ParseItemRef();
-            ExpectKeyword("on", "'use' 需要 'on <目标物品>'");
+            ExpectKeyword("on", "parse.use_needs_on");
             ItemRef target = ParseItemRef();
             return new UseOn { Source = source, Target = target, Line = start.Line, Column = start.Column };
         }
@@ -413,11 +413,11 @@ namespace Storehand.Core.Lang
             Token token = Current;
             if (token.Kind != TokenKind.Identifier)
             {
-                throw Fail(token, "'overflow' 后面需要 skip 或 stop");
+                throw Fail(token, "parse.overflow_required");
             }
             if (token.IsKeyword("skip")) { Advance(); return Storehand.Core.Lang.Overflow.Skip; }
             if (token.IsKeyword("stop")) { Advance(); return Storehand.Core.Lang.Overflow.Stop; }
-            throw Fail(token, "'overflow' 只能是 skip 或 stop");
+            throw Fail(token, "parse.overflow_invalid");
         }
 
         // ------------------------------------------------------------- itemRef
@@ -464,11 +464,11 @@ namespace Storehand.Core.Lang
         {
             Token op = Current; // max | min
             Advance();
-            ExpectKeyword("by", "'" + op.Text + "' 后面需要 'by <排序键>'");
+            ExpectKeyword("by", "parse.sort_key_required", op.Text);
             Token key = Current;
             if (key.Kind != TokenKind.Identifier)
             {
-                throw Fail(key, "'by' 后面需要排序键（如 value、name）");
+                throw Fail(key, "parse.sort_key_value");
             }
             Advance();
             string path = key.Text;
@@ -478,7 +478,7 @@ namespace Storehand.Core.Lang
                 Token scoped = Current;
                 if (scoped.Kind != TokenKind.Identifier)
                 {
-                    throw Fail(scoped, "':' 后面缺少排序键");
+                    throw Fail(scoped, "parse.sort_key_scope");
                 }
                 path = path + ":" + scoped.Text;
                 Advance();
@@ -539,7 +539,7 @@ namespace Storehand.Core.Lang
 
             if (core == null && mods.Count == 0)
             {
-                throw Fail(Current, "这里需要一个地址（根名 / 容器名 / * / #标签…）");
+                throw Fail(Current, "parse.address_required");
             }
 
             if (core == null) core = NameSpec.AnyName();
@@ -605,7 +605,7 @@ namespace Storehand.Core.Lang
                 Advance();
                 if (Current.Kind != TokenKind.Integer)
                 {
-                    throw Fail(Current, "'has' 比较符后面需要整数（例：has >= 3 违禁品）");
+                    throw Fail(Current, "parse.has_count_required");
                 }
                 spec.Count = Current.IntegerValue;
                 spec.HasComparison = true;
@@ -614,7 +614,7 @@ namespace Storehand.Core.Lang
             if (CanStartSelectorItem()) spec.What = ParseSelector();
             if (!spec.HasComparison && spec.What == null)
             {
-                throw Fail(has, "'has' 后面需要数量或选择器");
+                throw Fail(has, "parse.has_argument_required");
             }
             return spec;
         }
@@ -627,13 +627,13 @@ namespace Storehand.Core.Lang
             if (IsKeyword("keep")) { Advance(); return CellSpec.Keep; }
             if (Current.Kind != TokenKind.Integer)
             {
-                throw Fail(Current, "'cell' 后面需要 auto / keep / X Y");
+                throw Fail(Current, "parse.cell_required");
             }
             int x = (int)Current.IntegerValue;
             Advance();
             if (Current.Kind != TokenKind.Integer)
             {
-                throw Fail(Current, "'cell X Y' 需要两个整数");
+                throw Fail(Current, "parse.cell_xy_required");
             }
             int y = (int)Current.IntegerValue;
             Advance();
@@ -642,14 +642,14 @@ namespace Storehand.Core.Lang
             if (IsKeyword("rot"))
             {
                 Advance();
-                if (Current.Kind != TokenKind.Integer) throw Fail(Current, "'rot' 后面需要 0/90/180/270");
+                if (Current.Kind != TokenKind.Integer) throw Fail(Current, "parse.rot_required");
                 rot = (int)Current.IntegerValue;
                 Advance();
             }
             if (IsKeyword("flip")) { Advance(); flip = true; }
             if (rot != 0 && rot != 90 && rot != 180 && rot != 270)
             {
-                throw Fail(cell, "'rot' 只能是 0/90/180/270");
+                throw Fail(cell, "parse.rot_invalid");
             }
             return new CellSpec(CellKind.At, x, y, rot, flip);
         }
@@ -682,7 +682,7 @@ namespace Storehand.Core.Lang
             }
             if (core == null && mods.Count == 0)
             {
-                throw Fail(Current, "这里需要一个选择器（物品名 / * / #标签…）");
+                throw Fail(Current, "parse.selector_required");
             }
             if (core == null) core = NameSpec.AnyName();
             if (mods.Count > 0) core.With(mods.ToArray());
@@ -727,7 +727,7 @@ namespace Storehand.Core.Lang
                     Advance();
                     return NameSpec.Bare(token.Text);
                 default:
-                    throw Fail(token, "这里需要一个名字");
+                    throw Fail(token, "parse.name_required");
             }
         }
 
@@ -738,7 +738,7 @@ namespace Storehand.Core.Lang
             Token value = Current;
             if (value.Kind != TokenKind.Identifier && value.Kind != TokenKind.String)
             {
-                throw Fail(value, "'" + symbol.Text + "' 后面需要名字");
+                throw Fail(value, "parse.modifier_name_required", symbol.Text);
             }
             Advance();
             switch (symbol.Kind)
@@ -791,7 +791,7 @@ namespace Storehand.Core.Lang
             {
                 Advance();
                 Cond inner = ParseOr();
-                Expect(TokenKind.RParen, "缺少匹配的 ')'");
+                Expect(TokenKind.RParen, "parse.rparen_expected");
                 return inner;
             }
             return ParsePredicate();
@@ -801,7 +801,7 @@ namespace Storehand.Core.Lang
         {
             if (IsKeyword("has"))
             {
-                throw Fail(Current, "'has' 只能写在地址里（例：from front has 违禁品），不能出现在 when/where/with");
+                throw Fail(Current, "parse.has_not_allowed");
             }
 
             FieldPath path = ParsePath();
@@ -810,40 +810,40 @@ namespace Storehand.Core.Lang
             {
                 Token opToken = Current;
                 Advance();
-                ValueLiteral value = ParseValue("比较符 " + opToken.Describe() + " 后面缺少值");
+                ValueLiteral value = ParseValue("parse.compare_value", opToken.Describe());
                 return new CondCompare { Path = path, Op = op, Value = value, Line = path.Line, Column = path.Column };
             }
 
             if (IsKeyword("like"))
             {
                 Advance();
-                Token pattern = Expect(TokenKind.String, "'like' 后面需要一个字符串");
+                Token pattern = Expect(TokenKind.String, "parse.like_string");
                 return new CondLike { Path = path, Pattern = pattern.Text, Line = path.Line, Column = path.Column };
             }
 
             if (IsKeyword("regexp"))
             {
                 Advance();
-                Token pattern = Expect(TokenKind.String, "'regexp' 后面需要一个字符串");
+                Token pattern = Expect(TokenKind.String, "parse.regexp_string");
                 return new CondRegexp { Path = path, Pattern = pattern.Text, Line = path.Line, Column = path.Column };
             }
 
             if (IsKeyword("in"))
             {
                 Advance();
-                Expect(TokenKind.LParen, "'in' 后面必须是括号列表");
+                Expect(TokenKind.LParen, "parse.in_list");
                 var values = new List<ValueLiteral>();
                 if (Current.Kind != TokenKind.RParen)
                 {
                     while (true)
                     {
-                        values.Add(ParseValue("'in (...)' 里缺少值"));
+                        values.Add(ParseValue("parse.in_value"));
                         if (Current.Kind != TokenKind.Comma) break;
                         Advance();
                     }
                 }
-                if (values.Count == 0) throw Fail(Current, "'in (...)' 里至少需要一个值");
-                Expect(TokenKind.RParen, "'in (...)' 缺少 ')'");
+                if (values.Count == 0) throw Fail(Current, "parse.in_values_required");
+                Expect(TokenKind.RParen, "parse.in_close");
                 return new CondIn { Path = path, Values = values.ToArray(), Line = path.Line, Column = path.Column };
             }
 
@@ -863,7 +863,7 @@ namespace Storehand.Core.Lang
             Token first = Current;
             if (first.Kind != TokenKind.Identifier)
             {
-                throw Fail(first, "这里需要一个字段名，实际是 " + first.Describe());
+                throw Fail(first, "parse.field_name_required", first.Describe());
             }
 
             if (first.IsKeyword("event") && Peek(1).Kind == TokenKind.Dot)
@@ -871,14 +871,14 @@ namespace Storehand.Core.Lang
                 Advance();
                 Advance();
                 Token field = Current;
-                if (field.Kind != TokenKind.Identifier) throw Fail(field, "'event.' 后面缺少字段名");
+                if (field.Kind != TokenKind.Identifier) throw Fail(field, "parse.event_field_required");
                 Advance();
                 return new FieldPath { Name = field.Text, IsEventField = true, Line = field.Line, Column = field.Column };
             }
 
             if (IsReservedWord(first.Text))
             {
-                throw Fail(first, "保留字 '" + first.Text + "' 不能作为字段名（需要时用 event.xxx 或 provider 前缀）");
+                throw Fail(first, "parse.reserved_field", first.Text);
             }
 
             Advance();
@@ -888,7 +888,7 @@ namespace Storehand.Core.Lang
             {
                 Advance();
                 Token scoped = Current;
-                if (scoped.Kind != TokenKind.Identifier) throw Fail(scoped, "':' 后面缺少字段名");
+                if (scoped.Kind != TokenKind.Identifier) throw Fail(scoped, "parse.path_scope_required");
                 scope = name;
                 name = scoped.Text;
                 Advance();
@@ -896,7 +896,7 @@ namespace Storehand.Core.Lang
             return new FieldPath { Scope = scope, Name = name, Line = first.Line, Column = first.Column };
         }
 
-        private ValueLiteral ParseValue(string missingMessage)
+        private ValueLiteral ParseValue(string code, params object[] args)
         {
             Token token = Current;
             switch (token.Kind)
@@ -922,7 +922,7 @@ namespace Storehand.Core.Lang
                     if (token.IsKeyword("false")) return ValueLiteral.BoolLiteral(false, token.Line, token.Column);
                     return ValueLiteral.IdentifierValue(token.Text, token.Line, token.Column);
                 default:
-                    throw Fail(token, missingMessage);
+                    throw Fail(token, code, args);
             }
         }
 
@@ -962,17 +962,17 @@ namespace Storehand.Core.Lang
             return token.IsKeyword("memory") || token.IsName("暂存");
         }
 
-        private Token Expect(TokenKind kind, string message)
+        private Token Expect(TokenKind kind, string code, params object[] args)
         {
             Token token = Current;
-            if (token.Kind != kind) throw Fail(token, message);
+            if (token.Kind != kind) throw Fail(token, code, args);
             Advance();
             return token;
         }
 
-        private void ExpectKeyword(string keyword, string message)
+        private void ExpectKeyword(string keyword, string code, params object[] args)
         {
-            if (!IsKeyword(keyword)) throw Fail(Current, message);
+            if (!IsKeyword(keyword)) throw Fail(Current, code, args);
             Advance();
         }
 
@@ -1095,30 +1095,32 @@ namespace Storehand.Core.Lang
 
         // -------------------------------------------------------- diagnostics
 
-        private void AddError(Token token, string message)
+        private void AddErrorCode(Token token, string code, params object[] args)
         {
-            _diagnostics.Add(Diagnostic.Error(_path, token.Line, token.Column, message));
+            _diagnostics.Add(Diagnostic.Error(_path, token.Line, token.Column, code, args));
         }
 
-        private void AddErrorAt(int line, int column, string message)
+        private void AddErrorAtCode(int line, int column, string code, params object[] args)
         {
-            _diagnostics.Add(Diagnostic.Error(_path, line, column, message));
+            _diagnostics.Add(Diagnostic.Error(_path, line, column, code, args));
         }
 
-        private ParseError Fail(Token token, string message)
+        private ParseError Fail(Token token, string code, params object[] args)
         {
-            return new ParseError(token, message);
+            return new ParseError(token, code, args);
         }
 
         private sealed class ParseError : Exception
         {
             public readonly Token Token;
-            public readonly string Detail;
+            public readonly string Code;
+            public readonly object[] Args;
 
-            public ParseError(Token token, string message)
+            public ParseError(Token token, string code, object[] args)
             {
                 Token = token;
-                Detail = message;
+                Code = code;
+                Args = args ?? new object[0];
             }
         }
     }

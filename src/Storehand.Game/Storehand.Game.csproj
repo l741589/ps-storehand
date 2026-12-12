@@ -13,6 +13,9 @@
     <Nullable>disable</Nullable>
     <Deterministic>true</Deterministic>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- Dev build: seeds scripts from Mods/Storehand/scripts and keeps self-test code. -->
+    <StorehandDevBuild Condition="'$(StorehandDevBuild)' == ''">true</StorehandDevBuild>
+    <DefineConstants Condition="'$(StorehandDevBuild)' == 'true'">$(DefineConstants);STOREHAND_DEV_BUILD</DefineConstants>
   </PropertyGroup>
 
   <Target Name="CheckGameManaged" BeforeTargets="PrepareForBuild">

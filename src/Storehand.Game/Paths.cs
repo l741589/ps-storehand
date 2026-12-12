@@ -1,3 +1,4 @@
+#if STOREHAND_DEV_BUILD
 using System;
 using System.IO;
 using UnityEngine;
@@ -51,3 +52,4 @@ namespace Storehand.Game
         }
     }
 }
+#endif

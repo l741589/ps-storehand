@@ -19,9 +19,28 @@ namespace Storehand.Scripts
             get { return Blocks.Count; }
         }
 
+        private static readonly List<CompileResult> LastCompiled = new List<CompileResult>();
+
+        /// <summary>Results of the latest compile pass (for the script manager diagnostics).</summary>
+        public static List<CompileResult> LastResults
+        {
+            get { return LastCompiled; }
+        }
+
+        /// <summary>Number of blocks that ran in the latest TriggerTestEvent call.</summary>
+        public static int LastTestBlockCount { get; private set; }
+
         public static int Load()
         {
-            List<CompileResult> results = ScriptLoader.CheckAll();
+            List<CompileResult> results;
+            return Reload(out results);
+        }
+
+        public static int Reload(out List<CompileResult> results)
+        {
+            results = ScriptLoader.CheckAll();
+            LastCompiled.Clear();
+            LastCompiled.AddRange(results);
             Blocks.Clear();
             Disabled.Clear();
             for (int i = 0; i < results.Count; i++)
@@ -36,6 +55,43 @@ namespace Storehand.Scripts
                 _executor = new BlockExecutor(_selector, _mover, ProviderRuntime.Registry);
             }
             return Blocks.Count;
+        }
+
+        /// <summary>
+        /// Runs the `test` blocks of one script only (design §4). Each matching block runs once;
+        /// returns the number of moved items and records the block count.
+        /// </summary>
+        public static int TriggerTestEvent(string scriptName)
+        {
+            LastTestBlockCount = 0;
+            string wanted = NormalizeScriptName(scriptName);
+            if (wanted.Length == 0) return 0;
+            if (_executor == null) Load();
+            if (_selector != null) _selector.RebuildRoots();
+
+            int moved = 0;
+            for (int i = 0; i < Blocks.Count; i++)
+            {
+                Block block = Blocks[i];
+                if (Disabled.Contains(block)) continue;
+                if (!block.Hooks.Contains("test")) continue;
+                if (!string.Equals(NormalizeScriptName(block.Path), wanted, StringComparison.Ordinal)) continue;
+                moved += RunOne(block, false);
+                LastTestBlockCount++;
+            }
+            return moved;
+        }
+
+        private static string NormalizeScriptName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            int slash = name.LastIndexOfAny(new[] { '/', '\\' });
+            string last = slash >= 0 ? name.Substring(slash + 1) : name;
+            if (last.EndsWith(ScriptStore.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                last = last.Substring(0, last.Length - ScriptStore.Extension.Length);
+            }
+            return last;
         }
 
         /// <summary>Runs every block bound to the hook; returns the number of moved items.</summary>
@@ -151,8 +207,9 @@ namespace Storehand.Scripts
             error = null;
             if (string.Equals(hook, "test", StringComparison.OrdinalIgnoreCase))
             {
-                HandleEvent("test");
-                return true;
+                // Design §4: `test` targets one script; the script manager passes its name.
+                error = "test 需要脚本名（请用脚本管理器的测试按钮）";
+                return false;
             }
 
             string baseName;

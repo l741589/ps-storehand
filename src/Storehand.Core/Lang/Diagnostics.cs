@@ -10,8 +10,8 @@ namespace Storehand.Core.Lang
     }
 
     /// <summary>
-    /// One load-time diagnostic. Always carries file, line and column, and a Chinese message
-    /// (spec v0.30, section 9.3). Candidate lists are appended to the message by the producer.
+    /// One load-time diagnostic. Carries a stable message key plus arguments for localization;
+    /// legacy constructors without a key keep their literal fallback text.
     /// </summary>
     public sealed class Diagnostic
     {
@@ -19,31 +19,64 @@ namespace Storehand.Core.Lang
         public readonly int Line;
         public readonly int Column;
         public readonly DiagnosticSeverity Severity;
-        public readonly string Message;
+        public readonly string Code;
+        public readonly object[] Args;
+        public readonly string Fallback;
 
         public Diagnostic(string path, int line, int column, DiagnosticSeverity severity, string message)
+            : this(path, line, column, severity, null, null, message)
+        {
+        }
+
+        public Diagnostic(string path, int line, int column, DiagnosticSeverity severity,
+                          string code, object[] args, string fallback)
         {
             Path = path;
             Line = line;
             Column = column;
             Severity = severity;
-            Message = message ?? string.Empty;
+            Code = code ?? string.Empty;
+            Args = args ?? EmptyArgs;
+            Fallback = fallback ?? string.Empty;
         }
 
-        public static Diagnostic Error(string path, int line, int column, string message)
+        private static readonly object[] EmptyArgs = new object[0];
+
+        /// <summary>English text (logs and legacy callers).</summary>
+        public string Message
+        {
+            get { return MessageCatalog.Format(Code, Args, "en", Fallback); }
+        }
+
+        public string Localized(string locale)
+        {
+            return MessageCatalog.Format(Code, Args, locale, Fallback);
+        }
+
+        public static Diagnostic LegacyError(string path, int line, int column, string message)
         {
             return new Diagnostic(path, line, column, DiagnosticSeverity.Error, message);
         }
 
-        public static Diagnostic Warning(string path, int line, int column, string message)
+        public static Diagnostic Error(string path, int line, int column, string code, params object[] args)
+        {
+            return new Diagnostic(path, line, column, DiagnosticSeverity.Error, code, args, code);
+        }
+
+        public static Diagnostic LegacyWarning(string path, int line, int column, string message)
         {
             return new Diagnostic(path, line, column, DiagnosticSeverity.Warning, message);
+        }
+
+        public static Diagnostic Warning(string path, int line, int column, string code, params object[] args)
+        {
+            return new Diagnostic(path, line, column, DiagnosticSeverity.Warning, code, args, code);
         }
 
         public override string ToString()
         {
             return (Path ?? "<script>") + "(" + Line + "," + Column + "): " +
-                   (Severity == DiagnosticSeverity.Error ? "错误" : "警告") + "：" + Message;
+                   (Severity == DiagnosticSeverity.Error ? "Error" : "Warning") + ": " + Message;
         }
     }
 

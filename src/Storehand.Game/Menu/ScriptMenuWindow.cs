@@ -21,18 +21,21 @@ namespace Storehand.Menu
         // ---------------------------------------------------------- layout metrics
         // Chosen 980x600 window on the meta frame; its content root is 964x548
         // (8px side padding, 52px title bar + 8px content margin), so the 540px
-        // panels leave 4px above/below. The main row fills the content width:
-        // left panel + gap + right panel == WindowContentWidth.
+        // panels leave 4px above/below. The content root's VerticalLayoutGroup also
+        // has 4px horizontal padding, so the main row's usable width is 956:
+        // left panel + gap + right panel == MainRowWidth.
         private const float WindowWidth = 980f;
         private const float WindowChromeHeight = 60f;
         private const float PanelHeight = 540f;
         private const float WindowHeight = PanelHeight + WindowChromeHeight;
         private const float WindowSidePadding = 8f;
         private const float WindowContentWidth = WindowWidth - WindowSidePadding * 2f;
+        private const float WindowContentPadding = 4f;
+        private const float MainRowWidth = WindowContentWidth - WindowContentPadding * 2f;
         private const float ColumnSpacing = 12f;
         private const float PanelPadding = 8f;
         private const float LeftPanelWidth = 272f;
-        private const float RightPanelWidth = WindowContentWidth - LeftPanelWidth - ColumnSpacing - 8f;
+        private const float RightPanelWidth = MainRowWidth - LeftPanelWidth - ColumnSpacing;
         private const float LeftPanelSpacing = 6f;
         private const float RightPanelSpacing = 8f;
         private const float PanelInnerHeight = PanelHeight - PanelPadding * 2f;
@@ -41,7 +44,6 @@ namespace Storehand.Menu
         // Shared button/text metrics.
         private const float ButtonHeight = 40f;
         private const float ToolbarButtonWidth = 110f;
-        private const float CloseButtonWidth = 90f;
         private const float TextPaddingHorizontal = 8f;
         private const float TextPaddingVertical = 6f;
         private const float ButtonFontSize = 18f;
@@ -458,8 +460,6 @@ namespace Storehand.Menu
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Delete, RequestDelete, "delete");
             SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
-            b.AddButton(MenuText.Close, AttemptClose, "close");
-            SizeButton(b.Last, CloseButtonWidth, ButtonHeight);
             b.End();
 
             b.AddSpace(ToolbarToStatusSpace);

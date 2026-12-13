@@ -32,8 +32,7 @@ namespace Storehand.Menu
         private const float ColumnSpacing = 12f;
         private const float PanelPadding = 8f;
         private const float LeftPanelWidth = 272f;
-        private const float RightPanelWidth =
-            WindowContentWidth - LeftPanelWidth - ColumnSpacing;
+        private const float RightPanelWidth = WindowContentWidth - LeftPanelWidth - ColumnSpacing - 8f;
         private const float LeftPanelSpacing = 6f;
         private const float RightPanelSpacing = 8f;
         private const float PanelInnerHeight = PanelHeight - PanelPadding * 2f;

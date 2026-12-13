@@ -189,13 +189,15 @@ Add("afterhours_pocket2", e.afterhourPocketSlotInvRight);// 口袋 #2
 
 ## 8. 虚拟根（已确认语义，**尚未实现**）
 
-以下三个名字不是 `EmporiumEntry` 的单个字段，而是**虚拟根**：解析时动态展开成一个或多个真实 `GameInventory`。本轮只记录设计，未改代码。
+以下名字不是 `EmporiumEntry` 的单个字段，而是**虚拟根**：解析时动态展开成一个或多个真实 `GameInventory`。本轮只记录设计，未改代码。
 
 | 虚拟根 | 中文别名 | 展开为 | 备注 |
 |---|---|---|---|
 | `counter` | `柜台` | `[back, front]` | **back 优先**；`back_counter` 不包含在内 |
-| `ground` | `地面` | `[afterhourInventory]` | 等价于 afterhours 界面里的“地面” |
-| `backpack` | `背包` | afterhours 背包槽里那件背包物品的**内部栏** | 不是槽位本身，也不是玩家随身 `inv` |
+| `ground` | `地面` | `[afterhourInventory]` | afterhours 界面里的“地面” |
+| `pocket1` | `口袋1` | `[afterhourPocketSlotInvLeft]` | afterhours 口袋 #1 |
+| `pocket2` | `口袋2` | `[afterhourPocketSlotInvRight]` | afterhours 口袋 #2 |
+| `backpack` | `背包` | 当前场景 default 根中所有**自有背包类容器**的内部栏 | 不是槽位本身；规则见 8.3 |
 
 ### 8.1 `counter` / 柜台
 
@@ -204,37 +206,39 @@ Add("afterhours_pocket2", e.afterhourPocketSlotInvRight);// 口袋 #2
   也就是说同名的物品如果在两个柜台都有，`back` 里的先进入候选。
 - `put ... to counter`：按 `back` → `front` 顺序尝试；`back` 放不下才试 `front`。多个目标地址的 overflow 语义仍按现有规则。
 - `counter` 不可带 pane：地址上的 `pane` 后缀对它非法（它没有物品内部栏）。
-- 中文别名 `柜台` 只指这个虚拟根；**`back_counter` 仍保留为内部/显式根名**，不再把“柜台”三个字映射到那个未挂接的网格。
+- 中文别名 `柜台` 只指这个虚拟根；`back_counter` 计划删除，不再保留。
 
-### 8.2 `ground` / 地面
+### 8.2 `ground` / `pocket1` / `pocket2`
 
-- 解析为 `afterhourInventory`（`afterhourWindow` 的 ground 面板，12×9）。
-- 是**直接容器**，不是 pane；地址写 `ground` / `地面`，不要写 `ground ground` 之类的 pane。
-- 只在通宵区/afterhour 窗口可用；其他场景解析不到。按现有 Optional 根的处理方式：`take` 命中 0 件，`put` 没有目标。
+- `ground` → `afterhourInventory`（12×9）；`pocket1` → `afterhourPocketSlotInvLeft`；`pocket2` → `afterhourPocketSlotInvRight`。
+- 都是**直接容器**，不是 pane；不能写 pane 后缀。
+- 只在 afterhourWindow 出现的场景可达（afterhours / scavenge / inventor / trade）；其他场景解析为空并跳过。
 
 ### 8.3 `backpack` / 背包
 
-- 解析路径：
-  1. 取 `afterhourPocketSlotInvBackpack`（3×3，仅 `BACKPACK_TAG`）；
-  2. 找到槽位里的那件**背包物品**；
-  3. 取该物品内部的全部栏（等价于“背包名”不带 pane 时的合并语义）。
-- 因此 `backpack` 是**二级容器**，不是槽位 `afterhourPocketSlotInvBackpack` 本身；槽位里没有背包时解析为空。
-- 如果背包物品内部有多个栏，`take from backpack` 合并所有栏，`put to backpack` 依次尝试；这与现有 `容器名` 不带 pane 的行为一致。
-- 该虚拟根**不能**再用 pane 后缀；需要指定背包内部的某一栏时，应写背包物品名 + pane（例如 `背包（大） <pane>`），而不是 `backpack <pane>`。
-- 与 `inv`（随身）、“背包”作为普通物品显示名区分：根名解析优先于物品名；`backpack`/`背包` 作为地址核心词时按根处理。
+**不是**固定指向 afterhours 背包槽，而是：
+
+> 当前场景下，所有可达根（`default`）中，属于玩家自己的背包类容器的集合。
+
+- **外出场景**（afterhours / scavenge）：先取 `afterhourPocketSlotInvBackpack` 槽里的自有背包，其内部栏排第一；再扫描 default 根，其它自有背包按 default 根顺序追加。
+- **店铺场景**（store_open / store_closed）：扫描 default 根，可能多个自有背包，按 default 根顺序排列。
+- **博士 / 交易场景**：同样扫描 default 根，但必须排除 `front` / 交易库存里的**非自有**背包。
+- 背包判定：`BACKPACK_TAG` 且有自己的内部栏；按 owned 过滤。
+- 同一背包/内部栏去重；没有背包时解析为空。
+- 不能带 pane；要指定背包内部栏，写“背包物品名 + pane”。
 
 ### 8.4 与现有名字的冲突约定
 
-- 根名优先于物品显示名：`counter` / `ground` / `backpack` 以及中文 `柜台` / `地面` / `背包` 作为地址核心词时，先按虚拟根解析；要指同名物品，请用 `"背包"`（引号显示名）或 `` `内部id` ``。
+- 根名优先于物品显示名：`counter` / `ground` / `pocket1` / `pocket2` / `backpack` 以及中文别名作为地址核心词时，先按虚拟根解析；要指同名物品，请用 `"背包"`（引号显示名）或 `` `内部id` ``。
 - `backpack` 虚拟根和玩家随身 `inv` 是两个不同容器；`inv` 仍是 24×10 随身背包。
-- `counter` 不等于 `back_counter`：后者未挂接窗口，且不会自动包含 `front`。
-- 这三个虚拟根都允许在 `with` / `has` / `cell` 等地址修饰词下使用；修饰词分别作用于展开后的每个真实容器（`put` 按顺序尝试）。
+- `counter` 不等于 `back_counter`：后者计划删除，且不会自动包含 `front`。
+- 虚拟根都允许在 `with` / `has` / `cell` 等地址修饰词下使用；修饰词分别作用于展开后的每个真实容器（`put` 按顺序尝试）。
 
-### 8.5 未来实现位置（仅记录）
+### 8.5 实现位置（仅记录）
 
-- `Selector.RebuildRoots` 注册三个真实成员（afterhours ground 等）；
-- `Selector.Resolve` 增加虚拟根展开（`counter` 返回列表、`ground`/`backpack` 动态查找）；
-- 解析结果仍是 `List<GameInventory>`，因此执行器不需要改。
+- `Selector` 中硬编码虚拟根展开：`counter` 返回列表、`ground`/`pocket1`/`pocket2` 返回对应成员、`backpack` 动态扫描；
+- `RebuildRoots` 只注册 canonical 根，不注册 afterhours 窗口；
+- 解析结果仍是 `List<GameInventory>`，执行器不需要改。
 
 ## 9. 拾荒界面（第三张截图）
 
@@ -269,3 +273,30 @@ Add("afterhours_pocket2", e.afterhourPocketSlotInvRight);// 口袋 #2
 
 - 这两个也是**根级虚拟名**，不能写 pane；`default` 作为目标会在编译期直接报错，`trashbin` 作为目标合法。
 - 它们和 §8.1–8.3 的 `counter` / `ground` / `backpack` 规划是同一层机制，但后三个尚未实现。
+
+---
+
+> 后续改造方案（删除不可达根、场景可达性、配置化别名/虚拟根）见 [ROOT_REGISTRY_PLAN.md](ROOT_REGISTRY_PLAN.md)。
+
+## 10. 更正：afterhours 不是单一根
+
+- 重新核对：`afterhourWindow` 是 `PixelWindow`，内部包含 4 个独立 `GameInventory`（ground / pocket1 / backpack / pocket2），**没有单个 `GameInventory` 可以作为 `afterhours` 根**；
+- 当前 `Selector.RebuildRoots` 也没有注册 `afterhours`；
+- 之前写的 `afterhours_ground` / `afterhours_pocket1` / `afterhours_backpack` / `afterhours_pocket2` 只是**字段级名字**，不是游戏定义的根名；不再作为 canonical 根；
+- `bazar_left` / `swap_buffer` 目前未探测到可交互入口，按“暂不存在”处理；
+- afterhours 的四个 inventory 改用**四个硬编码虚拟根**暴露，而不是新造 canonical 根：
+  - `ground` → `afterhourInventory`
+  - `pocket1` → `afterhourPocketSlotInvLeft`
+  - `pocket2` → `afterhourPocketSlotInvRight`
+  - `backpack` → 当前场景 default 根中所有**自有背包类容器**的内部栏；外出场景优先 afterhours 背包槽里的背包，其它场景按 default 根顺序，inventor/trade 排除非自有背包
+- 虚拟根配置格式过于复杂，已改为**硬编码**；详见 [ROOT_REGISTRY_PLAN.md](ROOT_REGISTRY_PLAN.md) §6。
+- **场景更正**：`afterhours` 不是场景；通宵区已拆成三个 `AfterhourLocation`：
+  - `DrJacksonLocation` → `inventor`
+  - `CommissaryLocation` → `commissary`（配给站）
+  - `DumpingGroundLocation` → `dumping_ground`（拾荒）
+  三个地点都不含 `inv`；inventor 为 `ground/pocket1/pocket2/backpack/back/front/counter`，commissary / dumping_ground 为 `ground/pocket1/pocket2/backpack`。
+- **别名配置更正**：不用区分 virtual / internal，统一 `root.` 前缀；`root.inv=仓库,物品栏`；一个根可多个别名，使用本地化 `.properties` 多文件。
+- **场景配置更正**：改为 object list + 字段过滤（`match`），`default` 表示 `default` 虚拟根在该场景的根列表；不再有 `afterhours` 场景项。
+- **补充虚拟根 `backpack_slot` / 背包槽**：特指 `afterhourPocketSlotInvBackpack` 槽位本身，只在 inventor / commissary / dumping_ground 可达；store 不可达。
+- **`backpack` 统一槽位优先**：所有场景先检查 `backpack_slot`，可达时槽里的背包内部栏排第一；store 槽位不可达，自动跳过。其余背包按 default 根顺序，非自有由通用可达性过滤。
+- **别名**：全部用 `root.` 前缀，`root.inv=仓库,物品栏`；新增 `root.backpack_slot=背包槽`。

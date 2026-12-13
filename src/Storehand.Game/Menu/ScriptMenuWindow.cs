@@ -21,15 +21,19 @@ namespace Storehand.Menu
         // ---------------------------------------------------------- layout metrics
         // Chosen 980x600 window on the meta frame; its content root is 964x548
         // (8px side padding, 52px title bar + 8px content margin), so the 540px
-        // panels leave 4px above/below.
+        // panels leave 4px above/below. The main row fills the content width:
+        // left panel + gap + right panel == WindowContentWidth.
         private const float WindowWidth = 980f;
         private const float WindowChromeHeight = 60f;
         private const float PanelHeight = 540f;
         private const float WindowHeight = PanelHeight + WindowChromeHeight;
+        private const float WindowSidePadding = 8f;
+        private const float WindowContentWidth = WindowWidth - WindowSidePadding * 2f;
         private const float ColumnSpacing = 12f;
         private const float PanelPadding = 8f;
         private const float LeftPanelWidth = 272f;
-        private const float RightPanelWidth = 660f;
+        private const float RightPanelWidth =
+            WindowContentWidth - LeftPanelWidth - ColumnSpacing;
         private const float LeftPanelSpacing = 6f;
         private const float RightPanelSpacing = 8f;
         private const float PanelInnerHeight = PanelHeight - PanelPadding * 2f;
@@ -644,6 +648,7 @@ namespace Storehand.Menu
                 if (_nameInput.input != null) _nameInput.input.ActivateInputField();
             }
             b.AddSpace(DialogContentSpacing);
+            b.AddFlexibleSpace();
             b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Create, CreateNew, "create");
@@ -697,6 +702,7 @@ namespace Storehand.Menu
             b.OnClose(CloseDialog);
             b.AddLabel(MenuText.DeleteBody(name), "body");
             b.AddSpace(DialogContentSpacing);
+            b.AddFlexibleSpace();
             b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Delete, DeleteCurrent, "confirm");
@@ -731,6 +737,7 @@ namespace Storehand.Menu
             b.OnClose(CloseDialog);
             b.AddLabel(MenuText.UnsavedBody, "body");
             b.AddSpace(DialogContentSpacing);
+            b.AddFlexibleSpace();
             b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Save, () =>
@@ -764,6 +771,7 @@ namespace Storehand.Menu
             b.AddLabel(message, "body");
             b.Last.SetPreferredSize(MessageBodyWidth, MessageBodyHeight);
             b.AddSpace(DialogContentSpacing);
+            b.AddFlexibleSpace();
             b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Ok, CloseDialog, "ok");

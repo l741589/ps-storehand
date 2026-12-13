@@ -318,9 +318,9 @@ namespace Storehand.Menu
                 _editor.SetFlexible(1f, 0f);
                 Scrollbar[] bars = _editor.root.GetComponentsInChildren<Scrollbar>(true);
                 ShLog.Info("editor scrollbars=" + bars.Length);
-                if (bars.Length > 0) _editor.input.verticalScrollbar = bars[0];
-                _editor.input.caretPosition = 0;
-                _editor.input.selectionAnchorPosition = 0;
+                //if (bars.Length > 0) _editor.input.verticalScrollbar = bars[0];
+                //_editor.input.caretPosition = 0;
+                //_editor.input.selectionAnchorPosition = 0;
             }
 
             b.AddSpace(6f);

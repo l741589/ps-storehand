@@ -18,6 +18,85 @@ namespace Storehand.Menu
         private const string WindowId = "storehand.script_manager";
         private const string DialogId = "storehand.script_manager.dialog";
 
+        // ---------------------------------------------------------- layout metrics
+        // Chosen 980x600 window on the meta frame; its content root is 964x548
+        // (8px side padding, 52px title bar + 8px content margin), so the 540px
+        // panels leave 4px above/below.
+        private const float WindowWidth = 980f;
+        private const float WindowChromeHeight = 60f;
+        private const float PanelHeight = 540f;
+        private const float WindowHeight = PanelHeight + WindowChromeHeight;
+        private const float ColumnSpacing = 12f;
+        private const float PanelPadding = 8f;
+        private const float LeftPanelWidth = 272f;
+        private const float RightPanelWidth = 660f;
+        private const float LeftPanelSpacing = 6f;
+        private const float RightPanelSpacing = 8f;
+        private const float PanelInnerHeight = PanelHeight - PanelPadding * 2f;
+        private const float RightPanelInnerWidth = RightPanelWidth - PanelPadding * 2f;
+
+        // Shared button/text metrics.
+        private const float ButtonHeight = 40f;
+        private const float ToolbarButtonWidth = 110f;
+        private const float CloseButtonWidth = 90f;
+        private const float TextPaddingHorizontal = 8f;
+        private const float TextPaddingVertical = 6f;
+        private const float ButtonFontSize = 18f;
+
+        // Left column: 2-column button grid + flexible script list.
+        private const int ScriptGridColumns = 2;
+        private const float ScriptGridCellWidth = 120f;
+        private const float ScriptGridCellHeight = ButtonHeight;
+        private const float ScriptGridSpacing = 8f;
+        private const float ScriptListButtonWidth = 200f;
+        private const float ScriptListButtonHeight = ButtonHeight;
+        private const float ScriptListTextMaxWidth = 208f;
+        private const float ScriptListBottomSpace = 10f;
+        private const float NameEllipsisPadding = 8f;
+        private const float ScriptListMinHeight =
+            PanelInnerHeight - ScriptGridCellHeight - LeftPanelSpacing;
+
+        // Right column: title row, editor, toolbar, status.
+        private const float TitleRowSpacing = 16f;
+        private const float TitleLabelWidth = 500f;
+        private const float TitleRowHeight = 26f;
+        private const float EditorMinHeight = 160f;
+        private const float EditorPreferredHeight = 360f;
+        private const float EditorToToolbarSpace = 6f;
+        private const float ToolbarSpacing = 8f;
+        private const float ToolbarToStatusSpace = 4f;
+        private const float StatusHeight = 44f;
+        // TMP_InputField is also an ILayoutElement with priority 1.
+        private const int LayoutPriorityAboveTmp = 2;
+
+        // Dialogs: fixed sizes chosen for the meta dialog frame.
+        private const float DialogHeight = 220f;
+        private const float NewScriptDialogWidth = 480f;
+        private const float DeleteDialogWidth = 500f;
+        private const float UnsavedDialogWidth = 560f;
+        private const float UnsavedDialogHeight = 240f;
+        private const float MessageDialogWidth = 620f;
+        private const float MessageDialogHeight = 300f;
+        private const float DialogInputWidth = 400f;
+        private const float DialogInputHeight = 30f;
+        private const float DialogContentSpacing = 10f;
+        private const float DialogButtonSpacing = 8f;
+        private const float DialogButtonWidth = 120f;
+        private const float DialogPrimaryButtonWidth = 140f;
+        private const float MessageBodyWidth = 580f;
+        private const float MessageBodyHeight = 150f;
+
+        // Interaction/typography constants.
+        private const float EscapeCheckInterval = 0.1f;
+        private const int ScrollFixFrames = 8;
+        private const string Indent = "    ";
+        private const string Ellipsis = "…";
+        private const string DirtyTitleSuffix = " *";
+        private static readonly Color DirtyColor = new Color(1f, 0.72f, 0.35f);
+        private static readonly Color StatusOkColor = new Color(0.7f, 0.9f, 0.7f);
+        private static readonly Color StatusErrorColor = new Color(1f, 0.5f, 0.5f);
+        private static readonly Color SelectedScriptColor = new Color(1f, 1f, 0.5f, 1f);
+
         private bool _open;
         private bool _rebuilding;
         private CustomUIWindow _window;
@@ -87,7 +166,7 @@ namespace Storehand.Menu
             }
             if (_dialog != null) return;
             if (Time.realtimeSinceStartup < _nextEscapeCheck) return;
-            _nextEscapeCheck = Time.realtimeSinceStartup + 0.1f;
+            _nextEscapeCheck = Time.realtimeSinceStartup + EscapeCheckInterval;
             if (Input.GetKeyDown(KeyCode.Escape))
             {
                 AttemptClose();
@@ -148,7 +227,7 @@ namespace Storehand.Menu
 
         private void BuildWindow()
         {
-            CustomUIBuilder b = NewWindow(WindowId, MenuText.Title, 980f, 700f);
+            CustomUIBuilder b = NewWindow(WindowId, MenuText.Title, WindowWidth, WindowHeight);
             if (b == null)
             {
                 _open = false;
@@ -156,17 +235,17 @@ namespace Storehand.Menu
             }
             b.OnClose(OnNativeClosed);
 
-            b.BeginRow(12f, TextAnchor.UpperLeft);
+            b.BeginRow(ColumnSpacing, TextAnchor.UpperLeft);
             BuildLeftColumn(b);
             BuildRightColumn(b);
             b.End();
 
             _window = b.Show();
-            _window.SetSize(980f, 600f);
+            _window.SetSize(WindowWidth, WindowHeight);
             _window.BringToFront();
             InstallCloseGuard();
             RestorePlacement();
-            _scrollFixFrames = 8;
+            _scrollFixFrames = ScrollFixFrames;
             ScrollEditorToTop();
         }
 
@@ -175,9 +254,8 @@ namespace Storehand.Menu
             TMP_InputField input = _editor.input;
             string text = input.text ?? "";
             int position = Mathf.Clamp(input.caretPosition, 0, text.Length);
-            const string indent = "    ";
-            input.text = text.Insert(position, indent);
-            input.caretPosition = position + indent.Length;
+            input.text = text.Insert(position, Indent);
+            input.caretPosition = position + Indent.Length;
             input.selectionAnchorPosition = input.caretPosition;
             OnEditorChanged(input.text);
         }
@@ -212,17 +290,19 @@ namespace Storehand.Menu
             while (trimmed.Length > 1)
             {
                 trimmed = trimmed.Substring(0, trimmed.Length - 1);
-                if (text.GetPreferredValues(trimmed + "…").x <= maxWidth-8f) break;
+                if (text.GetPreferredValues(trimmed + Ellipsis).x <= maxWidth - NameEllipsisPadding) break;
             }
-            return trimmed + "…";
+            return trimmed + Ellipsis;
         }
 
         private static void PadText(CustomUIElement element)
         {
             if (element == null || element.text == null) return;
-            element.text.margin = new Vector4(8f, 6f, 8f, 6f);
+            element.text.margin = new Vector4(
+                TextPaddingHorizontal, TextPaddingVertical,
+                TextPaddingHorizontal, TextPaddingVertical);
             element.text.alignment = TextAlignmentOptions.Center;
-            element.text.fontSize=18f;
+            element.text.fontSize = ButtonFontSize;
         }
 
         private static void SizeButton(CustomUIElement element, float width, float height)
@@ -267,16 +347,17 @@ namespace Storehand.Menu
 
         private void BuildLeftColumn(CustomUIBuilder b)
         {
-            b.BeginPanel(272f, 540f, TextAnchor.UpperLeft, 8f, 6f, "leftPanel");
-            b.BeginGrid(2, 120f, 40f, 8f);
+            b.BeginPanel(LeftPanelWidth, PanelHeight, TextAnchor.UpperLeft,
+                PanelPadding, LeftPanelSpacing, "leftPanel");
+            b.BeginGrid(ScriptGridColumns, ScriptGridCellWidth,
+                ScriptGridCellHeight, ScriptGridSpacing);
             b.AddButton(MenuText.New, StartNew, "new");
             PadText(b.Last);
             b.AddButton(MenuText.Refresh, RequestRefresh, "refresh");
             PadText(b.Last);
             b.End();
-            //b.AddSpace(4f);
 
-            b.BeginScrollFlexible(470f);
+            b.BeginScrollFlexible(ScriptListMinHeight);
             if (_names.Count == 0)
             {
                 b.AddLabel(MenuText.NoScripts, "empty");
@@ -289,21 +370,21 @@ namespace Storehand.Menu
                     b.AddButton(_names[i], () => SelectScript(index), "script_" + i);
                     CustomUIElement button = b.Last;
                     if (button == null) continue;
-                    SizeButton(button, 216f-16f, 40f);
-                    if (button.text != null) button.text.text = FitName(_names[i], button.text, 208f);
+                    SizeButton(button, ScriptListButtonWidth, ScriptListButtonHeight);
+                    if (button.text != null) button.text.text = FitName(_names[i], button.text, ScriptListTextMaxWidth);
                     if (button.button != null)
                     {
                         Graphic graphic = button.button.targetGraphic;
                         if (graphic != null)
                         {
                             graphic.color = i == _selected
-                                ? new Color(1f, 1f, 0.5f, 1f)
+                                ? SelectedScriptColor
                                 : Color.white;
                         }
                     }
                 }
             }
-            b.AddSpace(10f);
+            b.AddSpace(ScriptListBottomSpace);
             b.End();
             b.End();
         }
@@ -311,19 +392,20 @@ namespace Storehand.Menu
         private void BuildRightColumn(CustomUIBuilder b)
         {
 
-            b.BeginPanel(660f, 540f, TextAnchor.UpperLeft, 8f, 8f, "rightPanel");            
-            b.BeginRow(16f, TextAnchor.MiddleLeft);
+            b.BeginPanel(RightPanelWidth, PanelHeight, TextAnchor.UpperLeft,
+                PanelPadding, RightPanelSpacing, "rightPanel");
+            b.BeginRow(TitleRowSpacing, TextAnchor.MiddleLeft);
             _selectionLabel = b.AddLabel(CurrentName() ?? "", "selectedName").Last;
             if (_selectionLabel != null) {
-                _selectionLabel.SetPreferredSize(500f, 26f);
-                PinHeight(_selectionLabel, 26f);
+                _selectionLabel.SetPreferredSize(TitleLabelWidth, TitleRowHeight);
+                PinHeight(_selectionLabel, TitleRowHeight);
             }
             _dirtyLabel = b.AddLabel(MenuText.Dirty, "dirty").Last;
             if (_dirtyLabel != null)
             {
-                _dirtyLabel.SetTextColor(new Color(1f, 0.72f, 0.35f));
+                _dirtyLabel.SetTextColor(DirtyColor);
                 _dirtyLabel.SetVisible(_dirty);
-                PinHeight(_dirtyLabel, 26f);
+                PinHeight(_dirtyLabel, TitleRowHeight);
             }
             b.End();
 
@@ -350,12 +432,12 @@ namespace Storehand.Menu
                     // into the panel and squeezes its siblings. Priority 2 makes this
                     // LayoutElement the only height source; the input keeps scrolling inside
                     // its fixed rect.
-                    editorLayout.minHeight = 160f;
-                    editorLayout.preferredWidth = 640f;
-                    editorLayout.preferredHeight = 360f;
+                    editorLayout.minHeight = EditorMinHeight;
+                    editorLayout.preferredWidth = RightPanelInnerWidth;
+                    editorLayout.preferredHeight = EditorPreferredHeight;
                     editorLayout.flexibleWidth = 1f;
                     editorLayout.flexibleHeight = 1f;
-                    editorLayout.layoutPriority = 2;
+                    editorLayout.layoutPriority = LayoutPriorityAboveTmp;
                 }
                 Scrollbar[] bars = _editor.root.GetComponentsInChildren<Scrollbar>(true);
                 ShLog.Info("editor scrollbars=" + bars.Length);
@@ -364,32 +446,32 @@ namespace Storehand.Menu
                 //_editor.input.selectionAnchorPosition = 0;
             }
 
-            b.AddSpace(6f);
-            b.BeginRow(8f, TextAnchor.MiddleLeft);
+            b.AddSpace(EditorToToolbarSpace);
+            b.BeginRow(ToolbarSpacing, TextAnchor.MiddleLeft);
             b.AddButton(MenuText.Save, () => SaveCurrent(true), "save");
-            SizeButton(b.Last, 110f, 40f);
+            SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
             b.AddButton(MenuText.Test, TestCurrent, "test");
-            SizeButton(b.Last, 110f, 40f);
+            SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Delete, RequestDelete, "delete");
-            SizeButton(b.Last, 110f, 40f);
+            SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
             b.AddButton(MenuText.Close, AttemptClose, "close");
-            SizeButton(b.Last, 90f, 40f);
+            SizeButton(b.Last, CloseButtonWidth, ButtonHeight);
             b.End();
 
-            b.AddSpace(4f);
+            b.AddSpace(ToolbarToStatusSpace);
             _status = b.AddLabel("", "status").Last;
             if (_status != null)
             {
-                _status.SetPreferredSize(660f, 44f);
-                PinHeight(_status, 44f);
+                _status.SetPreferredSize(RightPanelInnerWidth, StatusHeight);
+                PinHeight(_status, StatusHeight);
                 LayoutElement statusLayout = EnsureLayout(_status.root);
                 if (statusLayout != null)
                 {
                     // Same reason as the editor: a long status line must not grow the
                     // row and push the panels around.
-                    statusLayout.layoutPriority = 2;
-                    statusLayout.preferredWidth = 660f;
+                    statusLayout.layoutPriority = LayoutPriorityAboveTmp;
+                    statusLayout.preferredWidth = RightPanelInnerWidth;
                     statusLayout.flexibleWidth = 0f;
                 }
             }
@@ -476,7 +558,7 @@ namespace Storehand.Menu
             _savedText = _draft;
             _dirty = false;
             Rebuild();
-            SetStatus(MenuText.StatusReady, new Color(0.7f, 0.9f, 0.7f));
+            SetStatus(MenuText.StatusReady, StatusOkColor);
         }
 
         private void OnEditorChanged(string text)
@@ -487,7 +569,7 @@ namespace Storehand.Menu
             {
                 _dirty = dirty;
                 if (_dirtyLabel != null) _dirtyLabel.SetVisible(dirty);
-                if (_window != null) _window.SetTitle(MenuText.Title + (dirty ? " *" : ""));
+                if (_window != null) _window.SetTitle(MenuText.Title + (dirty ? DirtyTitleSuffix : ""));
             }
         }
 
@@ -497,14 +579,14 @@ namespace Storehand.Menu
             if (name == null) return;
             if (!ScriptStore.Write(name, _draft ?? ""))
             {
-                SetStatus(MenuText.Errors(1), new Color(1f, 0.5f, 0.5f));
+                SetStatus(MenuText.Errors(1), StatusErrorColor);
                 return;
             }
             _savedText = _draft ?? "";
             _dirty = false;
             if (_dirtyLabel != null) _dirtyLabel.SetVisible(false);
             if (_window != null) _window.SetTitle(MenuText.Title);
-            SetStatus(MenuText.Saved, new Color(0.7f, 0.9f, 0.7f));
+            SetStatus(MenuText.Saved, StatusOkColor);
             ScriptRuntime.Load();
             if (rebuild) Rebuild();
         }
@@ -531,7 +613,7 @@ namespace Storehand.Menu
                 return;
             }
             int blocks = ScriptRuntime.TriggerTestEvent(name);
-            SetStatus(MenuText.TestResult(blocks, 0), new Color(0.7f, 0.9f, 0.7f));
+            SetStatus(MenuText.TestResult(blocks, 0), StatusOkColor);
         }
 
         private void RequestRefresh()
@@ -544,12 +626,13 @@ namespace Storehand.Menu
             }
             RefreshList();
             Rebuild();
-            SetStatus(MenuText.Refreshed, new Color(0.7f, 0.9f, 0.7f));
+            SetStatus(MenuText.Refreshed, StatusOkColor);
         }
 
         private void StartNew()
         {
-            CustomUIBuilder b = NewWindow(DialogId + ".new", MenuText.NewTitle, 480f, 220f);
+            CustomUIBuilder b = NewWindow(DialogId + ".new", MenuText.NewTitle,
+                NewScriptDialogWidth, DialogHeight);
             if (b == null) return;
             b.OnClose(CloseDialog);
             b.AddLabel(MenuText.NameLabel, "label");
@@ -557,16 +640,16 @@ namespace Storehand.Menu
             _nameInput = b.Last;
             if (_nameInput != null)
             {
-                _nameInput.SetPreferredSize(400f, 30f);
+                _nameInput.SetPreferredSize(DialogInputWidth, DialogInputHeight);
                 if (_nameInput.input != null) _nameInput.input.ActivateInputField();
             }
-            b.AddSpace(10f);
-            b.BeginRow(8f, TextAnchor.MiddleRight);
+            b.AddSpace(DialogContentSpacing);
+            b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Create, CreateNew, "create");
-            b.Last.SetFixedWidth(120f);
+            b.Last.SetFixedWidth(DialogButtonWidth);
             b.AddButton(MenuText.Cancel, CloseDialog, "cancel");
-            b.Last.SetFixedWidth(120f);
+            b.Last.SetFixedWidth(DialogButtonWidth);
             b.End();
             _dialog = b.Show();
             _dialog.BringToFront();
@@ -601,24 +684,25 @@ namespace Storehand.Menu
             _dirty = false;
             ScriptRuntime.Load();
             Rebuild();
-            SetStatus(MenuText.Saved, new Color(0.7f, 0.9f, 0.7f));
+            SetStatus(MenuText.Saved, StatusOkColor);
         }
 
         private void RequestDelete()
         {
             string name = CurrentName();
             if (name == null) return;
-            CustomUIBuilder b = NewWindow(DialogId + ".delete", MenuText.DeleteTitle, 500f, 220f);
+            CustomUIBuilder b = NewWindow(DialogId + ".delete", MenuText.DeleteTitle,
+                DeleteDialogWidth, DialogHeight);
             if (b == null) return;
             b.OnClose(CloseDialog);
             b.AddLabel(MenuText.DeleteBody(name), "body");
-            b.AddSpace(10f);
-            b.BeginRow(8f, TextAnchor.MiddleRight);
+            b.AddSpace(DialogContentSpacing);
+            b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Delete, DeleteCurrent, "confirm");
-            b.Last.SetFixedWidth(120f);
+            b.Last.SetFixedWidth(DialogButtonWidth);
             b.AddButton(MenuText.Cancel, CloseDialog, "cancel");
-            b.Last.SetFixedWidth(120f);
+            b.Last.SetFixedWidth(DialogButtonWidth);
             b.End();
             _dialog = b.Show();
             _dialog.BringToFront();
@@ -636,17 +720,18 @@ namespace Storehand.Menu
             _savedText = null;
             ScriptRuntime.Load();
             Rebuild();
-            SetStatus(MenuText.Deleted, new Color(0.7f, 0.9f, 0.7f));
+            SetStatus(MenuText.Deleted, StatusOkColor);
         }
 
         private void ShowUnsavedDialog()
         {
-            CustomUIBuilder b = NewWindow(DialogId + ".unsaved", MenuText.UnsavedTitle, 560f, 240f);
+            CustomUIBuilder b = NewWindow(DialogId + ".unsaved", MenuText.UnsavedTitle,
+                UnsavedDialogWidth, UnsavedDialogHeight);
             if (b == null) return;
             b.OnClose(CloseDialog);
             b.AddLabel(MenuText.UnsavedBody, "body");
-            b.AddSpace(10f);
-            b.BeginRow(8f, TextAnchor.MiddleRight);
+            b.AddSpace(DialogContentSpacing);
+            b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Save, () =>
             {
@@ -654,16 +739,16 @@ namespace Storehand.Menu
                 CloseDialog();
                 ProceedPending();
             }, "save");
-            b.Last.SetFixedWidth(120f);
+            b.Last.SetFixedWidth(DialogButtonWidth);
             b.AddButton(MenuText.Discard, () =>
             {
                 _dirty = false;
                 CloseDialog();
                 ProceedPending();
             }, "discard");
-            b.Last.SetFixedWidth(120f);
+            b.Last.SetFixedWidth(DialogButtonWidth);
             b.AddButton(MenuText.Cancel, CloseDialog, "cancel");
-            b.Last.SetFixedWidth(120f);
+            b.Last.SetFixedWidth(DialogButtonWidth);
             b.End();
             _dialog = b.Show();
             _dialog.BringToFront();
@@ -672,16 +757,17 @@ namespace Storehand.Menu
         private void ShowMessageDialog(string title, string message)
         {
             CloseDialog();
-            CustomUIBuilder b = NewWindow(DialogId + ".message", title, 620f, 300f);
+            CustomUIBuilder b = NewWindow(DialogId + ".message", title,
+                MessageDialogWidth, MessageDialogHeight);
             if (b == null) return;
             b.OnClose(CloseDialog);
             b.AddLabel(message, "body");
-            b.Last.SetPreferredSize(580f, 150f);
-            b.AddSpace(10f);
-            b.BeginRow(8f, TextAnchor.MiddleRight);
+            b.Last.SetPreferredSize(MessageBodyWidth, MessageBodyHeight);
+            b.AddSpace(DialogContentSpacing);
+            b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Ok, CloseDialog, "ok");
-            b.Last.SetFixedWidth(140f);
+            b.Last.SetFixedWidth(DialogPrimaryButtonWidth);
             b.End();
             _dialog = b.Show();
             _dialog.BringToFront();

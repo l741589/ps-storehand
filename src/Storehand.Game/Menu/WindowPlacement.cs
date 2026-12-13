@@ -9,6 +9,9 @@ namespace Storehand.Menu
     {
         private const string FileName = "ui/window.json";
         private const string NativeFileName = "ui/window.native.json";
+        // Keep at least this much of the title bar on screen when restoring/clamping.
+        private const float DragHandleReach = 80f;
+        private const float MinVisibleTitleHeight = 24f;
 
         public static bool TryLoad(out float x, out float y)
         {
@@ -68,12 +71,12 @@ namespace Storehand.Menu
         /// <summary>Keeps part of the title bar reachable; full window may stay off-screen.</summary>
         public static Vector2 Clamp(float x, float y, float width, float titleHeight)
         {
-            float minX = 80f - width;
-            float maxX = Screen.width - 80f;
+            float minX = DragHandleReach - width;
+            float maxX = Screen.width - DragHandleReach;
             float minY = 0f;
-            float maxY = Screen.height - Mathf.Max(24f, titleHeight);
+            float maxY = Screen.height - Mathf.Max(MinVisibleTitleHeight, titleHeight);
             if (maxX < minX) maxX = Screen.width - width;
-            if (maxY < minY) maxY = Screen.height - 24f;
+            if (maxY < minY) maxY = Screen.height - MinVisibleTitleHeight;
             return new Vector2(Mathf.Clamp(x, minX, maxX), Mathf.Clamp(y, minY, maxY));
         }
 

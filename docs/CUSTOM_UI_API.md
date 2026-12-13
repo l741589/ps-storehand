@@ -114,7 +114,7 @@ CustomUIManager.CreateWindow(id, title, layerId, prefabOverride, style)
 | 机器面板同款（深色机械） | 任意 | `Machinery` | 由 `CustomUIMachineryStyle` 自绘 frame 与控件 |
 
 > 本仓库现状：`ScriptMenuWindow.NewWindow` 就是
-> `StoreUIManager.Instance != null ? LAYER_META : LAYER_MENU`（[ScriptMenuWindow.cs:140](<../src/Storehand.Game/Menu/ScriptMenuWindow.cs#L140>)）。
+> `StoreUIManager.Instance != null ? LAYER_META : LAYER_MENU`（[ScriptMenuWindow.cs:219](<../src/Storehand.Game/Menu/ScriptMenuWindow.cs#L219>)）。
 
 ---
 
@@ -775,7 +775,7 @@ CustomUIDebugPanel.Remove("storehand");
 9. **`OnClick` 只加不移**。重复构建同一回调会叠加；重建窗口时旧窗口销毁所以通常无感。
 10. **`onClose` 有 try/catch，`onClick` 没有**：按钮回调里抛异常会中断该次 UI 派发并在控制台留栈。
 11. **文本输入与导航**：`ScriptMenuWindow` 打开窗口时把 `EventSystem.current.sendNavigationEvents = false`，
-    否则 Tab/方向键会被 UGUI 导航吃掉（见 [ScriptMenuWindow.cs:68](<../src/Storehand.Game/Menu/ScriptMenuWindow.cs#L68>)）。
+    否则 Tab/方向键会被 UGUI 导航吃掉（见 [ScriptMenuWindow.cs:147](<../src/Storehand.Game/Menu/ScriptMenuWindow.cs#L147>)）。
 12. **tooltip 需要 raycastTarget**：`SetTooltip` 会自动把 text/image 的 `raycastTarget` 打开；
     如果外层套了 `CanvasGroup` 且 `blocksRaycasts = false`，提示不会触发。
 13. **`ScrollView` 兜底**：预制体缺 `ScrollRect`/`content` 时只报错并退化，元素会直接排在滚动视图根上。

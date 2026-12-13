@@ -20,6 +20,7 @@
 |---|---|
 | 存储方案 | **v1.8**：运行时工作副本 `ModData/storehand/runtime/scripts/` + 每次存档一个 zip 快照 `ModData/storehand/scriptsets/<scriptSetId>.zip`；`scriptSetId` 存进 `modData` |
 | 快照格式 | 单 zip 文件，内含 `meta.txt` + `scripts/*.pssh`；用 `ZipArchive` + `MemoryStream` + `ModHelper.*ModDataFileBytes`，**不用 `ZipFile`** |
+| zip 命名 | `s<slot>_d<day>_<utcstamp>_<nonce>.zip`；载入只认 `scriptSetId`，清理按文件名 slot/day/time 索引，`meta.txt` 仅作删除前校验 |
 | 存档隔离 | 每次游戏存档生成新 `scriptSetId`；旧当前档旋转成历史档时保留旧 ID，因此每个存档文件各自指向自己的 zip |
 | 文件访问 | 使用官方 `ModHelper` 免能力文件方法；**不使用 `SaveFiles` / `System.IO` / 不新增 `files` 能力** |
 | 全局脚本目录 | **不读**；`Mods/Storehand/scripts/` 不再是游戏内脚本来源 |
@@ -153,7 +154,7 @@ persistentDataPath/ModData/storehand/
 storehand:scriptSetId = "<scriptSetId>"
 ```
 
-- `scriptSetId` 由 MOD 生成，建议 `yyyyMMdd-HHmmss-<4位十六进制>` 或 GUID；文件名安全、唯一即可。
+- `scriptSetId` 是 zip 文件名去掉 `.zip`；严格格式见 §2.2.1。
 - **每次游戏存档生成新的 ID**；不按 slot、不按 runID、不按存档文件名。
 - 没有 `scriptSetId` 的存档（新游戏初始档、旧版本存档）视为“无快照”。
 - 旧 zip 由 §2.6 的保守窗口清理；不再是“永不清理”。
@@ -163,6 +164,49 @@ storehand:scriptSetId = "<scriptSetId>"
 ```text
 C:\Users\Administrator\AppData\LocalLow\Questing Goose Studio\Probably Stolen\ModData\storehand\
 ```
+
+#### 2.2.1 zip 命名规范
+
+```text
+s<slot>_d<day>_<utcstamp>_<nonce>.zip
+```
+
+示例：
+
+```text
+s04_d0121_20261213t073012z_a1b2.zip
+s12_d0004_20261214t001503z_9f3c.zip
+```
+
+| 段 | 含义 | 规则 |
+|---|---|---|
+| `s<slot>` | 保存时的存档槽位 | 十进制，至少 2 位补零；`s04`、`s12`、`s100` |
+| `d<day>` | 保存时的游戏内天数 | 十进制，至少 4 位补零；`d0121`、`d0004` |
+| `<utcstamp>` | 保存时间 | UTC，`yyyyMMdd't'HHmmss'z'`，小写 `t`/`z` |
+| `<nonce>` | 防同秒冲突 | 4 位小写十六进制；冲突时重试 |
+| `.zip` | 固定扩展名 | 仅此一种 |
+
+- 文件名只使用 ASCII 小写字母、数字、`_`、`-`、`.`。
+- `scriptSetId` 存**不带 `.zip` 的 stem**：
+  ```text
+  storehand:scriptSetId = "s04_d0121_20261213t073012z_a1b2"
+  ```
+  实际路径由代码拼成 `scriptsets/<scriptSetId>.zip`。
+- `meta.txt` 冗余记录以下字段，作为权威校验：
+  ```text
+  format=1
+  id=s04_d0121_20261213t073012z_a1b2
+  slot=4
+  day=121
+  created=2026-12-13T07:30:12Z
+  ```
+- **载入不依赖文件名里的 slot/day**：按 `modData.scriptSetId` 直接拼路径打开 zip。
+  因此存档被复制到其他 slot 后，只要 zip 还在，仍能正常载入到运行时。
+- **清理依赖文件名做第一层过滤**：按 `s<slot>_` 只处理当前 slot，按 `<utcstamp>` 排序，
+  按 `d<day>` 判断天数窗口；删除候选才打开 `meta.txt` 校验。
+- 复制/移动存档到其他槽位后，新槽位下次游戏存档会生成以新槽位命名的新 zip；
+  旧 zip 不保证永久保留（旧槽位清理可能删除它），但保守窗口通常足够完成一次“载入 → 存档”。
+- 用户手动改名导致加载失败或漏删，由用户自己负责；清理跳过无法解析的文件，不做额外修复。
 
 ### 2.3 两个目录的职责
 
@@ -189,6 +233,10 @@ C:\Users\Administrator\AppData\LocalLow\Questing Goose Studio\Probably Stolen\Mo
      - 历史档（`NewGameData.saveFile` 非空）：运行时目录清空，不读旧 slot 目录（避免再次串档）；
 3. `ScriptRuntime.Load` 从运行时目录列出并编译脚本。
 
+载入只使用 `modData.scriptSetId` 拼 zip 路径，**不校验文件名里的 slot/day**。
+因此存档被复制/移动到其他槽位后，只要 zip 还在，仍能正常载入运行时；
+新槽位下一次游戏存档会生成以新槽位命名的新 zip，旧 zip 之后由旧槽位的清理窗口决定。
+
 #### 编辑
 
 - 编辑器改内存；短 debounce 后自动写 `runtime/scripts/<name>.pssh`；
@@ -211,9 +259,9 @@ EndOfDayUIManager 闭包
 `OnGoingSleepLate` 时执行：
 
 1. 把运行时目录 flush 到磁盘；
-2. 生成新 `scriptSetId`；
+2. 按 §2.2.1 生成新 `scriptSetId`（含 slot/day/UTC/nonce）；
 3. 在内存中构造 zip：
-   - `meta.txt`：`format=1`、`slot=<PlayerStore.saveSlotId>`、`day=<StoreStation.dayCounter>`、`created=<UTC ISO8601>`；
+   - `meta.txt`：`format=1`、`id=<scriptSetId>`、`slot=<PlayerStore.saveSlotId>`、`day=<StoreStation.dayCounter>`、`created=<UTC ISO8601>`；
    - `scripts/<name>.pssh`：运行时中的全部脚本；
 4. `ModHelper.WriteModDataFileBytes("storehand", "scriptsets/<newId>.zip", bytes)`；
 5. `ModHelper.SetModData("storehand", "scriptSetId", newId)`；
@@ -306,10 +354,22 @@ R = 2 × N
 `SaveHistoryDays` 的语义是**每局保留的已保存游戏天数（含当前档）**；游戏内部按历史条数裁剪，
 因此实际也是“最近 N 次保存”。取 2 倍作安全余量。
 
+#### 文件名过滤
+
+- 文件名严格按 §2.2.1：
+  ```text
+  s<slot>_d<day>_<utcstamp>_<nonce>.zip
+  ```
+- 第一层只处理当前 slot：解析 `s<slot>_` 前缀，`slot != 当前 slot` 的 zip 一律不动。
+- 解析失败的文件名**跳过**（可能漏删），不猜测、不删除；用户手动改名由用户负责。
+- 当前 slot 内按 `<utcstamp>` 倒序（同秒按 `<nonce>`），得到“最新 R 份”。
+- 当前 slot 的最新 day 取所有可解析文件名中最大的 `d<day>`；不使用其他 slot 的天数。
+- `meta.txt` 不参与第一层过滤；只在准备删除时做一致性校验。
+
 #### 范围与时机
 
-- **只清理当前 slot**：用 zip 内 `meta.txt` 的 `slot` 过滤；其他 slot 的 zip 一律不动。
-  被删除的 slot 不会再存档，因此它的 zip 不会被自动清理；这是“只清当前 slot”的代价，需手动处理。
+- **只清理当前 slot**：其他 slot 的 zip 一律不动。被删除的 slot 不会再存档，
+  因此它的 zip 不会被自动清理；这是“只清当前 slot”的代价，需手动处理。
 - **只在游戏存档后清理**：`OnWakingUpLate`。此时游戏已按当前 `N` 完成历史裁剪，
   即使玩家刚把 N 调小，2N 窗口也不会误删仍被引用的旧档。
 - **当前载入的 `scriptSetId` 永远保留**，即使它超出下面两个窗口。
@@ -320,21 +380,25 @@ R = 2 × N
 
 ```text
 keepByCount = 该 zip 在“当前 slot 最新 R 份”之内
-keepByDay   = 当前 slot 最新 day - zip.meta.day <= R
+keepByDay   = 当前 slot 最新 day - zip.day <= R
 keep        = keepByCount || keepByDay
 delete      = !keepByCount && !keepByDay
 ```
 
 即“游戏内天数”和“存档数”任一满足就保留，两个都不满足才删除。
-`slot` 的最新 day 取该 slot 所有 zip 中最大的 `meta.day`，不使用其他 slot 的天数。
 
 #### 枚举与删除
 
 - 用 `ListModDataFiles("storehand")` 列出 `scriptsets/*.zip`；
-- 读每个 zip 的 `meta.txt`（只读一个 entry），按 `slot` 过滤；
-- 当前 slot 的排序按 `meta.created` 倒序（ID 也带时间前缀）；最新 day 取有效 meta 的最大 `day`；
-- `meta.txt` 缺失/损坏的 zip **不参与删除**，记警告并保留（无法证明它过期）；
-- 删除用 `DeleteModDataFile("storehand", "scriptsets/<id>.zip")`；
+- 解析文件名：`s<slot>_d<day>_<utcstamp>_<nonce>.zip`；
+- 只保留 `slot == 当前 slot` 的 zip，按 `<utcstamp>` 倒序；
+- 计算 `keepByCount` / `keepByDay`；当前 `scriptSetId` 直接加入保留集；
+- 对每个“候选删除”的 zip，打开并只读 `meta.txt`：
+  - `meta.id` 必须等于文件名 stem；
+  - `meta.slot` 必须等于文件名 slot；
+  - `meta.day` 必须等于文件名 day；
+  - 任一不一致或 `meta.txt` 缺失/损坏：**不删除**，跳过（可能漏删）；
+- 校验通过才 `DeleteModDataFile("storehand", "scriptsets/<id>.zip")`；
 - 不调用 `SaveFiles`，不枚举游戏存档目录，不需要 `files`。
 
 #### 安全性说明
@@ -342,8 +406,13 @@ delete      = !keepByCount && !keepByDay
 - 游戏自身保留“当前档 + N-1 份历史档”；我们保留 2N，任何仍被正常存档引用的快照
   都应落在这个窗口内。
 - 失败保存可能留下没有 `.es3` 引用的孤儿 zip；它们会被 2N 窗口逐步清掉。
+- 复制/移动存档到其他槽位时：
+  - 载入仍按 `modData.scriptSetId` 直接打开 zip，**不检查文件名里的 slot/day**，所以能正常载入；
+  - 新槽位下一次游戏存档会生成以新槽位命名的新 zip；
+  - 旧 zip 可能被旧槽位清理删除；2N 窗口通常足够玩家完成一次“载入 → 存档”。
+- 文件名解析失败、`meta.txt` 不一致、用户手动改名：跳过删除；可能漏删，由用户负责。
 - 这是**保守的保留窗口**，不是精确引用计数。若玩家手动把游戏外备份的极旧 `.es3`
-  放回存档目录，其快照可能已被清掉；文档需说明。
+  放回存档目录，其快照可能已被清掉。
 - 清理只删 zip，不删 `runtime/`，不影响当前编辑内容。
 
 ### 2.7 编码与文件规则
@@ -758,6 +827,7 @@ delete      = !keepByCount && !keepByDay
 | D22 | 打开快捷键 | 硬编码 `I` / 游戏原生可改绑 | **原生 `KeyBindHelper`，默认 I，可改绑** | 已确认（P0 验证技术可行性） |
 | D23 | 快照清理 | 精确引用 / 保守窗口 / 不清理 | **只清当前 slot；存档后；`2×N` 窗口；当前快照永留** | 已确认（v1.8） |
 | D24 | 快照格式 | 目录 + pssh / 单 JSON / 单 zip | **单 zip**（`ZipArchive` + `MemoryStream`，玩家构建验证通过） | 已确认（v1.8） |
+| D25 | zip 命名 | 自由 ID / 结构化 | **`s<slot>_d<day>_<utcstamp>_<nonce>.zip`**；载入只认 ID，清理按文件名索引 | 已确认（v1.8） |
 
 ---
 
@@ -771,8 +841,8 @@ delete      = !keepByCount && !keepByDay
 
 | 文件 | 动作 |
 |---|---|
-| `src/Storehand.Game/Scripts/ScriptStore.cs` | **重做**：`runtime/scripts` 工作副本 + `scriptsets/<id>.zip` 快照；`scriptSetId` 读写；zip 打包/解包（`ZipArchive` + `MemoryStream`，禁止 `ZipFile`）；载入时快照覆盖运行时；编辑自动写运行时；`OnGoingSleepLate` 生成新 ID 并写 zip；记录 `meta.txt`（slot/day/created）；BOM/名称校验 |
-| `src/Storehand.Game/Scripts/ScriptStore.Cleanup.cs`（或同文件） | **新增**：`OnWakingUpLate` 后只清当前 slot；`R=2×N`；最新 R 份或最近 R 个游戏日任一满足即保留；当前快照永留；删除 zip 用 `DeleteModDataFile` |
+| `src/Storehand.Game/Scripts/ScriptStore.cs` | **重做**：`runtime/scripts` 工作副本 + `scriptsets/<id>.zip` 快照；按 §2.2.1 生成/解析 `scriptSetId`；`scriptSetId` 读写；zip 打包/解包（`ZipArchive` + `MemoryStream`，禁止 `ZipFile`）；载入时按 ID 直接打开，不校验文件名 slot/day；编辑自动写运行时；`OnGoingSleepLate` 生成新 ID 并写 zip；`meta.txt`（id/slot/day/created）；BOM/名称校验 |
+| `src/Storehand.Game/Scripts/ScriptStore.Cleanup.cs`（或同文件） | **新增**：`OnWakingUpLate` 后只清当前 slot；按文件名 `s<slot>_` 过滤/排序；`R=2×N`；最新 R 份或最近 R 个游戏日任一满足即保留；当前快照永留；候选删除前读 `meta.txt` 校验，不一致/损坏则跳过；删除 zip 用 `DeleteModDataFile` |
 | `src/Storehand.Game/Scripts/ScriptLoader.cs` | **改**：从 `ScriptStore` 列/读运行时脚本；玩家构建去除 `File`/`Directory`（示例播种仅保留在 `#if STOREHAND_DEV_BUILD`） |
 | `src/Storehand.Game/Scripts/ScriptRuntime.cs` | **改**：增加 `LastResults`、`Reload(out results)`；按脚本过滤的 `TriggerTestEvent(scriptName)`；从运行时内存/文件加载 |
 | `src/Storehand.Game/StorehandMod.cs` | **改**：`OnGameLoadedInit` 重置脚本缓存；`OnGoingSleepLate` 提交 zip（必须在 `SaveGame` 前）；`OnWakingUpLate` 执行清理 |
@@ -873,6 +943,8 @@ delete      = !keepByCount && !keepByDay
 | M23 | 载入 zip 时校验 `meta.txt` 与 `scripts/*.pssh`；损坏/缺 entry 时清空运行时（不混入上一个存档）并报错 |
 | M24 | 清理只在当前 slot 游戏存档后发生；只删当前 slot 超出 `2×N` 的 zip；其他 slot 不变；当前快照永远保留 |
 | M25 | 清理后“最新 R 份或最近 R 个游戏日”任一满足的 zip 都保留；两个都不满足才删除 |
+| M26 | 复制存档到其他槽位后，载入仍按 `scriptSetId` 直接打开 zip 并覆盖运行时；新槽位再存档后生成新槽位命名的 zip |
+| M27 | 文件名无法解析或与 `meta.txt` 不一致时跳过删除；用户手动改名的漏删不做修复 |
 
 ---
 
@@ -889,10 +961,15 @@ delete      = !keepByCount && !keepByDay
   - `keepByDay`：当前 slot 最新 day - 该 zip 的 `meta.day <= R`；
   - 两者任一满足即保留，两个都不满足才删除。
 - **当前快照**：当前载入的 `scriptSetId` 永远保留，即使超出窗口。
-- **实现**：`ListModDataFiles` 枚举 `scriptsets/*.zip`，读 `meta.txt` 的 `slot` 过滤；
+- **实现**：`ListModDataFiles` 枚举 `scriptsets/*.zip`，按 `s<slot>_` 前缀过滤当前 slot，
+  按 `<utcstamp>` 排序；候选删除前读 `meta.txt` 校验 `id/slot/day`；不一致或损坏则跳过。
   `DeleteModDataFile` 删除 zip；不需要 `SaveFiles` / `files`。
 - **安全性**：游戏保留“当前档 + N-1 份历史档”；`2N` 是保守余量。
   清理是保留窗口，不是精确引用计数。
+- **复制的存档**：载入按 `modData.scriptSetId` 直接打开 zip，不检查文件名 slot/day；
+  复制到其他槽位仍能载入。新槽位再存档一次会生成新 zip，之后恢复正常。
+  旧 zip 可能被旧槽位清理；2N 窗口通常足够完成“载入 → 存档”。
+- **手动改名**：可能加载失败或漏删，由用户自己负责；清理跳过无法解析的文件，不做修复。
 - **已知边界**：
   - 保存失败会留下无 `.es3` 引用的孤儿 zip，后续窗口会逐步清掉；
   - 玩家手动把游戏外备份的极旧 `.es3` 放回存档目录时，其快照可能已被清理；
@@ -936,6 +1013,7 @@ delete      = !keepByCount && !keepByDay
 ## 13. 状态
 
 - **2026-12-13 v1.8 存储方案**：运行时目录 + zip 存档快照 + `scriptSetId` + 保守清理已定稿，**尚未改代码**。
+  - 命名规范：`s<slot>_d<day>_<utcstamp>_<nonce>.zip`（§2.2.1）；载入只认 `scriptSetId`，清理按文件名索引。
   - 待实现：`ScriptStore` 改造、zip 打包/解包、`OnGoingSleepLate` 提交、`OnWakingUpLate` 清理、载入覆盖运行时、移除保存按钮/脏标记/未保存弹窗、刷新重读运行时。
   - 清理策略已定：只清当前 slot、存档后、`R=2×N`、当前快照永留（§2.6）。
 - **2026-12-13 zip 扫描器验证**：玩家构建（`<Capabilities />`）中 `ZipArchive` + `MemoryStream`
@@ -944,7 +1022,7 @@ delete      = !keepByCount && !keepByDay
 - **2026-12-12 v1.6 UI**：窗口布局/侧栏/编辑器/弹窗已实机验证；保存按钮、脏标记、未保存弹窗是 v1.6 的旧语义，v1.8 将移除。
 - D21 选 **A**：玩家构建拆掉开发自检/请求/报告代码，`<Capabilities />`；
   开发构建保留 `files` 和自检。
-- D0–D24 已确认。
+- D0–D25 已确认。
 - **v1.6 实现完成（2026-12-12 23:45）**：P0、P1、P2、P3、P4、P5 完成；P6 已做自动可验证部分。
   **P2 最终改为游戏原生 CustomUI**（CustomUIManager/CustomUIBuilder，API 参考
   [CUSTOM_UI_API.md](CUSTOM_UI_API.md)），不再使用 IMGUI；

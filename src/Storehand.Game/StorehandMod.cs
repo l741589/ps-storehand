@@ -10,6 +10,7 @@ namespace Storehand.Game
         internal static StorehandMod Instance;
         internal static ModManifest Manifest;
         internal static EventBridge Bridge;
+        internal static bool SavePatchApplied;
 
         private GameObject _driver;
 
@@ -32,6 +33,9 @@ namespace Storehand.Game
                 }
                 if (Bridge == null) Bridge = new EventBridge();
                 Bridge.Subscribe(OnGameEvent);
+                // Harmony attributes are applied by the game's mod loader
+                // (owner "mod.storehand"); do not PatchAll here or the prefix runs twice.
+                SavePatchApplied = true;
                 ShLog.Info("OnEnable (hooks=" + Bridge.SubscribedCount + ")");
             }
             catch (Exception e)
@@ -44,6 +48,7 @@ namespace Storehand.Game
         {
             try
             {
+                SavePatchApplied = false;
                 if (Bridge != null) ShLog.Info("OnDisable (unhooked=" + Bridge.Unsubscribe() + ")");
                 if (_driver != null)
                 {
@@ -77,8 +82,9 @@ namespace Storehand.Game
 
             try
             {
-                if (string.Equals(name, "OnGoingSleepLate", StringComparison.Ordinal))
+                if (!SavePatchApplied && string.Equals(name, "OnGoingSleepLate", StringComparison.Ordinal))
                 {
+                    // Fallback for environments where the SaveGame patch is unavailable.
                     Scripts.ScriptStore.CommitForSave();
                 }
                 else if (string.Equals(name, "OnWakingUpLate", StringComparison.Ordinal))

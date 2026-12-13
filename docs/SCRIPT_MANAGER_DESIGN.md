@@ -22,7 +22,8 @@
 | 快照格式 | 单 zip 文件，内含 `meta.txt` + `scripts/*.pssh`；用 `ZipArchive` + `MemoryStream` + `ModHelper.*ModDataFileBytes`，**不用 `ZipFile`** |
 | zip 命名 | `s<slot>_d<day>_<utcstamp>_<nonce>.zip`；载入只认 `scriptSetId`，清理按文件名 slot/day/time 索引，`meta.txt` 仅作删除前校验 |
 | 存档隔离 | 每次游戏存档生成新 `scriptSetId`；旧当前档旋转成历史档时保留旧 ID，因此每个存档文件各自指向自己的 zip |
-| 文件访问 | 使用官方 `ModHelper` 免能力文件方法；**不使用 `SaveFiles` / `System.IO` / 不新增 `files` 能力** |
+| 保存拦截 | **Harmony Prefix on `PlayerStore.SaveGame`**；覆盖睡觉、F5 存档 mod、新游戏初始存档；`OnGoingSleepLate` 仅作 fallback |
+| 文件访问 | 使用官方 `ModHelper` 免能力文件方法；**不使用 `SaveFiles` / `File` / `Directory` / 不新增 `files` 能力** |
 | 全局脚本目录 | **不读**；`Mods/Storehand/scripts/` 不再是游戏内脚本来源 |
 | 跨存档分享 | 玩家把 `.pssh` 复制进运行时目录，游戏内点“刷新”导入；下次游戏存档时生成新 zip |
 | 同名优先级 | 不存在（没有全局目录参与） |
@@ -114,6 +115,9 @@ v1.8 在 v1.7 基础上确定：
 - `ModHelper.ReadModDataFileText` / `WriteModDataFileText` / `DeleteModDataFile` /
   `ModDataFileExists`：读写运行时 `.pssh`、删除旧 zip；
 - `ModHelper.GetModDataFolder("storehand")`：给玩家显示目录。
+- **Harmony**（游戏自带 `0Harmony.dll`）Patch `PlayerStore.SaveGame`：
+  覆盖所有存档入口；对游戏代码打补丁不需要能力。
+  `[HarmonyPatch]` 属性由游戏 mod loader 自动应用（owner `mod.storehand`），不要自己 `PatchAll`。
 
 明确不使用：
 
@@ -250,17 +254,37 @@ s12_d0004_20261214t001503z_9f3c.zip
 
 #### 游戏存档
 
-存档入口是睡觉后的 `EndOfDayUIManager`，时序已核实：
+脚本快照不绑定某个固定菜单流程，而是拦截所有 `PlayerStore.SaveGame()`：
 
 ```text
-PlayerStore.EndNight()
-  -> FireOnGoingSleepEarly
-  -> FireOnGoingSleepLate        ← MOD 在这里提交
-EndOfDayUIManager 闭包
-  -> PlayerStore.SaveGame()
+PlayerStore.SaveGame()
+  -> Harmony Prefix: ScriptStore.CommitForSave()
+  -> 原 SaveGame() 旋转旧档、写入新档
 ```
 
-`OnGoingSleepLate` 时执行：
+因此以下入口都会保存脚本：
+
+- 游戏睡觉（`EndOfDayUIManager` 闭包里的 `SaveGame`）；
+- F5 存档 mod（`F5ForceSave.QuickSave.Save` 直接调用 `SaveGame`）；
+- 新游戏初始存档（`InitialSave`）。
+
+实现：
+
+```csharp
+[HarmonyPatch(typeof(PlayerStore), "SaveGame")]
+internal static class SaveGamePatch
+{
+    [HarmonyPrefix]
+    private static void Prefix() { ScriptStore.CommitForSave(); }
+}
+```
+
+- `0Harmony.dll` 由游戏自带，引用它不增加能力；
+- 游戏 mod loader 会自动应用 `[HarmonyPatch]`（owner `mod.storehand`）；
+  **不要自己再 `PatchAll`**，否则 Prefix 会执行两次、一次存档生成两个快照。
+- 如果某些环境下 Patch 不可用，`OnGoingSleepLate` 保留为 fallback；Patch 可用时 fallback 不执行。
+
+`CommitForSave()` 执行：
 
 1. 把运行时目录 flush 到磁盘；
 2. 按 §2.2.1 生成新 `scriptSetId`（含 slot/day/UTC/nonce）；
@@ -269,8 +293,7 @@ EndOfDayUIManager 闭包
    - `scripts/<name>.pssh`：运行时中的全部脚本；
 4. `ModHelper.WriteModDataFileBytes("storehand", "scriptsets/<newId>.zip", bytes)`；
 5. `ModHelper.SetModData("storehand", "scriptSetId", newId)`；
-6. 随后 `SaveGame()`：
-
+6. 原 `SaveGame()` 继续：
    - 旧的当前档（里面是旧 ID）被旋转成历史档 → 继续指向旧 zip；
    - 新的当前档写入新 ID → 指向新 zip。
 
@@ -845,11 +868,12 @@ delete      = !keepByCount && !keepByDay
 
 | 文件 | 动作 |
 |---|---|
-| `src/Storehand.Game/Scripts/ScriptStore.cs` | **重做**：`runtime/scripts` 工作副本 + `scriptsets/<id>.zip` 快照；按 §2.2.1 生成/解析 `scriptSetId`；`scriptSetId` 读写；zip 打包/解包（`ZipArchive` + `MemoryStream`，禁止 `ZipFile`）；载入时按 ID 直接打开，不校验文件名 slot/day；编辑自动写运行时；`OnGoingSleepLate` 生成新 ID 并写 zip；`meta.txt`（id/slot/day/created）；BOM/名称校验 |
+| `src/Storehand.Game/Scripts/ScriptStore.cs` | **重做**：`runtime/scripts` 工作副本 + `scriptsets/<id>.zip` 快照；按 §2.2.1 生成/解析 `scriptSetId`；`scriptSetId` 读写；zip 打包/解包（`ZipArchive` + `MemoryStream`，禁止 `ZipFile`）；载入时按 ID 直接打开，不校验文件名 slot/day；编辑自动写运行时；`CommitForSave` 生成新 ID 并写 zip；`meta.txt`（id/slot/day/created）；BOM/名称校验 |
+| `src/Storehand.Game/SaveGamePatch.cs` | **新增**：`[HarmonyPatch(typeof(PlayerStore), "SaveGame")]` + `[HarmonyPrefix]` 调用 `CommitForSave`；由游戏 mod loader 自动应用，禁止再手动 `PatchAll` |
 | `src/Storehand.Game/Scripts/ScriptStore.Cleanup.cs`（或同文件） | **新增**：`OnWakingUpLate` 后只清当前 slot；按文件名 `s<slot>_` 过滤/排序；`R=2×N`；最新 R 份或最近 R 个游戏日任一满足即保留；当前快照永留；候选删除前读 `meta.txt` 校验，不一致/损坏则跳过；删除 zip 用 `DeleteModDataFile` |
 | `src/Storehand.Game/Scripts/ScriptLoader.cs` | **改**：从 `ScriptStore` 列/读运行时脚本；玩家构建去除 `File`/`Directory`（示例播种仅保留在 `#if STOREHAND_DEV_BUILD`） |
 | `src/Storehand.Game/Scripts/ScriptRuntime.cs` | **改**：增加 `LastResults`、`Reload(out results)`；按脚本过滤的 `TriggerTestEvent(scriptName)`；从运行时内存/文件加载 |
-| `src/Storehand.Game/StorehandMod.cs` | **改**：`OnGameLoadedInit` 重置脚本缓存；`OnGoingSleepLate` 提交 zip（必须在 `SaveGame` 前）；`OnWakingUpLate` 执行清理 |
+| `src/Storehand.Game/StorehandMod.cs` | **改**：`OnGameLoadedInit`/`OnNewGameStarted` 重置脚本缓存；Harmony 自动应用，fallback `OnGoingSleepLate` 提交；`OnWakingUpLate` 执行清理 |
 | `src/Storehand.Game/Paths.cs` | **改**：`selftest.request` / 报告方法用 `#if STOREHAND_DEV_BUILD` 包住；玩家构建不引用 `File` |
 
 #### B. 脚本管理器
@@ -994,11 +1018,14 @@ delete      = !keepByCount && !keepByDay
    历史档不自动导入，避免再次串档。旧 `Mods/Storehand/scripts/` 不参与游戏内读取。
 5. **BOM / zip entry 编码**：运行时读兼容 BOM；运行时和 zip entry 都写 UTF-8 无 BOM；
    实现时需用 `UTF8Encoding(false)` 并测试中文脚本名。
-6. **`scriptSetId` 写入时机**：必须在 `PlayerStore.SaveGame()` 之前 `SetModData`；
-   已核实 `OnGoingSleepLate` 在 `EndNight()` 内、存档之前触发。未来若新增其他存档入口，
-   必须重新审计该时序，否则新档拿不到 ID。
+6. **`scriptSetId` 写入时机**：必须在 `PlayerStore.SaveGame()` 写入前 `SetModData`；
+   当前由 `SaveGame` Harmony Prefix 保证（覆盖睡觉、F5、InitialSave）。
+   若 Harmony patch 失效，`OnGoingSleepLate` fallback 只覆盖游戏睡觉路径。
 7. **`ZipArchive` 可用性依赖游戏版本**：当前 1.0.1.5 玩家构建验证通过；
    游戏升级后需重跑扫描探针，确认 `ZipArchive` 未被新扫描规则归为 `files`。
+8. **Harmony patch 重复**：游戏 mod loader 会自动应用 `[HarmonyPatch]`（owner `mod.storehand`）；
+   若代码再手动 `PatchAll`，`SaveGame` Prefix 会执行两次、一次存档生成两个 zip。
+   已实测并修复：只保留 `[HarmonyPatch]`，不在 `OnEnable` 里手动 PatchAll。
 8. **输入法**：不阻塞；复制粘贴即可。
 9. **不暂停的输入副作用**：游戏仍可能收到菜单里的按键/鼠标；本期接受。
 10. **编译消息改造**：30 处诊断换键 + 参数，现有测试需同步调整。
@@ -1018,12 +1045,15 @@ delete      = !keepByCount && !keepByDay
 
 - **2026-12-13 v1.8 存储实现完成**：运行时目录 + zip 存档快照 + `scriptSetId` + 保守清理已实现并通过玩家构建实机验证。
   - 命名规范：`s<slot>_d<day>_<utcstamp>_<nonce>.zip`（§2.2.1）；载入只认 `scriptSetId`，清理按文件名索引。
-  - 已实现：`ScriptStore` 的 runtime/zip/ID、`OnGoingSleepLate` 提交、`OnWakingUpLate` 清理、载入覆盖运行时、移除保存按钮/脏标记/未保存弹窗、刷新重读运行时。
+  - 已实现：`ScriptStore` 的 runtime/zip/ID、`SaveGame` Harmony Prefix 提交、`OnWakingUpLate` 清理、载入覆盖运行时、移除保存按钮/脏标记/未保存弹窗、刷新重读运行时。
   - 实机验证：
     - 旧 `slots/4/scripts` 自动迁移 8 个脚本到运行时目录；
     - 真实睡觉存档生成 `s04_d0121_20261213t083102z_641c.zip`（8 脚本，1983 B），`.es3` 内写入同一 `scriptSetId`；
-    - `OnGoingSleepLate` 提交后 `OnWakingUpLate` 触发，天数 121 → 122；
+    - `SaveGame` Prefix 提交后 `OnWakingUpLate` 触发，天数 121 → 122；
     - 重启后载入该存档，从 zip 恢复 8 个脚本到运行时目录；
+    - F5 存档 mod（`F5ForceSave.QuickSave.Save`）不触发 `OnGoingSleepLate`，但触发 `PlayerStore.SaveGame` Prefix：
+      实测一次 F5 存档只生成一个新快照 `s04_d0122_20261213t091239z_d1fd.zip`（8 脚本），
+      当前 `.es3` 写入同一 ID；修复前手动 `PatchAll` 会导致一次存档生成两个快照，已移除。
     - 用 15 个测试快照验证清理（当前配置 `N=7`，`R=14`）：只删除最旧的 1 个过期快照，当前快照保留；实现按 `slot` 过滤；
     - 外部导入 `imported.pssh` → 刷新可见；删除后刷新消失；
     - 编辑器输入触发运行时自动写入（1023 → 1024 B），刷新可回读；

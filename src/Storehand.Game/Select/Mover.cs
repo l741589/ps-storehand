@@ -22,11 +22,21 @@ namespace Storehand.Select
 
             if (!source.Expel(item)) { reason = "从来源移出失败"; return false; }
 
-            if (target.UncheckedAccept(item)) return true;
+            // Let the native placement search a valid slot. UncheckedAccept does not place the
+            // item (it keeps its old modifiedShape), which lets moved items overlap.
+            int units = item.unitCount;
+            target.TryAcceptAll(item);
+            if (item.parentInventory != null && item.unitCount == units) return true;
 
-            bool restored = source.UncheckedAccept(item);
-            reason = restored ? "放入目标失败（已回滚）" : "放入失败且回滚失败";
-            return false;
+            if (item.parentInventory == null)
+            {
+                bool restored = source.UncheckedAccept(item);
+                reason = restored ? "放入目标失败（已回滚）" : "放入失败且回滚失败";
+                return false;
+            }
+
+            reason = "部分放入";
+            return true;
         }
 
         /// <summary>
@@ -49,6 +59,12 @@ namespace Storehand.Select
             if (rot != 0) builder.SetOrientation(rot / 90);
             if (flip) builder.SetFlipped(true);
             GridShape positioned = builder.shape;
+
+            if (!target.CheckShapePlacement(item, positioned, null))
+            {
+                reason = "目标格已被占用";
+                return false;
+            }
 
             if (!source.Expel(item)) { reason = "从来源移出失败"; return false; }
 

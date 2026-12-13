@@ -116,6 +116,16 @@ namespace Storehand.Core.Tests
                 {
                     ctx.False(result.Success, "整体有错误");
                     ctx.Equal(1, result.ValidBlocks().Count, "有效块数");
+                }),
+
+                Case("C2-14", "test 事件的物品选择器可保留中文名",
+                    "-- lang: zh\n\non test do\n    take 食物 from showcase to 柜台\nend\n", (ctx, result) =>
+                {
+                    ctx.True(result.Success, "无错误");
+                    ctx.Equal(1, result.ValidBlocks().Count, "一个有效块");
+                    var take = (Take)result.ValidBlocks()[0].Statements[0];
+                    ctx.True(take.Source.What != null && take.Source.What.Items.Length == 1, "解析出选择器");
+                    ctx.Equal("食物", take.Source.What.Items[0].Text, "选择器文本");
                 })
             };
         }

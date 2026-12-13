@@ -359,9 +359,46 @@ namespace Storehand.Select
                     return item.IsTag(modifier.Value);
                 case ModifierKind.Type:
                     return item.IsGameItemType(modifier.Value) || HasType(item, modifier.Value);
+                case ModifierKind.Category:
+                    return MatchesCategory(item, modifier.Value);
                 default:
-                    return false; // category names are not resolved yet
+                    return false;
             }
+        }
+
+        /// <summary>
+        /// `.分类` names are localized in the spec; the game does not expose a category
+        /// table, so resolve the documented Chinese examples to the game's type/tag ids.
+        /// A category matches when the item has that type or that tag.
+        /// </summary>
+        private static readonly Dictionary<string, string> CategoryAliases =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "食物", "FOOD" },
+                { "食品", "FOOD" },
+                { "医疗品", "MEDICAL" },
+                { "医疗", "MEDICAL" },
+                { "日用品", "HOUSEHOLD_GOOD" },
+                { "材料", "MATERIAL" },
+                { "武器", "WEAPON" },
+                { "化学品", "SUBSTANCE" },
+                { "奢侈品", "LUXURY_ITEM" },
+                { "水", "WATER" },
+                { "工具", "TOOL" },
+                { "文件", "DOCUMENT" },
+                { "种子", "SEED" }
+            };
+
+        private bool MatchesCategory(GameItem item, string category)
+        {
+            if (item == null || string.IsNullOrEmpty(category)) return false;
+            string key = category;
+            string alias;
+            if (CategoryAliases.TryGetValue(category, out alias)) key = alias;
+            if (item.IsGameItemType(key) || item.IsTag(key)) return true;
+            string upper = key.ToUpperInvariant();
+            return !string.Equals(upper, key, StringComparison.Ordinal)
+                   && (item.IsGameItemType(upper) || item.IsTag(upper));
         }
 
         private bool MatchesCore(GameItem item, NameSpec spec)

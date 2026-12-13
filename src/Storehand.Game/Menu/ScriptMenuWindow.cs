@@ -585,8 +585,9 @@ namespace Storehand.Menu
                 ShowMessageDialog(MenuText.TestErrorTitle, string.Join("\n", errors.ToArray()));
                 return;
             }
-            int blocks = ScriptRuntime.TriggerTestEvent(name);
-            SetStatus(MenuText.TestResult(blocks, 0), StatusOkColor);
+            int moved = ScriptRuntime.TriggerTestEvent(name);
+            int blocks = ScriptRuntime.LastTestBlockCount;
+            SetStatus(MenuText.TestResult(blocks, moved), StatusOkColor);
         }
 
         private void RequestRefresh()

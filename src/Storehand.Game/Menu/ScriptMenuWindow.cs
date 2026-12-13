@@ -78,8 +78,6 @@ namespace Storehand.Menu
         private const float DialogHeight = 220f;
         private const float NewScriptDialogWidth = 480f;
         private const float DeleteDialogWidth = 500f;
-        private const float UnsavedDialogWidth = 560f;
-        private const float UnsavedDialogHeight = 240f;
         private const float MessageDialogWidth = 620f;
         private const float MessageDialogHeight = 300f;
         private const float DialogInputWidth = 400f;
@@ -93,11 +91,10 @@ namespace Storehand.Menu
 
         // Interaction/typography constants.
         private const float EscapeCheckInterval = 0.1f;
+        private const float RuntimeWriteDelay = 0.25f;
         private const int ScrollFixFrames = 8;
         private const string Indent = "    ";
         private const string Ellipsis = "…";
-        private const string DirtyTitleSuffix = " *";
-        private static readonly Color DirtyColor = new Color(1f, 0.72f, 0.35f);
         private static readonly Color StatusOkColor = new Color(0.7f, 0.9f, 0.7f);
         private static readonly Color StatusErrorColor = new Color(1f, 0.5f, 0.5f);
         private static readonly Color SelectedScriptColor = new Color(1f, 1f, 0.5f, 1f);
@@ -107,7 +104,6 @@ namespace Storehand.Menu
         private CustomUIWindow _window;
         private CustomUIElement _editor;
         private CustomUIElement _status;
-        private CustomUIElement _dirtyLabel;
         private CustomUIElement _selectionLabel;
         private CustomUIWindow _dialog;
         private CustomUIElement _nameInput;
@@ -115,14 +111,10 @@ namespace Storehand.Menu
         private List<string> _names = new List<string>();
         private int _selected = -1;
         private string _draft;
-        private string _savedText;
-        private bool _dirty;
+        private bool _pendingRuntimeWrite;
+        private float _lastEditAt;
         private float _nextEscapeCheck;
         private int _scrollFixFrames;
-
-        private enum Pending { None, Switch, Close, Refresh }
-        private Pending _pending = Pending.None;
-        private int _pendingSelect = -1;
 
         public bool IsOpen { get { return _open; } }
         public bool HasDialog { get { return _dialog != null; } }
@@ -169,29 +161,28 @@ namespace Storehand.Menu
             {
                 InsertTab();
             }
+            if (_pendingRuntimeWrite && Time.realtimeSinceStartup - _lastEditAt >= RuntimeWriteDelay)
+            {
+                FlushDraft();
+            }
             if (_dialog != null) return;
             if (Time.realtimeSinceStartup < _nextEscapeCheck) return;
             _nextEscapeCheck = Time.realtimeSinceStartup + EscapeCheckInterval;
             if (Input.GetKeyDown(KeyCode.Escape))
             {
-                AttemptClose();
+                CloseNow();
             }
         }
 
         public void AttemptClose()
         {
             if (!_open) return;
-            if (_dirty)
-            {
-                _pending = Pending.Close;
-                ShowUnsavedDialog();
-                return;
-            }
             CloseNow();
         }
 
         private void CloseNow()
         {
+            FlushDraft();
             SavePlacement();
             CloseDialog();
             _open = false;
@@ -204,9 +195,9 @@ namespace Storehand.Menu
             }
             _editor = null;
             _status = null;
-            _dirtyLabel = null;
             _selectionLabel = null;
             _rebuilding = false;
+            ScriptRuntime.Load();
             ShLog.Info("[menu] close");
         }
 
@@ -405,13 +396,6 @@ namespace Storehand.Menu
                 _selectionLabel.SetPreferredSize(TitleLabelWidth, TitleRowHeight);
                 PinHeight(_selectionLabel, TitleRowHeight);
             }
-            _dirtyLabel = b.AddLabel(MenuText.Dirty, "dirty").Last;
-            if (_dirtyLabel != null)
-            {
-                _dirtyLabel.SetTextColor(DirtyColor);
-                _dirtyLabel.SetVisible(_dirty);
-                PinHeight(_dirtyLabel, TitleRowHeight);
-            }
             b.End();
 
             b.AddInput("", _draft ?? "", null, "editor", OnEditorChanged);
@@ -453,8 +437,6 @@ namespace Storehand.Menu
 
             b.AddSpace(EditorToToolbarSpace);
             b.BeginRow(ToolbarSpacing, TextAnchor.MiddleLeft);
-            b.AddButton(MenuText.Save, () => SaveCurrent(true), "save");
-            SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
             b.AddButton(MenuText.Test, TestCurrent, "test");
             SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
             b.AddFlexibleSpace();
@@ -496,7 +478,6 @@ namespace Storehand.Menu
             }
             _editor = null;
             _status = null;
-            _dirtyLabel = null;
             _selectionLabel = null;
             BuildWindow();
             if (!float.IsNaN(position.x) && _window != null && _window.Rect != null)
@@ -509,11 +490,11 @@ namespace Storehand.Menu
         private void OnNativeClosed()
         {
             if (_rebuilding) return;
+            FlushDraft();
             _open = false;
             _window = null;
             _editor = null;
             _status = null;
-            _dirtyLabel = null;
             _selectionLabel = null;
             ShLog.Info("[menu] close (native)");
         }
@@ -527,10 +508,14 @@ namespace Storehand.Menu
 
         private void LoadSelectedDraft()
         {
-            if (_selected < 0 || _selected >= _names.Count) { _draft = ""; _savedText = ""; _dirty = false; return; }
+            if (_selected < 0 || _selected >= _names.Count)
+            {
+                _draft = "";
+                _pendingRuntimeWrite = false;
+                return;
+            }
             _draft = ScriptStore.Read(_names[_selected]) ?? "";
-            _savedText = _draft;
-            _dirty = false;
+            _pendingRuntimeWrite = false;
         }
 
         private void RefreshList()
@@ -543,13 +528,7 @@ namespace Storehand.Menu
         private void SelectScript(int index)
         {
             if (index == _selected) return;
-            if (_dirty)
-            {
-                _pending = Pending.Switch;
-                _pendingSelect = index;
-                ShowUnsavedDialog();
-                return;
-            }
+            FlushDraft();
             SelectNow(index);
         }
 
@@ -558,8 +537,7 @@ namespace Storehand.Menu
             if (index < 0 || index >= _names.Count) return;
             _selected = index;
             _draft = ScriptStore.Read(_names[index]) ?? "";
-            _savedText = _draft;
-            _dirty = false;
+            _pendingRuntimeWrite = false;
             Rebuild();
             SetStatus(MenuText.StatusReady, StatusOkColor);
         }
@@ -567,38 +545,30 @@ namespace Storehand.Menu
         private void OnEditorChanged(string text)
         {
             _draft = text;
-            bool dirty = !string.Equals(_draft, _savedText, StringComparison.Ordinal);
-            if (dirty != _dirty)
-            {
-                _dirty = dirty;
-                if (_dirtyLabel != null) _dirtyLabel.SetVisible(dirty);
-                if (_window != null) _window.SetTitle(MenuText.Title + (dirty ? DirtyTitleSuffix : ""));
-            }
+            string name = CurrentName();
+            if (name != null) ScriptStore.SetDraft(name, text);
+            _pendingRuntimeWrite = true;
+            _lastEditAt = Time.realtimeSinceStartup;
         }
 
-        private void SaveCurrent(bool rebuild)
+        private void FlushDraft()
         {
+            if (!_pendingRuntimeWrite) return;
+            _pendingRuntimeWrite = false;
             string name = CurrentName();
             if (name == null) return;
             if (!ScriptStore.Write(name, _draft ?? ""))
             {
+                _pendingRuntimeWrite = true;
                 SetStatus(MenuText.Errors(1), StatusErrorColor);
-                return;
             }
-            _savedText = _draft ?? "";
-            _dirty = false;
-            if (_dirtyLabel != null) _dirtyLabel.SetVisible(false);
-            if (_window != null) _window.SetTitle(MenuText.Title);
-            SetStatus(MenuText.Saved, StatusOkColor);
-            ScriptRuntime.Load();
-            if (rebuild) Rebuild();
         }
 
         private void TestCurrent()
         {
             string name = CurrentName();
             if (name == null) return;
-            if (_dirty) SaveCurrent(false);
+            FlushDraft();
             ScriptRuntime.Reload(out List<Storehand.Core.Lang.CompileResult> results);
             List<string> errors = new List<string>();
             for (int i = 0; i < results.Count; i++)
@@ -621,19 +591,18 @@ namespace Storehand.Menu
 
         private void RequestRefresh()
         {
-            if (_dirty)
-            {
-                _pending = Pending.Refresh;
-                ShowUnsavedDialog();
-                return;
-            }
+            _pendingRuntimeWrite = false;
+            ScriptStore.RefreshFromRuntime();
             RefreshList();
+            LoadSelectedDraft();
             Rebuild();
+            ScriptRuntime.Load();
             SetStatus(MenuText.Refreshed, StatusOkColor);
         }
 
         private void StartNew()
         {
+            FlushDraft();
             CustomUIBuilder b = NewWindow(DialogId + ".new", MenuText.NewTitle,
                 NewScriptDialogWidth, DialogHeight);
             if (b == null) return;
@@ -684,11 +653,10 @@ namespace Storehand.Menu
             RefreshList();
             _selected = Mathf.Max(0, _names.IndexOf(name));
             _draft = header;
-            _savedText = header;
-            _dirty = false;
+            _pendingRuntimeWrite = false;
             ScriptRuntime.Load();
             Rebuild();
-            SetStatus(MenuText.Saved, StatusOkColor);
+            SetStatus(MenuText.StatusReady, StatusOkColor);
         }
 
         private void RequestDelete()
@@ -717,47 +685,14 @@ namespace Storehand.Menu
         {
             string name = CurrentName();
             if (name == null) return;
+            _pendingRuntimeWrite = false;
             ScriptStore.Delete(name);
-            _dirty = false;
             CloseDialog();
             RefreshList();
             _draft = null;
-            _savedText = null;
             ScriptRuntime.Load();
             Rebuild();
             SetStatus(MenuText.Deleted, StatusOkColor);
-        }
-
-        private void ShowUnsavedDialog()
-        {
-            CustomUIBuilder b = NewWindow(DialogId + ".unsaved", MenuText.UnsavedTitle,
-                UnsavedDialogWidth, UnsavedDialogHeight);
-            if (b == null) return;
-            b.OnClose(CloseDialog);
-            b.AddLabel(MenuText.UnsavedBody, "body");
-            b.AddSpace(DialogContentSpacing);
-            b.AddFlexibleSpace();
-            b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
-            b.AddFlexibleSpace();
-            b.AddButton(MenuText.Save, () =>
-            {
-                SaveCurrent(false);
-                CloseDialog();
-                ProceedPending();
-            }, "save");
-            b.Last.SetFixedWidth(DialogButtonWidth);
-            b.AddButton(MenuText.Discard, () =>
-            {
-                _dirty = false;
-                CloseDialog();
-                ProceedPending();
-            }, "discard");
-            b.Last.SetFixedWidth(DialogButtonWidth);
-            b.AddButton(MenuText.Cancel, CloseDialog, "cancel");
-            b.Last.SetFixedWidth(DialogButtonWidth);
-            b.End();
-            _dialog = b.Show();
-            _dialog.BringToFront();
         }
 
         private void ShowMessageDialog(string title, string message)
@@ -778,32 +713,6 @@ namespace Storehand.Menu
             b.End();
             _dialog = b.Show();
             _dialog.BringToFront();
-        }
-
-        private void ProceedPending()
-        {
-            Pending pending = _pending;
-            _pending = Pending.None;
-            switch (pending)
-            {
-                case Pending.Close:
-                    _dirty = false;
-                    CloseNow();
-                    break;
-                case Pending.Refresh:
-                    RefreshList();
-                    Rebuild();
-                    break;
-                case Pending.Switch:
-                    int index = _pendingSelect;
-                    _pendingSelect = -1;
-                    _selected = index;
-                    _draft = index >= 0 && index < _names.Count ? ScriptStore.Read(_names[index]) ?? "" : "";
-                    _savedText = _draft;
-                    _dirty = false;
-                    Rebuild();
-                    break;
-            }
         }
 
         private void SetDialogError(string message)

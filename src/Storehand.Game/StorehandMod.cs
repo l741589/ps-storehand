@@ -59,6 +59,12 @@ namespace Storehand.Game
 
         internal static void OnGameEvent(string name)
         {
+            if (string.Equals(name, "OnGameLoadedInit", StringComparison.Ordinal) ||
+                string.Equals(name, "OnNewGameStarted", StringComparison.Ordinal))
+            {
+                Scripts.ScriptStore.ResetForLoad();
+            }
+
             ShLog.Info("[event] " + name);
             try
             {
@@ -67,6 +73,22 @@ namespace Storehand.Game
             catch (Exception e)
             {
                 ShLog.Error("dispatch " + name, e);
+            }
+
+            try
+            {
+                if (string.Equals(name, "OnGoingSleepLate", StringComparison.Ordinal))
+                {
+                    Scripts.ScriptStore.CommitForSave();
+                }
+                else if (string.Equals(name, "OnWakingUpLate", StringComparison.Ordinal))
+                {
+                    Scripts.ScriptStore.CleanupAfterSave();
+                }
+            }
+            catch (Exception e)
+            {
+                ShLog.Error("script storage " + name, e);
             }
         }
     }

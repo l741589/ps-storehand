@@ -2,9 +2,9 @@
 
 > **状态（2026-12-13）**：
 > - 窗口布局、侧栏、编辑器、弹窗等 UI 已实现并实机验证；
-> - 存储方案 **v1.8（运行时目录 + zip 存档快照 + 保守清理）** 已定稿，**尚未改代码**；
+> - 存储方案 **v1.8（运行时目录 + zip 存档快照 + 保守清理）已实现并实机验证**；
 > - zip 读写已在玩家构建（无 `files`）中验证通过；
-> - 旧快照清理策略已确定（§2.6），仍待实现。
+> - 已移除保存按钮/脏标记/未保存弹窗，编辑自动写运行时目录。
 >
 > **命名**：正式名称为 **脚本管理器 / Script Manager**。设计期间曾用名“I 菜单”，
 > 因打开快捷键可改绑，该叫法已废弃；文档文件名同步改为 `SCRIPT_MANAGER_DESIGN.md`。
@@ -835,7 +835,7 @@ delete      = !keepByCount && !keepByDay
 
 ---
 
-## 11. 实施计划（尚未执行）
+## 11. 实施计划（v1.8 已执行）
 
 ### 11.0 文件级清单
 
@@ -1016,14 +1016,22 @@ delete      = !keepByCount && !keepByDay
 
 ## 13. 状态
 
-- **2026-12-13 v1.8 存储方案**：运行时目录 + zip 存档快照 + `scriptSetId` + 保守清理已定稿，**尚未改代码**。
+- **2026-12-13 v1.8 存储实现完成**：运行时目录 + zip 存档快照 + `scriptSetId` + 保守清理已实现并通过玩家构建实机验证。
   - 命名规范：`s<slot>_d<day>_<utcstamp>_<nonce>.zip`（§2.2.1）；载入只认 `scriptSetId`，清理按文件名索引。
-  - 待实现：`ScriptStore` 改造、zip 打包/解包、`OnGoingSleepLate` 提交、`OnWakingUpLate` 清理、载入覆盖运行时、移除保存按钮/脏标记/未保存弹窗、刷新重读运行时。
-  - 清理策略已定：只清当前 slot、存档后、`R=2×N`、当前快照永留（§2.6）。
+  - 已实现：`ScriptStore` 的 runtime/zip/ID、`OnGoingSleepLate` 提交、`OnWakingUpLate` 清理、载入覆盖运行时、移除保存按钮/脏标记/未保存弹窗、刷新重读运行时。
+  - 实机验证：
+    - 旧 `slots/4/scripts` 自动迁移 8 个脚本到运行时目录；
+    - 真实睡觉存档生成 `s04_d0121_20261213t083102z_641c.zip`（8 脚本，1983 B），`.es3` 内写入同一 `scriptSetId`；
+    - `OnGoingSleepLate` 提交后 `OnWakingUpLate` 触发，天数 121 → 122；
+    - 重启后载入该存档，从 zip 恢复 8 个脚本到运行时目录；
+    - 用 15 个测试快照验证清理（当前配置 `N=7`，`R=14`）：只删除最旧的 1 个过期快照，当前快照保留；实现按 `slot` 过滤；
+    - 外部导入 `imported.pssh` → 刷新可见；删除后刷新消失；
+    - 编辑器输入触发运行时自动写入（1023 → 1024 B），刷新可回读；
+    - 玩家构建 0 错误、`caps=none`、mod 正常加载。
 - **2026-12-13 zip 扫描器验证**：玩家构建（`<Capabilities />`）中 `ZipArchive` + `MemoryStream`
   + `ModHelper.*ModDataFileBytes` 通过扫描器与运行时读写；
   日志 `zip probe ok bytes=173 text=39`、`running=True caps=none`。探针已移除，干净玩家包已恢复。
-- **2026-12-12 v1.6 UI**：窗口布局/侧栏/编辑器/弹窗已实机验证；保存按钮、脏标记、未保存弹窗是 v1.6 的旧语义，v1.8 将移除。
+- **2026-12-12 v1.6 UI**：窗口布局/侧栏/编辑器/弹窗已实机验证；保存按钮、脏标记、未保存弹窗是 v1.6 的旧语义，v1.8 已移除。
 - D21 选 **A**：玩家构建拆掉开发自检/请求/报告代码，`<Capabilities />`；
   开发构建保留 `files` 和自检。
 - D0–D25 已确认。
@@ -1036,19 +1044,19 @@ delete      = !keepByCount && !keepByDay
 - 原生窗口实测（v1.6 玩家构建 + 真实按键/鼠标注入）：
   - 按 I 打开：`[menu] open slot=4 scripts=2`；
   - 截图确认：游戏风格窗口、左栏脚本列表、右侧多行编辑器从首行显示、保存/测试/删除/关闭按钮
-    （按钮布局将在 v1.8 改为“测试/删除”，去掉保存）；
+    （v1.8 已改为“测试/删除”，去掉保存）；
   - 新建弹窗为原生小窗口，支持关闭 X、名称输入；
-  - 原生标题栏关闭按钮已替换为 `AttemptClose`（v1.6 有未保存修改时先弹确认；v1.8 取消该弹窗）；
+  - 原生标题栏关闭按钮已替换为 `AttemptClose`（v1.6 有未保存修改时先弹确认；v1.8 已取消该弹窗）；
   - Tab 键插入 4 个空格（导航事件已临时关闭）；
   - 列表按钮统一 236×36、工具栏按钮 120×36；移除 ">" 选中前缀，选中用按钮底色；
     超长名称用 TMP 实测宽度截断并加 "…"；标题栏固定高度（内容面板定高）；
     编辑器输入框 prefab 无 Scrollbar（实测 `editor scrollbars=0`），暂无滚动条。
   - 位置写入 `ModData/storehand/ui/window.native.json`（与旧 IMGUI 位置文件分离）。
   - 已知限制：TMP_InputField 无法安全做语法高亮；Windows 输入法候选框是系统浮层。
-- 已落地文件（v1.6；v1.8 将重做 `ScriptStore` 并改 `ScriptMenuWindow`）：
-  - `ScriptStore.cs`（v1.6：按 slot 的 ModData 读写/列表/删除/名称校验/BOM 剥离）
-  - `ScriptLoader.cs`/`ScriptRuntime.cs`（改读 ModData；`Reload`/`LastResults`/`TriggerTestEvent(name)`）
-  - `Menu/MenuText.cs`、`KeyBindHook.cs`、`WindowPlacement.cs`、`ScriptMenuWindow.cs`
+- 已落地文件（v1.8 更新）：
+  - `ScriptStore.cs`（v1.8：runtime/scripts + scriptsets/<id>.zip；scriptSetId；zip 打包/解包；清理；名称校验/BOM）
+  - `ScriptLoader.cs`/`ScriptRuntime.cs`（从运行时加载；`Reload`/`LastResults`/`TriggerTestEvent(name)`）
+  - `Menu/MenuText.cs`、`KeyBindHook.cs`、`WindowPlacement.cs`、`ScriptMenuWindow.cs`（v1.8 移除保存/脏/未保存弹窗，加入自动写运行时与刷新重读）
   - `StorehandDriver.cs`（KeyBindHelper 打开、菜单替换旧控制台、自检/请求 `#if STOREHAND_DEV_BUILD`）
   - `ConsoleWindow.cs` 已删除；`SelfTest.cs`/`Paths.cs` 整文件 dev guard；`StorehandDevBuild` 默认 true
   - `mod/manifest.xml`（玩家，`<Capabilities />`）/ `mod/manifest.dev.xml`（开发，`files`）
@@ -1057,11 +1065,11 @@ delete      = !keepByCount && !keepByDay
   `WriteModDataFileText` 用 `File.WriteAllText`（UTF-8 无 BOM）；`PlayerStore.Instance.saveSlotId` 可读；
   `KeyBindHelper.Bindings` 是 public 静态列表，`GetKeyDown` 对未加载 id 回落 `GetDefault`，
   因此运行期追加 Binding 可生效（MENU2 实测键名 I）。
-- 玩家构建验证：`DevBuild=false` 编译 0 错误；DLL 中 `System.IO` / `QFSW` / `SelfTest` 引用均为 0；
-  用玩家 manifest 启动游戏后 mod 正常加载（hook probe 32/32）。
+- 玩家构建验证：`DevBuild=false` 编译 0 错误；玩家 manifest `<Capabilities />` 下 mod 正常加载；
+  `ZipArchive` 探针与真实快照读写均通过（`caps=none`）；`QFSW` / `SelfTest` 引用为 0。
 - 开发自检新增 `menu` 套件（MENU1–MENU5），当前结果 **55 通过 / 0 失败 / 1 跳过（M07）**。
 - 迁移提示已加（列表为空时在左栏常驻显示）；仍非“只首次显示”的严格实现。
 - 旧 IMGUI 实现（MenuSkin.cs）已删除；ScriptMenuWindow 只保留原生 UI。
-- 待办：v1.8 存储改造（§2/§11A，含 zip 打包/解包与清理）、原生窗口的按钮/拖动/改绑最终人工验收；
+- 待办：自检用例按 v1.8 存储适配、原生窗口的按钮/拖动/改绑最终人工验收；
   P6 验收表；语法高亮（TMP 输入框限制）。
 - 注意：开发构建与玩家构建的 capabilities 不同，切换后扫描器会要求重新信任（本次切回玩家版后开发版被拒载）。

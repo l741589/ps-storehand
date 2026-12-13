@@ -187,6 +187,10 @@ s12_d0004_20261214t001503z_9f3c.zip
 | `.zip` | 固定扩展名 | 仅此一种 |
 
 - 文件名只使用 ASCII 小写字母、数字、`_`、`-`、`.`。
+- 生成时用 `slot.ToString("D2")` / `day.ToString("D4")`：这是**最少位数**，不是固定宽度。
+  slot 100 生成 `s100`，day 12345 生成 `d12345`；超出位数时自然变长。
+- 解析时必须按十进制变长处理：`s(\d+)_d(\d+)_...`，禁止按固定宽度 `Substring`；
+  slot/day 比较用数值，不按字符串长度或补零个数。
 - `scriptSetId` 存**不带 `.zip` 的 stem**：
   ```text
   storehand:scriptSetId = "s04_d0121_20261213t073012z_a1b2"
@@ -360,7 +364,7 @@ R = 2 × N
   ```text
   s<slot>_d<day>_<utcstamp>_<nonce>.zip
   ```
-- 第一层只处理当前 slot：解析 `s<slot>_` 前缀，`slot != 当前 slot` 的 zip 一律不动。
+- 第一层只处理当前 slot：解析 `s<slot>` token 后按**数值**比较，`slot != 当前 slot` 的 zip 一律不动。
 - 解析失败的文件名**跳过**（可能漏删），不猜测、不删除；用户手动改名由用户负责。
 - 当前 slot 内按 `<utcstamp>` 倒序（同秒按 `<nonce>`），得到“最新 R 份”。
 - 当前 slot 的最新 day 取所有可解析文件名中最大的 `d<day>`；不使用其他 slot 的天数。

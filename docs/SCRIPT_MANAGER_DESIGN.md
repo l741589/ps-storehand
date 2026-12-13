@@ -1,9 +1,10 @@
-# 脚本管理器（Script Manager）设计方案 v1.7
+# 脚本管理器（Script Manager）设计方案 v1.8
 
 > **状态（2026-12-13）**：
 > - 窗口布局、侧栏、编辑器、弹窗等 UI 已实现并实机验证；
-> - 存储方案 **v1.7（运行时目录 + 存档快照）** 已定方向，**尚未改代码**；
-> - 旧快照目录的清理策略**未定**，见 §12 开放问题。
+> - 存储方案 **v1.8（运行时目录 + zip 存档快照 + 保守清理）** 已定稿，**尚未改代码**；
+> - zip 读写已在玩家构建（无 `files`）中验证通过；
+> - 旧快照清理策略已确定（§2.6），仍待实现。
 >
 > **命名**：正式名称为 **脚本管理器 / Script Manager**。设计期间曾用名“I 菜单”，
 > 因打开快捷键可改绑，该叫法已废弃；文档文件名同步改为 `SCRIPT_MANAGER_DESIGN.md`。
@@ -17,13 +18,14 @@
 
 | 项 | 结论 |
 |---|---|
-| 存储方案 | **v1.7**：运行时工作副本 `ModData/storehand/runtime/scripts/` + 每次存档快照 `ModData/storehand/scriptsets/<scriptSetId>/scripts/`；`scriptSetId` 存进 `modData` |
-| 存档隔离 | 每次游戏存档生成新 `scriptSetId`；旧当前档旋转成历史档时保留旧 ID，因此每个存档文件各自指向自己的快照 |
+| 存储方案 | **v1.8**：运行时工作副本 `ModData/storehand/runtime/scripts/` + 每次存档一个 zip 快照 `ModData/storehand/scriptsets/<scriptSetId>.zip`；`scriptSetId` 存进 `modData` |
+| 快照格式 | 单 zip 文件，内含 `meta.txt` + `scripts/*.pssh`；用 `ZipArchive` + `MemoryStream` + `ModHelper.*ModDataFileBytes`，**不用 `ZipFile`** |
+| 存档隔离 | 每次游戏存档生成新 `scriptSetId`；旧当前档旋转成历史档时保留旧 ID，因此每个存档文件各自指向自己的 zip |
 | 文件访问 | 使用官方 `ModHelper` 免能力文件方法；**不使用 `SaveFiles` / `System.IO` / 不新增 `files` 能力** |
 | 全局脚本目录 | **不读**；`Mods/Storehand/scripts/` 不再是游戏内脚本来源 |
-| 跨存档分享 | 玩家把 `.pssh` 复制进运行时目录，游戏内点“刷新”导入；下次游戏存档时生成新快照 |
+| 跨存档分享 | 玩家把 `.pssh` 复制进运行时目录，游戏内点“刷新”导入；下次游戏存档时生成新 zip |
 | 同名优先级 | 不存在（没有全局目录参与） |
-| 编码 | 读兼容 UTF-8 BOM；写 UTF-8 无 BOM |
+| 编码 | 读兼容 UTF-8 BOM；运行时写无 BOM；zip entry 写无 BOM |
 | 外部变化 | 不自动监听；提供“刷新”按钮 |
 | 编译消息 | 默认英文；内置中文；其他语言留注册口 |
 | `test` | 只对当前脚本发送；同一脚本内所有绑 `test` 的块各执行一次；`pssh test <脚本名>` 只针对指定脚本，不广播 |
@@ -32,7 +34,7 @@
 | 删除 | 二次确认 |
 | 保存按钮 | **取消**；页面上不再有“保存”概念，只有游戏存档才是真正保存 |
 | 未保存切换 | **不再弹窗**；编辑自动写入运行时目录，切换/关闭/刷新都不丢 |
-| 快照清理 | **本期不做**；旧 `scriptsets/<id>/` 会累积，清理方案待定（§12） |
+| 快照清理 | **只清当前 slot**；游戏存档后（`OnWakingUpLate`）清理；`R = 2 × N`；最新 R 份或最近 R 个游戏日任一满足即保留；当前快照永远保留；不依赖 `files` |
 | 窗口 | 标题栏可拖动；位置持久化；跑出屏幕后自动夹回可拖动区域 |
 | 名称 | **脚本管理器 / Script Manager**；不再用快捷键命名 |
 | 打开快捷键 | 游戏原生可改绑按键；默认 `I`，可在游戏按键设置中修改 |
@@ -70,7 +72,7 @@
 - 不做开发者命令界面（脚本管理器内不出现任何 `pssh` 命令）。
 - 不做全局脚本目录读取/合并/优先。
 - 不做自动文件监听。
-- 不做旧快照自动清理（本期；方案见 §12）。
+- 不做精确引用计数的快照清理；采用 §2.6 的保守窗口（只清当前 slot、`2×N`）。
 - 不使用 `SaveFiles`、不枚举游戏存档目录、不新增 `files` 能力。
 - 不做语法高亮、文件夹、标签、搜索、重命名。
 - 不暂停游戏，不改 `Time.timeScale`。
@@ -78,7 +80,7 @@
 
 ---
 
-## 2. 存储：运行时工作副本 + 存档快照（v1.7）
+## 2. 存储：运行时工作副本 + zip 存档快照（v1.8）
 
 ### 2.0 为什么换掉 S1-M
 
@@ -87,13 +89,18 @@ v1.6 的 S1-M 按 `saveSlotId` 把脚本放在
 当前档和多个历史档，它们共用这个目录，所以同 slot 的不同存档会串脚本。
 
 不能直接用 `runID`（一局一个，同局历史档共享）或存档文件名（无法零能力枚举/预测，
-且会随历史旋转变化）。v1.7 改为：
+且会随历史旋转变化）。v1.7 起改为：
 
 - **运行时目录**：玩家编辑和外部导入的工作副本；
-- **存档快照**：每次游戏存档时，把运行时目录复制到一份新的、由 MOD 自己命名的快照；
+- **存档快照**：每次游戏存档时，把运行时目录打包成一份新的、由 MOD 自己命名的 zip；
 - **间接层**：存档文件只通过 `modData` 记住当前快照的 `scriptSetId`。
 
-### 2.1 官方依据
+v1.8 在 v1.7 基础上确定：
+
+- 快照从“目录 + 多个 `.pssh`”改为**单 zip 文件**；
+- 确定零能力下的清理策略（只清当前 slot、存档后清理、`2×N` 保守窗口）。
+
+### 2.1 官方依据与验证
 
 官方模组指南（开发者审阅）：
 [ModdingGuide.zh-CN.md](https://github.com/dragonpan2/probably-stolen-modding/blob/f1ec77b3021af7124d01478aae58e7a754d43609/ModdingGuide.zh-CN.md)。
@@ -101,14 +108,29 @@ v1.6 的 S1-M 按 `saveSlotId` 把脚本放在
 本方案只使用以下免能力 API：
 
 - `ModHelper.SetModData` / `GetModData`：把 `scriptSetId` 存进当前存档文件；
-- `ModHelper.ListModDataFiles` / `ReadModDataFileText` / `WriteModDataFileText` /
-  `DeleteModDataFile` / `ModDataFileExists`：读写运行时目录和快照目录；
+- `ModHelper.ListModDataFiles`：列出 `runtime/` 和 `scriptsets/` 下的文件；
+- `ModHelper.ReadModDataFileBytes` / `WriteModDataFileBytes`：读写 zip 快照；
+- `ModHelper.ReadModDataFileText` / `WriteModDataFileText` / `DeleteModDataFile` /
+  `ModDataFileExists`：读写运行时 `.pssh`、删除旧 zip；
 - `ModHelper.GetModDataFolder("storehand")`：给玩家显示目录。
 
 明确不使用：
 
 - `SaveFiles` 的任何方法都是 `[ModRestricted]`，调用会被扫描器按 `files` 能力处理；
-- 不使用 `System.IO` / 不访问游戏存档目录，因此玩家版 manifest 仍不声明 `files`。
+- 不使用 `System.IO.File` / `Directory` / `FileStream`，不访问游戏存档目录；
+- **不使用 `ZipFile`**（扫描器明确封禁），只用 `ZipArchive` + `MemoryStream`。
+
+**2026-12-13 已用玩家构建验证**：
+
+```text
+[STOREHAND] OnEnable (hooks=32)
+[STOREHAND] zip probe ok bytes=173 text=39
+[ModLoader] audit: storehand ... running=True trust=Updated caps=none
+```
+
+结论：`ZipArchive` + `MemoryStream` + `ModHelper.Write/ReadModDataFileBytes`
+可以在**无 `files` 能力**的玩家构建中加载并读写 zip；`ZipFile` 仍不可用。
+验证探针已移除，玩家构建已恢复干净。
 
 ### 2.2 目录布局
 
@@ -120,14 +142,11 @@ persistentDataPath/ModData/storehand/
       selftest.pssh
 
   scriptsets/
-    <scriptSetId>/
-      scripts/
-        daily.pssh
-        selftest.pssh
+    <scriptSetId>.zip
 ```
 
 - `runtime/scripts/`：**全局共用一个**工作副本。编辑自动写这里；玩家把外部脚本复制到这里后点“刷新”导入。
-- `scriptsets/<id>/scripts/`：某个存档的快照；创建后不修改（除非玩家手动改，游戏不会写）。
+- `scriptsets/<id>.zip`：某个存档的快照；创建后不再修改。
 - 存档文件里的 `modData`：
 
 ```text
@@ -137,7 +156,7 @@ storehand:scriptSetId = "<scriptSetId>"
 - `scriptSetId` 由 MOD 生成，建议 `yyyyMMdd-HHmmss-<4位十六进制>` 或 GUID；文件名安全、唯一即可。
 - **每次游戏存档生成新的 ID**；不按 slot、不按 runID、不按存档文件名。
 - 没有 `scriptSetId` 的存档（新游戏初始档、旧版本存档）视为“无快照”。
-- 旧快照不自动清理；`scriptsets/` 会随存档次数累积，清理方案见 §12。
+- 旧 zip 由 §2.6 的保守窗口清理；不再是“永不清理”。
 
 本机实际路径（2026-12-13）：
 
@@ -147,12 +166,12 @@ C:\Users\Administrator\AppData\LocalLow\Questing Goose Studio\Probably Stolen\Mo
 
 ### 2.3 两个目录的职责
 
-| 目录 | 角色 | 谁写 | 载入时 |
+| 路径 | 角色 | 谁写 | 载入时 |
 |---|---|---|---|
-| `runtime/scripts/` | 工作副本 / 导入区 | 编辑器自动写；玩家外部复制 | 被当前存档的快照**覆盖** |
-| `scriptsets/<id>/scripts/` | 某个存档的不可变快照 | 只在游戏存档时由 MOD 写 | 作为来源，不直接给编辑器用 |
+| `runtime/scripts/` | 工作副本 / 导入区 | 编辑器自动写；玩家外部复制 | 被当前存档的 zip 快照**覆盖** |
+| `scriptsets/<id>.zip` | 某个存档的不可变快照 | 只在游戏存档时由 MOD 写 | 作为来源，不直接给编辑器用 |
 
-- 运行时目录**不是存档数据**；载入任何存档时它都会被该存档的快照覆盖。
+- 运行时目录**不是存档数据**；载入任何存档时它都会被该存档的 zip 快照覆盖。
 - 载入时必须是**覆盖**，不能合并，否则会把上一个存档的脚本带进来。
 - 玩家在运行时目录里改过但还没游戏存档的内容，载入存档时会丢；这对应“只有游戏存档才是真正的保存”。
 
@@ -163,8 +182,8 @@ C:\Users\Administrator\AppData\LocalLow\Questing Goose Studio\Probably Stolen\Mo
 1. `OnGameLoadedInit` 只设置“需要重新载入”标记（此时 `PlayerStore` 还没读完）；
 2. 第一次访问 `ScriptStore`（通常在 `WorldReady` 后的 `ScriptRuntime.Load`）时：
    - 读 `ModHelper.GetModData("storehand", "scriptSetId", "")`；
-   - 有 ID 且快照存在：清空运行时目录，把 `scriptsets/<id>/scripts/` 复制到 `runtime/scripts/`；
-   - 有 ID 但快照不存在：运行时目录清空，记警告；
+   - 有 ID 且 zip 存在：清空运行时目录，把 zip 中的 `scripts/*.pssh` 解到 `runtime/scripts/`；
+   - 有 ID 但 zip 不存在/损坏：运行时目录清空，记警告；
    - 无 ID：
      - 当前档（`NewGameData.saveFile` 为空）：可从旧 `slots/<slot>/scripts/` 导入一次到运行时；
      - 历史档（`NewGameData.saveFile` 非空）：运行时目录清空，不读旧 slot 目录（避免再次串档）；
@@ -193,18 +212,33 @@ EndOfDayUIManager 闭包
 
 1. 把运行时目录 flush 到磁盘；
 2. 生成新 `scriptSetId`；
-3. 把 `runtime/scripts/` 完整复制到 `scriptsets/<newId>/scripts/`；
-4. `ModHelper.SetModData("storehand", "scriptSetId", newId)`；
-5. 随后 `SaveGame()`：
+3. 在内存中构造 zip：
+   - `meta.txt`：`format=1`、`slot=<PlayerStore.saveSlotId>`、`day=<StoreStation.dayCounter>`、`created=<UTC ISO8601>`；
+   - `scripts/<name>.pssh`：运行时中的全部脚本；
+4. `ModHelper.WriteModDataFileBytes("storehand", "scriptsets/<newId>.zip", bytes)`；
+5. `ModHelper.SetModData("storehand", "scriptSetId", newId)`；
+6. 随后 `SaveGame()`：
 
-   - 旧的当前档（里面是旧 ID）被旋转成历史档 → 继续指向旧快照；
-   - 新的当前档写入新 ID → 指向新快照。
+   - 旧的当前档（里面是旧 ID）被旋转成历史档 → 继续指向旧 zip；
+   - 新的当前档写入新 ID → 指向新 zip。
 
-即使脚本没有改动，也必须生成新 ID；否则旧历史档和新当前档会共享同一个快照，之后编辑当前档时会污染历史档。
+如果第 4 步 zip 写入失败：记录错误，**不执行第 5 步**，保留旧 ID；
+本次存档不会指向缺失的 zip，但也不会得到独立的脚本快照。宁可少隔离一次，不制造坏引用。
+
+正常情况下即使脚本没有改动，也必须生成新 ID；否则旧历史档和新当前档会共享同一个 zip，之后编辑当前档时会污染历史档。
+
+#### 游戏存档后的清理
+
+`OnWakingUpLate`（`SaveGame` 之后，历史裁剪已完成）执行 §2.6 的清理：
+
+- 只清理**当前 slot** 的 zip，别的 slot 一律不动；
+- 当前载入的 `scriptSetId` 永远保留；
+- 保守窗口 `R = 2 × N`；
+- 两个条件都不满足才删除。
 
 #### 载入历史档后继续游玩
 
-- 历史档文件里的 ID 不变，仍指向旧快照；
+- 历史档文件里的 ID 不变，仍指向旧 zip；
 - 从它继续游玩并游戏存档时，新当前档获得新 ID；旧历史档保持只读。
 - 分支之间的脚本互不影响。
 
@@ -213,53 +247,132 @@ EndOfDayUIManager 闭包
 1. 玩家把 `.pssh` 复制到 `runtime/scripts/`；
 2. 游戏内点“刷新”；
 3. `ScriptStore` 重新读运行时目录，重建列表和内存；
-4. 下次游戏存档时，运行时目录被快照成新 ID。
+4. 下次游戏存档时，运行时目录被打包成新 zip。
 
 玩家不需要知道 `scriptSetId`，也不需要操作 `scriptsets/`。跨玩家分享就是发 `.pssh` 文件；
 跨存档分享就是“复制到运行时目录 → 刷新 → 游戏存档”。
 
-### 2.5 文件操作
+### 2.5 zip 格式与读写
 
-| 操作 | API | 需要 `files` 吗 |
-|---|---|---|
-| 读当前快照 ID | `ModHelper.GetModData("storehand", "scriptSetId", "")` | 否 |
-| 写当前快照 ID | `ModHelper.SetModData("storehand", "scriptSetId", id)` | 否 |
-| 列运行时脚本 | `ListModDataFiles("storehand")`，过滤 `runtime/scripts/` | 否 |
-| 读/写/删运行时脚本 | `Read/Write/DeleteModDataFile` | 否 |
-| 创建快照 | 列 `runtime/scripts/`，逐个 `Read` → `Write` 到 `scriptsets/<id>/scripts/` | 否 |
-| 载入快照 | 列 `scriptsets/<id>/scripts/`，清空并写运行时目录 | 否 |
-| 显示目录 | `GetModDataFolder("storehand")` | 否 |
+```text
+<scriptSetId>.zip
+  meta.txt
+  scripts/daily.pssh
+  scripts/selftest.pssh
+```
 
-- 所有路径用 `/` 相对路径拼接；只接受 `runtime/` 与 `scriptsets/` 下的路径。
-- `DeleteModDataFile` 只能逐个文件删除；没有目录删除 API，空目录可能残留（不影响功能）。
-- 快照复制/运行时覆盖失败时：保留内存内容，显示错误，不假装成功。
+写入：
 
-### 2.6 编码与文件规则
+```csharp
+using (var ms = new MemoryStream())
+{
+    using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
+    {
+        WriteEntry(zip, "meta.txt", metaText);       // UTF-8 无 BOM
+        foreach (var script in scripts)
+            WriteEntry(zip, "scripts/" + name + ".pssh", text);
+    }
+    ModHelper.WriteModDataFileBytes("storehand", "scriptsets/" + id + ".zip", ms.ToArray());
+}
+```
 
-- 读取兼容 UTF-8 BOM；进入编辑器前剥掉 BOM。
-- 写入 UTF-8 无 BOM；保留玩家换行，不主动改写。
+读取：
+
+```csharp
+byte[] bytes = ModHelper.ReadModDataFileBytes("storehand", "scriptsets/" + id + ".zip");
+using (var ms = new MemoryStream(bytes))
+using (var zip = new ZipArchive(ms, ZipArchiveMode.Read))
+{
+    // 只接受 meta.txt 与 scripts/<合法脚本名>.pssh
+    // 拒绝 ../、绝对路径、额外目录、未知 entry
+}
+```
+
+- **禁止** `ZipFile.OpenRead` / `ExtractToDirectory`（`files` 能力）。
+- entry 必须使用 `/`，脚本名在打包前走统一的名称校验。
+- 每个 entry 用 `new UTF8Encoding(false)` 写入，避免 BOM；读取兼容 BOM。
+- zip 损坏、缺 `meta.txt`、entry 非法：不部分写入；清空运行时目录（避免混入上一个存档的脚本）并报错。
+- zip 为单文件，清理时 `DeleteModDataFile` 一次删除，无空目录残留。
+
+### 2.6 快照清理（v1.8 确定）
+
+#### 参数
+
+```text
+N = EmporiumOption.SaveHistoryDays   // 1..10，默认 3
+R = 2 × N
+```
+
+`SaveHistoryDays` 的语义是**每局保留的已保存游戏天数（含当前档）**；游戏内部按历史条数裁剪，
+因此实际也是“最近 N 次保存”。取 2 倍作安全余量。
+
+#### 范围与时机
+
+- **只清理当前 slot**：用 zip 内 `meta.txt` 的 `slot` 过滤；其他 slot 的 zip 一律不动。
+  被删除的 slot 不会再存档，因此它的 zip 不会被自动清理；这是“只清当前 slot”的代价，需手动处理。
+- **只在游戏存档后清理**：`OnWakingUpLate`。此时游戏已按当前 `N` 完成历史裁剪，
+  即使玩家刚把 N 调小，2N 窗口也不会误删仍被引用的旧档。
+- **当前载入的 `scriptSetId` 永远保留**，即使它超出下面两个窗口。
+
+#### 判定
+
+对当前 slot 的每个 zip：
+
+```text
+keepByCount = 该 zip 在“当前 slot 最新 R 份”之内
+keepByDay   = 当前 slot 最新 day - zip.meta.day <= R
+keep        = keepByCount || keepByDay
+delete      = !keepByCount && !keepByDay
+```
+
+即“游戏内天数”和“存档数”任一满足就保留，两个都不满足才删除。
+`slot` 的最新 day 取该 slot 所有 zip 中最大的 `meta.day`，不使用其他 slot 的天数。
+
+#### 枚举与删除
+
+- 用 `ListModDataFiles("storehand")` 列出 `scriptsets/*.zip`；
+- 读每个 zip 的 `meta.txt`（只读一个 entry），按 `slot` 过滤；
+- 当前 slot 的排序按 `meta.created` 倒序（ID 也带时间前缀）；最新 day 取有效 meta 的最大 `day`；
+- `meta.txt` 缺失/损坏的 zip **不参与删除**，记警告并保留（无法证明它过期）；
+- 删除用 `DeleteModDataFile("storehand", "scriptsets/<id>.zip")`；
+- 不调用 `SaveFiles`，不枚举游戏存档目录，不需要 `files`。
+
+#### 安全性说明
+
+- 游戏自身保留“当前档 + N-1 份历史档”；我们保留 2N，任何仍被正常存档引用的快照
+  都应落在这个窗口内。
+- 失败保存可能留下没有 `.es3` 引用的孤儿 zip；它们会被 2N 窗口逐步清掉。
+- 这是**保守的保留窗口**，不是精确引用计数。若玩家手动把游戏外备份的极旧 `.es3`
+  放回存档目录，其快照可能已被清掉；文档需说明。
+- 清理只删 zip，不删 `runtime/`，不影响当前编辑内容。
+
+### 2.7 编码与文件规则
+
+- 运行时读取兼容 UTF-8 BOM；进入编辑器前剥掉 BOM。
+- 运行时写入 UTF-8 无 BOM；保留玩家换行，不主动改写。
+- zip 内 entry 写入 UTF-8 无 BOM；读取兼容 BOM。
 - 只管理 `.pssh`，扁平目录，不支持子目录。
 - 文件名由玩家输入；自动补 `.pssh`；最多 64 字符。
 - 拒绝路径分隔符、`..`、以点开头、Windows 非法字符、保留设备名。
 - 同名：运行时目录内拒绝新建；导入时同名需确认覆盖/改名。
 - 排序：脚本名字典序（ordinal）。
-- 删除：二次确认；只删运行时目录文件；快照不动。下次游戏存档时新快照自然不含它。
+- 删除：二次确认；只删运行时目录文件；zip 快照不动。下次游戏存档时新 zip 自然不含它。
 
-### 2.7 迁移与旧数据
+### 2.8 迁移与旧数据
 
 - v1.6 的 `slots/<saveSlotId>/scripts/` 只作为**旧数据**保留，不再直接参与新逻辑。
 - 当前档首次载入且没有 `scriptSetId` 时，可以把旧 slot 目录导入运行时目录一次；
   历史档不自动导入，避免把当前 slot 的脚本复制进每个旧档。
 - `Mods/Storehand/scripts/` 仍不参与游戏内读取；开发构建的示例播种逻辑除外。
-- 旧快照目录不自动删除。
+- v1.7 的目录式快照从未实现，不需要迁移；若存在旧 `scriptsets/<id>/` 目录，忽略并保留。
 
-### 2.8 非目标与已知限制
+### 2.9 非目标与已知限制
 
-- **不做快照清理**：旧 `scriptsets/<id>/` 会累积；清理需要知道哪些存档文件还存在，
-  而零能力下没有合法的存档枚举接口，见 §12。
+- 清理是保留窗口，不是精确引用计数；见 §2.6。
 - 不自动监听文件系统；外部改动必须点“刷新”。
-- 存档失败时可能留下孤儿快照（新 ID/目录已写、`.es3` 未写成）；无清理机制下接受。
+- 存档失败时可能留下孤儿 zip（新 ID/zip 已写、`.es3` 未写成）；由后续清理逐步移除。
 - 不用 `SaveFiles`、不用 `files` 能力、不直接访问游戏存档目录。
+- `ZipArchive` 的可用性基于当前游戏版本验证；游戏升级后需重跑玩家构建扫描探针。
 
 ---
 
@@ -332,12 +445,12 @@ EndOfDayUIManager 闭包
   2. 游戏内点“刷新”；
   3. 重新读运行时目录，重建列表和内存；
   4. 下次游戏存档时生成新快照。
-- 载入存档会**覆盖**运行时目录；未游戏存档的编辑/导入内容会丢。这是 v1.7 的明确语义：
+- 载入存档会**覆盖**运行时目录；未游戏存档的编辑/导入内容会丢。这是 v1.8 的明确语义：
   **只有游戏存档才是真正的保存。**
 - 删除：
   1. 点删除 → 二次确认弹窗，说明删除哪个脚本；
   2. 弹窗内点“删除”才真正删除；取消不动；
-  3. 只删运行时目录文件，`scriptsets/` 中的旧快照不动。
+  3. 只删运行时目录文件，`scriptsets/` 中的 zip 快照不动。
 - 删除后重新编译；如果当前选择消失，选第一个或空。
 
 ### 3.4 刷新
@@ -551,11 +664,15 @@ EndOfDayUIManager 闭包
 - 当前存档的脚本集合由存档内 `modData.scriptSetId` 决定，不再只看 `saveSlotId`。
 - 载入存档（当前档或历史档）时，`ScriptStore` 必须：
   - 重置内存缓存；
-  - 按该存档自己的 `scriptSetId` 把快照覆盖到 `runtime/scripts/`；
-  - 无 ID 的当前档可从旧 `slots/<slot>/scripts/` 迁移一次；无 ID 的历史档不读旧 slot 目录。
+  - 按该存档自己的 `scriptSetId` 把 zip 快照覆盖到 `runtime/scripts/`；
+  - 无 ID 的当前档可从旧 `slots/<slot>/scripts/` 迁移一次；无 ID 的历史档不读旧 slot 目录；
+  - zip 缺失/损坏时清空运行时并记警告，不猜测旧内容。
 - 切换存档后，旧存档的脚本不能混入新存档；运行时目录是共享的，因此必须在载入时覆盖。
 - 无存档：只显示提示；不读任何脚本。
-- 存档被删除/移动：`scriptsets/<id>` 不自动删除；清理方案见 §12。
+- 快照清理只发生在当前 slot 游戏存档之后：
+  - 只删除当前 slot 中超出 `2×N` 窗口的 zip；
+  - 其他 slot 的 zip 一律不动；那些 slot 的旧 zip 会在该 slot 下次游戏存档后自行清理；
+  - 当前载入的 zip 永远保留。
 - 现有 `Mods/Storehand/scripts/` 不再加载；首次打开菜单提示：
   “如需继续使用旧脚本，请把它们复制到运行时目录（<路径>），然后点刷新”。
 
@@ -616,10 +733,10 @@ EndOfDayUIManager 闭包
 
 | ID | 问题 | 选项 | 建议 | 你的决定 |
 |---|---|---|---|---|
-| D0 | 存储方案 | S1-M / v1.7 运行时+快照 | **v1.7**：运行时工作副本 + 每存档快照 + `scriptSetId` | 已确认（v1.7） |
-| D1 | 存档侧路径 | 按 slot / 按快照 ID | `runtime/scripts/` + `scriptsets/<scriptSetId>/scripts/` | 已确认（v1.7） |
+| D0 | 存储方案 | S1-M / v1.8 运行时+快照 | **v1.8**：运行时工作副本 + 每存档 zip 快照 + `scriptSetId` | 已确认（v1.8） |
+| D1 | 存档侧路径 | 按 slot / 按快照 ID | `runtime/scripts/` + `scriptsets/<scriptSetId>.zip` | 已确认（v1.8） |
 | D2 | 是否读全局目录 | 读 / 不读 | **不读** | 已确认 |
-| D3 | 跨存档分享 | 游戏内导出 / 玩家手动复制 | **运行时目录 + 刷新** | 已确认（v1.7） |
+| D3 | 跨存档分享 | 游戏内导出 / 玩家手动复制 | **运行时目录 + 刷新** | 已确认 |
 | D4 | 同名优先级 | 无 / 有 | **无**（单目录） | 已确认 |
 | D5 | 刷新按钮 | 有 / 无 | **有** | 已确认 |
 | D6 | 读 BOM / 写无 BOM | 是 / 否 | **是** | 已确认 |
@@ -639,7 +756,8 @@ EndOfDayUIManager 闭包
 | D20 | 开发者命令实现 | 本期保留但不可达 / 移除 | **从 脚本管理器移除；玩家构建不引用 QC** | 已确认 |
 | D21 | 玩家构建是否去掉 `files` | 拆开发自检 / 保留 | **拆（A）** | 已确认 |
 | D22 | 打开快捷键 | 硬编码 `I` / 游戏原生可改绑 | **原生 `KeyBindHelper`，默认 I，可改绑** | 已确认（P0 验证技术可行性） |
-| D23 | 旧快照清理 | 自动清理 / 不清理 | **暂不清理**；零能力下无法枚举存档文件，方案待定（§12） | 待定 |
+| D23 | 快照清理 | 精确引用 / 保守窗口 / 不清理 | **只清当前 slot；存档后；`2×N` 窗口；当前快照永留** | 已确认（v1.8） |
+| D24 | 快照格式 | 目录 + pssh / 单 JSON / 单 zip | **单 zip**（`ZipArchive` + `MemoryStream`，玩家构建验证通过） | 已确认（v1.8） |
 
 ---
 
@@ -649,14 +767,15 @@ EndOfDayUIManager 闭包
 
 > 这里只写“要做什么”，不写实现代码。确认后按顺序执行。
 
-#### A. 存储层（v1.7 修订）
+#### A. 存储层（v1.8 修订）
 
 | 文件 | 动作 |
 |---|---|
-| `src/Storehand.Game/Scripts/ScriptStore.cs` | **重做**：`runtime/scripts` 工作副本 + `scriptsets/<id>/scripts` 快照；`scriptSetId` 读写；载入时快照覆盖运行时；编辑自动写运行时；`OnGoingSleepLate` 生成新 ID 并复制快照；BOM/名称校验 |
+| `src/Storehand.Game/Scripts/ScriptStore.cs` | **重做**：`runtime/scripts` 工作副本 + `scriptsets/<id>.zip` 快照；`scriptSetId` 读写；zip 打包/解包（`ZipArchive` + `MemoryStream`，禁止 `ZipFile`）；载入时快照覆盖运行时；编辑自动写运行时；`OnGoingSleepLate` 生成新 ID 并写 zip；记录 `meta.txt`（slot/day/created）；BOM/名称校验 |
+| `src/Storehand.Game/Scripts/ScriptStore.Cleanup.cs`（或同文件） | **新增**：`OnWakingUpLate` 后只清当前 slot；`R=2×N`；最新 R 份或最近 R 个游戏日任一满足即保留；当前快照永留；删除 zip 用 `DeleteModDataFile` |
 | `src/Storehand.Game/Scripts/ScriptLoader.cs` | **改**：从 `ScriptStore` 列/读运行时脚本；玩家构建去除 `File`/`Directory`（示例播种仅保留在 `#if STOREHAND_DEV_BUILD`） |
 | `src/Storehand.Game/Scripts/ScriptRuntime.cs` | **改**：增加 `LastResults`、`Reload(out results)`；按脚本过滤的 `TriggerTestEvent(scriptName)`；从运行时内存/文件加载 |
-| `src/Storehand.Game/StorehandMod.cs` | **改**：`OnGameLoadedInit` 重置脚本缓存；`OnGoingSleepLate` 提交快照（必须在 `SaveGame` 前）；预留 `OnWakingUpLate` 做清理 |
+| `src/Storehand.Game/StorehandMod.cs` | **改**：`OnGameLoadedInit` 重置脚本缓存；`OnGoingSleepLate` 提交 zip（必须在 `SaveGame` 前）；`OnWakingUpLate` 执行清理 |
 | `src/Storehand.Game/Paths.cs` | **改**：`selftest.request` / 报告方法用 `#if STOREHAND_DEV_BUILD` 包住；玩家构建不引用 `File` |
 
 #### B. 脚本管理器
@@ -718,7 +837,7 @@ EndOfDayUIManager 闭包
 | 期 | 内容 | 备注 |
 |---|---|---|
 | P0 | 静态核实 ModHelper API/递归列表/BOM、`PlayerStore.saveSlotId`、无存档/切档；核对现有 `test` 事件；核实 `OnGoingSleepLate` 在 `SaveGame` 之前的时序、`scriptSetId` 写入；**核实 `KeyBindHelper` 能否加入新绑定并显示在按键设置/保存** | 不操作游戏 |
-| P1 | 存储层（v1.7 A）：运行时目录 + 快照 + ID；移除保存语义 | 纯逻辑可单测 |
+| P1 | 存储层（v1.8 A）：运行时目录 + zip 快照 + ID + 清理；移除保存语义 | 纯逻辑可单测 |
 | P2 | 脚本管理器（B）+ 窗口拖动/位置持久化 + 可改绑快捷键 | 不暂停 |
 | P3 | `test` 按脚本过滤（C） | 一次点击一次 |
 | P4 | 编译消息 i18n（D） | 同步改测试 |
@@ -736,7 +855,7 @@ EndOfDayUIManager 闭包
 | M5 | 新建带 `-- lang:` 头；名称校验；重名拒绝 |
 | M6 | 编辑、复制粘贴、长脚本滚动正常；写运行时无 BOM；不依赖游戏内 IME |
 | M7 | 有 BOM 的脚本能正常读取并在编辑器显示 |
-| M8 | 载入存档时按 `scriptSetId` 把快照覆盖到运行时；不同存档/历史档互不串脚本 |
+| M8 | 载入存档时按 `scriptSetId` 把 zip 快照覆盖到运行时；不同存档/历史档互不串脚本 |
 | M9 | 删除二次确认；删除后列表/编辑器/块数更新 |
 | M10 | 刷新能同步运行时目录的外部新增/修改/删除；以磁盘为准，不再弹脏确认 |
 | M11 | 测试只影响当前脚本；两个脚本都有 test 时互不影响 |
@@ -750,29 +869,55 @@ EndOfDayUIManager 闭包
 | M19 | 标题栏可拖动；关闭后重开/重启后位置保持 |
 | M20 | 位置在屏幕外或分辨率变化后，标题栏仍有可拖动区域；不要求完整回到屏幕内 |
 | M21 | 打开快捷键在游戏按键设置中可见、可改绑；改绑后菜单按新键打开；菜单底部显示当前键名 |
+| M22 | 游戏存档生成单个 `scriptsets/<id>.zip`；玩家构建无 `files` 时 zip 写入/读取正常；无快照空目录 |
+| M23 | 载入 zip 时校验 `meta.txt` 与 `scripts/*.pssh`；损坏/缺 entry 时清空运行时（不混入上一个存档）并报错 |
+| M24 | 清理只在当前 slot 游戏存档后发生；只删当前 slot 超出 `2×N` 的 zip；其他 slot 不变；当前快照永远保留 |
+| M25 | 清理后“最新 R 份或最近 R 个游戏日”任一满足的 zip 都保留；两个都不满足才删除 |
 
 ---
 
 ## 12. 风险与开放问题
 
-1. **旧快照清理（未决）**：`scriptsets/<id>/` 会随每次游戏存档累积。
-   零能力下不能枚举/判断存档文件是否还存在：`SaveFiles` 全部是 `[ModRestricted]`，
-   调用会引入 `files` 能力；`ModHelper` 只能看到自己的 ModData 目录。
-   可选方向见下方“清理候选”，本期不做。
-2. **运行时覆盖语义**：载入存档必须用该存档快照覆盖 `runtime/scripts/`；
+### 12.1 清理方案（v1.8 已定）
+
+- **范围**：只清理当前 slot 的 zip；其他 slot 一律不动。其他 slot 的旧 zip
+  会在该 slot 下次游戏存档后自行清理。
+- **时机**：`OnWakingUpLate`，即 `SaveGame()` 完成、历史裁剪完成之后；不在载入/打开菜单时清理。
+- **窗口**：`N = EmporiumOption.SaveHistoryDays`（1..10，默认 3），`R = 2 × N`。
+- **判定**：对当前 slot 的 zip，
+  - `keepByCount`：在最新 R 份之内；
+  - `keepByDay`：当前 slot 最新 day - 该 zip 的 `meta.day <= R`；
+  - 两者任一满足即保留，两个都不满足才删除。
+- **当前快照**：当前载入的 `scriptSetId` 永远保留，即使超出窗口。
+- **实现**：`ListModDataFiles` 枚举 `scriptsets/*.zip`，读 `meta.txt` 的 `slot` 过滤；
+  `DeleteModDataFile` 删除 zip；不需要 `SaveFiles` / `files`。
+- **安全性**：游戏保留“当前档 + N-1 份历史档”；`2N` 是保守余量。
+  清理是保留窗口，不是精确引用计数。
+- **已知边界**：
+  - 保存失败会留下无 `.es3` 引用的孤儿 zip，后续窗口会逐步清掉；
+  - 玩家手动把游戏外备份的极旧 `.es3` 放回存档目录时，其快照可能已被清理；
+  - 其他 slot 的 zip 不会被主动清理，直到该 slot 再次游戏存档；
+  - 被删除的 slot 不会再存档，其 zip 不会被自动清理，需要手动处理。
+
+### 12.2 其他风险
+
+1. **运行时覆盖语义**：载入存档必须用该存档 zip 覆盖 `runtime/scripts/`；
    未游戏存档的编辑/导入会丢。玩家需要理解“只有游戏存档才是真正保存”。
-3. **存档失败留下孤儿快照**：`OnGoingSleepLate` 先生成新 ID/写快照，再 `SaveGame()`；
-   若 `.es3` 写入失败，新快照无存档引用。无清理机制下会累积。
-4. **自动保存与外部导入的竞态**：编辑自动写运行时；玩家把文件复制进运行时后点刷新，
+2. **zip 损坏/半写**：`WriteModDataFileBytes` 是整文件写，但存档失败/进程中断仍可能留下坏 zip；
+   读取失败时清空运行时并报错，不猜测旧内容。`meta.txt` 可读时由清理窗口移除；
+   `meta.txt` 也损坏时按“不参与删除”保守保留并告警。
+3. **自动保存与外部导入的竞态**：编辑自动写运行时；玩家把文件复制进运行时后点刷新，
    必须以磁盘为准，不能再用编辑器里的旧内存回写。实现上只在文本实际变化后写，
    并让刷新丢弃未落盘草稿。
-5. **旧数据迁移**：v1.6 `slots/<slot>/scripts/` 只在当前档首次载入且无 `scriptSetId` 时导入一次；
+4. **旧数据迁移**：v1.6 `slots/<slot>/scripts/` 只在当前档首次载入且无 `scriptSetId` 时导入一次；
    历史档不自动导入，避免再次串档。旧 `Mods/Storehand/scripts/` 不参与游戏内读取。
-6. **`ModHelper` 写入 BOM**：`WriteModDataFileText` 内部是 `File.WriteAllText`；
-   需确认产物无 BOM，读取 BOM 兼容由 `File.ReadAllText` 负责。
-7. **`scriptSetId` 写入时机**：必须在 `PlayerStore.SaveGame()` 之前 `SetModData`；
+5. **BOM / zip entry 编码**：运行时读兼容 BOM；运行时和 zip entry 都写 UTF-8 无 BOM；
+   实现时需用 `UTF8Encoding(false)` 并测试中文脚本名。
+6. **`scriptSetId` 写入时机**：必须在 `PlayerStore.SaveGame()` 之前 `SetModData`；
    已核实 `OnGoingSleepLate` 在 `EndNight()` 内、存档之前触发。未来若新增其他存档入口，
    必须重新审计该时序，否则新档拿不到 ID。
+7. **`ZipArchive` 可用性依赖游戏版本**：当前 1.0.1.5 玩家构建验证通过；
+   游戏升级后需重跑扫描探针，确认 `ZipArchive` 未被新扫描规则归为 `files`。
 8. **输入法**：不阻塞；复制粘贴即可。
 9. **不暂停的输入副作用**：游戏仍可能收到菜单里的按键/鼠标；本期接受。
 10. **编译消息改造**：30 处诊断换键 + 参数，现有测试需同步调整。
@@ -788,39 +933,18 @@ EndOfDayUIManager 闭包
 16. **自检适配**：P20/I01 等依赖 `Mods/Storehand/scripts` 的用例需要改成
     运行时目录临时脚本，或只在开发构建中保留测试脚本通道。
 
-### 清理候选（待讨论）
-
-- **A. 不清理**：当前选择；快照随存档次数增长，脚本小的话可接受。
-- **B. 按保留数量粗清理**：读 `EmporiumOption.SaveHistoryDays`，按快照名/创建顺序保留最近 N 份；
-  不需要 `files`，但不知道用户手动删除了哪个存档，可能误删仍被引用的旧快照。
-- **C. 加 `files` 能力**：用 `SaveFiles`/存档目录枚举精确判断哪些 `.es3` 还存在，
-  只删除无引用的 `scriptsets/<id>`；精确但玩家会看到文件能力提示，需重新审核。
-- **D. 手动清理**：提供“清理旧快照”按钮/对话框，列出 `scriptsets/*` 让玩家选择；
-  或只保留最近 N 份。零能力、简单，但不是自动。
-- **E. 引用计数/清单**：在 ModData 维护已见 `scriptSetId`→save 映射；仍无法得知游戏侧删除，
-  只能做提示/手动清理。
-6. **输入法**：不阻塞；复制粘贴即可。
-7. **不暂停的输入副作用**：游戏仍可能收到菜单里的按键/鼠标；本期接受。
-8. **编译消息改造**：30 处诊断换键 + 参数，现有测试需同步调整。
-9. **禁止操作游戏**：开发期间不能启停/点击游戏；游戏内验收等空闲时。
-10. **旧 ConsoleWindow**：从 I 入口移除后，开发命令本期无入口。
-11. **窗口位置持久化**：跨分辨率/多显示器需要夹回；JSON 损坏要回落居中；
-    拖动标题栏不能误触关闭按钮；位置写入失败不能阻塞菜单。
-12. **快捷键改绑**：`KeyBindHelper` 加入新绑定是否会被按键设置界面显示、
-    默认 `I` 是否被保留、冲突检测是否覆盖 MOD 绑定，都需要 P0 验证；
-    验证失败时不硬编码，回到设计会话确认替代方案。
-
----
-
 ## 13. 状态
 
-- **2026-12-13 v1.7 存储方案**：运行时目录 + 存档快照 + `scriptSetId` 已定稿，**尚未改代码**。
-  - 待实现：`ScriptStore` 改造、`OnGoingSleepLate` 提交、载入覆盖运行时、移除保存按钮/脏标记/未保存弹窗、刷新重读运行时。
-  - 待定：旧 `scriptsets/<id>` 的清理策略（§12）。
-- **2026-12-12 v1.6 UI**：窗口布局/侧栏/编辑器/弹窗已实机验证；保存按钮、脏标记、未保存弹窗是 v1.6 的旧语义，v1.7 将移除。
+- **2026-12-13 v1.8 存储方案**：运行时目录 + zip 存档快照 + `scriptSetId` + 保守清理已定稿，**尚未改代码**。
+  - 待实现：`ScriptStore` 改造、zip 打包/解包、`OnGoingSleepLate` 提交、`OnWakingUpLate` 清理、载入覆盖运行时、移除保存按钮/脏标记/未保存弹窗、刷新重读运行时。
+  - 清理策略已定：只清当前 slot、存档后、`R=2×N`、当前快照永留（§2.6）。
+- **2026-12-13 zip 扫描器验证**：玩家构建（`<Capabilities />`）中 `ZipArchive` + `MemoryStream`
+  + `ModHelper.*ModDataFileBytes` 通过扫描器与运行时读写；
+  日志 `zip probe ok bytes=173 text=39`、`running=True caps=none`。探针已移除，干净玩家包已恢复。
+- **2026-12-12 v1.6 UI**：窗口布局/侧栏/编辑器/弹窗已实机验证；保存按钮、脏标记、未保存弹窗是 v1.6 的旧语义，v1.8 将移除。
 - D21 选 **A**：玩家构建拆掉开发自检/请求/报告代码，`<Capabilities />`；
   开发构建保留 `files` 和自检。
-- D0–D22 已确认；D23（旧快照清理）待定。
+- D0–D24 已确认。
 - **v1.6 实现完成（2026-12-12 23:45）**：P0、P1、P2、P3、P4、P5 完成；P6 已做自动可验证部分。
   **P2 最终改为游戏原生 CustomUI**（CustomUIManager/CustomUIBuilder，API 参考
   [CUSTOM_UI_API.md](CUSTOM_UI_API.md)），不再使用 IMGUI；
@@ -830,16 +954,16 @@ EndOfDayUIManager 闭包
 - 原生窗口实测（v1.6 玩家构建 + 真实按键/鼠标注入）：
   - 按 I 打开：`[menu] open slot=4 scripts=2`；
   - 截图确认：游戏风格窗口、左栏脚本列表、右侧多行编辑器从首行显示、保存/测试/删除/关闭按钮
-    （按钮布局将在 v1.7 改为“测试/删除”，去掉保存）；
+    （按钮布局将在 v1.8 改为“测试/删除”，去掉保存）；
   - 新建弹窗为原生小窗口，支持关闭 X、名称输入；
-  - 原生标题栏关闭按钮已替换为 `AttemptClose`（v1.6 有未保存修改时先弹确认；v1.7 取消该弹窗）；
+  - 原生标题栏关闭按钮已替换为 `AttemptClose`（v1.6 有未保存修改时先弹确认；v1.8 取消该弹窗）；
   - Tab 键插入 4 个空格（导航事件已临时关闭）；
   - 列表按钮统一 236×36、工具栏按钮 120×36；移除 ">" 选中前缀，选中用按钮底色；
     超长名称用 TMP 实测宽度截断并加 "…"；标题栏固定高度（内容面板定高）；
     编辑器输入框 prefab 无 Scrollbar（实测 `editor scrollbars=0`），暂无滚动条。
   - 位置写入 `ModData/storehand/ui/window.native.json`（与旧 IMGUI 位置文件分离）。
   - 已知限制：TMP_InputField 无法安全做语法高亮；Windows 输入法候选框是系统浮层。
-- 已落地文件（v1.6；v1.7 将重做 `ScriptStore` 并改 `ScriptMenuWindow`）：
+- 已落地文件（v1.6；v1.8 将重做 `ScriptStore` 并改 `ScriptMenuWindow`）：
   - `ScriptStore.cs`（v1.6：按 slot 的 ModData 读写/列表/删除/名称校验/BOM 剥离）
   - `ScriptLoader.cs`/`ScriptRuntime.cs`（改读 ModData；`Reload`/`LastResults`/`TriggerTestEvent(name)`）
   - `Menu/MenuText.cs`、`KeyBindHook.cs`、`WindowPlacement.cs`、`ScriptMenuWindow.cs`
@@ -856,6 +980,6 @@ EndOfDayUIManager 闭包
 - 开发自检新增 `menu` 套件（MENU1–MENU5），当前结果 **55 通过 / 0 失败 / 1 跳过（M07）**。
 - 迁移提示已加（列表为空时在左栏常驻显示）；仍非“只首次显示”的严格实现。
 - 旧 IMGUI 实现（MenuSkin.cs）已删除；ScriptMenuWindow 只保留原生 UI。
-- 待办：v1.7 存储改造（§2/§11A）、旧快照清理方案（§12）、原生窗口的按钮/拖动/改绑最终人工验收；
+- 待办：v1.8 存储改造（§2/§11A，含 zip 打包/解包与清理）、原生窗口的按钮/拖动/改绑最终人工验收；
   P6 验收表；语法高亮（TMP 输入框限制）。
 - 注意：开发构建与玩家构建的 capabilities 不同，切换后扫描器会要求重新信任（本次切回玩家版后开发版被拒载）。

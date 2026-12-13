@@ -329,6 +329,53 @@ childAlignment        = 传入的 TextAnchor
 推论：子控件的尺寸由 `LayoutElement` 决定 → 用 `SetPreferredSize` / `SetFixedWidth` / `SetFlexible`
 或直接 `b.Last.SetPreferredSize(w,h)`；不设就取预制体自身尺寸。
 
+### 4.6 `TMP_InputField` 自身就是 `ILayoutElement`：正文会反向撑高父布局
+
+`AddInput` 生成的输入框根节点上不只有 uGUI 的 `LayoutElement`；`TMP_InputField`
+本身也实现了 `ILayoutElement`。反编译 `Unity.TextMeshPro.dll` 得到的取值：
+
+| 成员 | 取值 | 备注 |
+|---|---|---|
+| `layoutPriority` | `1` | 与 `LayoutElement` 的默认值**相同** |
+| `preferredHeight` | `m_TextComponent.preferredHeight + 视口上下偏移 + m_LayoutGroup.padding.vertical` | 随正文字数线性增长 |
+| `flexibleHeight` | `-1` | 不会自己吸收剩余空间 |
+| `minHeight` | `0` | |
+
+uGUI 的 `LayoutUtility.GetLayoutProperty` 在优先级相同时取**较大值**（反编译 IL：
+`priority > maxPriority` 才替换来源，`priority == maxPriority` 时只保留更大的属性值），所以：
+
+```csharp
+editor.SetPreferredSize(640f, 360f);   // LayoutElement.preferredHeight = 360
+```
+
+**并不能固定输入框高度**。正文一多，`TMP_InputField.preferredHeight` 会超过 360，
+成为父 `VerticalLayoutGroup` 看到的有效 preferred height。
+
+更关键的是 `LayoutGroup.SetChildrenAlongAxis` 在**总 preferred 超过容器高度**时，
+并不是只压缩可伸缩项，而是对每个子项统一执行：
+
+```csharp
+minMaxLerp = Mathf.Clamp01((size - totalMin) / (totalPreferred - totalMin));
+childSize  = Mathf.Lerp(min, preferred, minMaxLerp) + flexible * multiplier;
+```
+
+于是标题行、按钮行、状态行都会按同一个 `minMaxLerp` 向自己的 `minHeight` 收缩。
+如果这些行只调了 `SetPreferredSize` 而没设 `minHeight`，`minHeight` 实际是 0，
+就会看到“标题栏和按钮栏被压扁”。
+
+修复原则（`ScriptMenuWindow.BuildRightColumn` 已采用）：
+
+1. 输入框根节点的 `LayoutElement.layoutPriority` 提到 **2**，压过 `TMP_InputField`（1）：
+   高度只认 `preferredHeight = 360` / `flexibleHeight = 1`，正文再长也只在自己的矩形里滚动。
+2. 固定高度的行给内容控件同时设 `minHeight = preferredHeight`
+   （标题 26、按钮 40、状态 44）。这样该行的 `LayoutGroup` 算出的 min 与 preferred 相等，
+   父布局再挤也挤不动。
+3. 可伸缩的编辑器设一个 `minHeight`（例如 160）；窗口异常变小时先压它，不压按钮/状态栏。
+
+> 通用结论：凡是把 `AddInput` 放进 `BeginColumn` / `BeginPanel` 并希望固定高度的场景，
+> 都要处理这条冲突；只写 `SetPreferredSize` 不够。TMP 的 `flexibleHeight` 返回 `-1`，
+> 也是为什么必须显式设 `flexibleHeight = 1` 输入框才会吸收剩余高度。
+
 ---
 
 ## 5. `CustomUIWindow`
@@ -733,6 +780,11 @@ CustomUIDebugPanel.Remove("storehand");
     如果外层套了 `CanvasGroup` 且 `blocksRaycasts = false`，提示不会触发。
 13. **`ScrollView` 兜底**：预制体缺 `ScrollRect`/`content` 时只报错并退化，元素会直接排在滚动视图根上。
 14. **场景卸载不会关窗**：`OnSceneUnloaded` 只 `PruneDeadWindows()`；跟场景绑定的 mod 窗口要自己关。
+15. **`AddInput` 的高度不是 `SetPreferredSize` 说了算**：`TMP_InputField` 本身是
+    `ILayoutElement`（priority 1、`preferredHeight` 随正文增长），详见 §4.6。
+    放进固定高度的 `BeginPanel`/`BeginColumn` 时，必须把根节点 `LayoutElement`
+    的 `layoutPriority` 提到 2，并给相邻固定行设 `minHeight = preferredHeight`，
+    否则正文一长就会把标题/按钮栏一起压扁。
 
 ---
 

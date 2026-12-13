@@ -240,6 +240,31 @@ namespace Storehand.Menu
             }
         }
 
+        private static LayoutElement EnsureLayout(GameObject target)
+        {
+            if (target == null) return null;
+            LayoutElement layout = target.GetComponent<LayoutElement>();
+            if (layout == null) layout = target.AddComponent<LayoutElement>();
+            return layout;
+        }
+
+        /// <summary>
+        /// VerticalLayoutGroup shrinks every child towards its min height when the sum of
+        /// preferred heights exceeds the panel (LayoutGroup.SetChildrenAlongAxis uses
+        /// Mathf.Lerp(min, preferred, minMaxLerp)). Giving the row contents
+        /// minHeight == preferredHeight makes the row's computed min and preferred height
+        /// equal, so a long editor text cannot squeeze the title or button rows.
+        /// </summary>
+        private static void PinHeight(CustomUIElement element, float height)
+        {
+            if (element == null) return;
+            LayoutElement layout = EnsureLayout(element.root);
+            if (layout == null) return;
+            layout.minHeight = height;
+            layout.preferredHeight = height;
+            layout.flexibleHeight = 0f;
+        }
+
         private void BuildLeftColumn(CustomUIBuilder b)
         {
             b.BeginPanel(272f, 540f, TextAnchor.UpperLeft, 8f, 6f, "leftPanel");
@@ -287,16 +312,18 @@ namespace Storehand.Menu
         {
 
             b.BeginPanel(660f, 540f, TextAnchor.UpperLeft, 8f, 8f, "rightPanel");            
-            b.BeginRow(16f, TextAnchor.MiddleLeft);            
+            b.BeginRow(16f, TextAnchor.MiddleLeft);
             _selectionLabel = b.AddLabel(CurrentName() ?? "", "selectedName").Last;
             if (_selectionLabel != null) {
                 _selectionLabel.SetPreferredSize(500f, 26f);
+                PinHeight(_selectionLabel, 26f);
             }
             _dirtyLabel = b.AddLabel(MenuText.Dirty, "dirty").Last;
             if (_dirtyLabel != null)
             {
                 _dirtyLabel.SetTextColor(new Color(1f, 0.72f, 0.35f));
                 _dirtyLabel.SetVisible(_dirty);
+                PinHeight(_dirtyLabel, 26f);
             }
             b.End();
 
@@ -314,8 +341,22 @@ namespace Storehand.Menu
                 {
                     _editor.input.textComponent.enableWordWrapping = false;
                 }
-                _editor.SetPreferredSize(640f, 360f);
-                _editor.SetFlexible(1f, 0f);
+                LayoutElement editorLayout = EnsureLayout(_editor.root);
+                if (editorLayout != null)
+                {
+                    // TMP_InputField implements ILayoutElement too: layoutPriority 1 and
+                    // preferredHeight = viewport + textComponent.preferredHeight. With equal
+                    // priority LayoutUtility picks the larger value, so the text height leaks
+                    // into the panel and squeezes its siblings. Priority 2 makes this
+                    // LayoutElement the only height source; the input keeps scrolling inside
+                    // its fixed rect.
+                    editorLayout.minHeight = 160f;
+                    editorLayout.preferredWidth = 640f;
+                    editorLayout.preferredHeight = 360f;
+                    editorLayout.flexibleWidth = 1f;
+                    editorLayout.flexibleHeight = 1f;
+                    editorLayout.layoutPriority = 2;
+                }
                 Scrollbar[] bars = _editor.root.GetComponentsInChildren<Scrollbar>(true);
                 ShLog.Info("editor scrollbars=" + bars.Length);
                 //if (bars.Length > 0) _editor.input.verticalScrollbar = bars[0];
@@ -326,23 +367,32 @@ namespace Storehand.Menu
             b.AddSpace(6f);
             b.BeginRow(8f, TextAnchor.MiddleLeft);
             b.AddButton(MenuText.Save, () => SaveCurrent(true), "save");
-            PadText(b.Last);
-            b.Last.SetPreferredSize(110f, 40f);
+            SizeButton(b.Last, 110f, 40f);
             b.AddButton(MenuText.Test, TestCurrent, "test");
-            PadText(b.Last);
-            b.Last.SetPreferredSize(110f, 40f);
+            SizeButton(b.Last, 110f, 40f);
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Delete, RequestDelete, "delete");
-            PadText(b.Last);
-            b.Last.SetPreferredSize(110f, 40f);
+            SizeButton(b.Last, 110f, 40f);
             b.AddButton(MenuText.Close, AttemptClose, "close");
-            PadText(b.Last);
-            b.Last.SetPreferredSize(90f, 40f);
+            SizeButton(b.Last, 90f, 40f);
             b.End();
 
             b.AddSpace(4f);
             _status = b.AddLabel("", "status").Last;
-            if (_status != null) _status.SetPreferredSize(660f, 44f);
+            if (_status != null)
+            {
+                _status.SetPreferredSize(660f, 44f);
+                PinHeight(_status, 44f);
+                LayoutElement statusLayout = EnsureLayout(_status.root);
+                if (statusLayout != null)
+                {
+                    // Same reason as the editor: a long status line must not grow the
+                    // row and push the panels around.
+                    statusLayout.layoutPriority = 2;
+                    statusLayout.preferredWidth = 660f;
+                    statusLayout.flexibleWidth = 0f;
+                }
+            }
             b.End();
         }
 

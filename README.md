@@ -4,7 +4,7 @@
 玩家用 `.pssh` 脚本描述「在什么游戏事件、满足什么条件时，把哪些物品从哪个容器搬到哪个容器」；
 MOD 负责解析脚本、订阅游戏事件、选择物品/容器并调用游戏原生搬运逻辑。
 
-- 语言规范：**v0.39**（见 [docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md)）
+- 语言规范：**v0.40**（见 [docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md)）
 - 模块 ID：`storehand`
 - 脚本扩展名：`.pssh`
 - 脚本管理器默认快捷键：`I`（可在游戏按键设置中改绑）
@@ -68,7 +68,7 @@ ps-storage-task/
 ### 运行时位置（不在仓库内）
 
 - MOD 安装目录：`<游戏>/Mods/Storehand/`
-  - 运行时文件：`manifest.xml`（来自 `mod/manifest.xml` 或 `mod/manifest.dev.xml`）、`Storehand.dll`、`Storehand.Core.dll`
+  - 运行时文件：`manifest.xml`（来自 `mod/manifest.xml` 或 `mod/manifest.dev.xml`）、`Storehand.dll`、`Storehand.Core.dll`、`config/`（场景与根别名）
   - dev build 额外有：`scripts/`、`selftest.request[.done]`、`graphdump.request[.done]`、`graphdump.json`
 - 脚本数据目录：`ModData/storehand/`
   - 运行时工作副本：`runtime/scripts/<name>.pssh`
@@ -88,11 +88,11 @@ ps-storage-task/
 
 | 文档 | 内容 | 使用建议 |
 |---|---|---|
-| [docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md) | 脚本语言说明书 **v0.39**：语法、语义、事件、地址、选择器、执行模型 | **语言唯一事实来源**；改脚本/语言实现前必读 |
+| [docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md) | 脚本语言说明书 **v0.40**：语法、语义、事件、地址、选择器、执行模型 | **语言唯一事实来源**；改脚本/语言实现前必读 |
 | [docs/PROVIDER_SPEC.md](docs/PROVIDER_SPEC.md) | 字段 provider 规范 v0.2：内置字段与扩展方式 | 改条件字段/provider 时读 |
 | [docs/DEV_TEST_PLAN.md](docs/DEV_TEST_PLAN.md) | 开发分块、测试门禁、实机 harness 设计 | 改代码前确认测试边界；其中 v0.30 迁移进度属历史章节 |
 | [docs/SCRIPT_MANAGER_DESIGN.md](docs/SCRIPT_MANAGER_DESIGN.md) | 脚本管理器 v1.8：UI、运行时目录、zip 快照、保存拦截 | 改菜单/脚本存储时读 |
-| [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) | v0.39 实机验收报告与环境/复现命令 | 需要验收基线时读 |
+| [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) | v0.40 根寻址增量验收及 v0.39 实机验收报告与环境/复现命令 | 需要验收基线时读 |
 | [docs/GAME_ENUM_MAP.md](docs/GAME_ENUM_MAP.md) | 游戏根容器、枚举、别名与场景对象对照 | 写/改根与选择器时核对 |
 | [docs/CUSTOM_UI_API.md](docs/CUSTOM_UI_API.md) | 游戏 CustomUI 组件族结构参考（1.0.1.5） | 改游戏 UI 集成时读 |
 | [docs/PLAN.md](docs/PLAN.md) | 早期实施计划 v0.1（2026-12-11 移入 docs） | 游戏 API 核实结论 §1/§4.1、解析器选型 §7、风险 §10 仍有参考价值；§5/§6/§9 已被取代 |

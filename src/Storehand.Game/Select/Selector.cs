@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Storehand.Core.Select;
 using Storehand.Game;
+using RootNames = Storehand.Core.Lang.RootNames;
 
 namespace Storehand.Select
 {
@@ -28,49 +29,111 @@ namespace Storehand.Select
             RebuildRoots();
         }
 
-        /// <summary>Appendix F: Chinese root names map to the internal root keys.</summary>
-        private static readonly Dictionary<string, string> RootAliases = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            { "随身", "inv" }, { "后台", "back" }, { "后仓", "back" }, { "柜台", "back_counter" }, { "前台", "front" },
-            { "单据", "doc" }, { "展示柜", "showcase" }, { "垃圾桶", "trash" }, { "暗格", "hidden" },
-            { "已售", "sold" }, { "自动售货机", "vending_machine" }, { "自动售水机", "vending_fountain" },
-            { "大垃圾桶", "trashcan" }, { "下水道", "drain" }, { "水龙头", "faucet" },
-            { "磁带机", "cassette_player" }, { "集市左侧", "bazar_left" },
-            { "交换缓冲", "swap_buffer" }, { "通宵区", "afterhours" }
-        };
+        private string[] _scene = new string[0];
+        private readonly Dictionary<string, GameInventory> _slots = new Dictionary<string, GameInventory>();
 
-        public IReadOnlyDictionary<string, GameInventory> Roots
-        {
-            get { return _roots; }
-        }
+        public IReadOnlyDictionary<string, GameInventory> Roots => _roots;
+        public bool Active => _scene.Length != 0;
 
-        public void RebuildRoots()
+        public void RebuildRoots() => BindScene(RootRegistry.Current());
+
+        internal void BindScene(string[] scene)
         {
+            _bareKinds.Clear();
             _roots.Clear();
-            EmporiumEntry e = EmporiumEntry.Instance;
-            if (e == null) return;
-            Add("inv", e.invElement);
-            Add("back", e.backInvinvElement);
-            Add("back_counter", e.backInvinvElementCounter);
-            Add("front", e.frontInvinvElement);
-            Add("doc", e.docInvElement);
-            Add("showcase", e.showcaseElement);
-            Add("trash", e.trashInvElement);
-            Add("hidden", e.hiddenElement);
-            Add("sold", e.soldElement);
-            Add("vending_machine", e.vendingMachineElement);
-            Add("vending_fountain", e.vendingFountainElement);
-            Add("trashcan", e.trashcanInvElement);
-            Add("drain", e.drainInvElement);
-            Add("faucet", e.faucetElement);
-            Add("cassette_player", e.cassettePlayerElement);
-            Add("bazar_left", e.bazarLeftinvElement);
-            Add("swap_buffer", e.swapBufferElement);
+            _slots.Clear();
+            _scene = scene;
+            if (!Active) return;
+            var e = EmporiumEntry.Instance;
+            foreach (string name in _scene)
+            {
+                switch (name)
+                {
+                    case "inv": Add(name, e.invElement); break;
+                    case "back": Add(name, e.backInvinvElement); break;
+                    case "front": Add(name, e.frontInvinvElement); break;
+                    case "showcase": Add(name, e.showcaseElement); break;
+                    case "hidden": Add(name, e.hiddenElement); break;
+                    case "ground": Add(name, e.afterhourInventory); break;
+                    case "pocket1": Add(name, e.afterhourPocketSlotInvLeft); break;
+                    case "pocket2": Add(name, e.afterhourPocketSlotInvRight); break;
+                    case "backpack_slot": Add(name, e.afterhourPocketSlotInvBackpack); break;
+                    case "doc": _slots[name] = e.docInvElement; break;
+                    case "trashbin": _slots[name] = e.trashInvElement; break;
+                    case "vending_machine": _slots[name] = e.vendingMachineElement; break;
+                    case "vending_fountain": _slots[name] = e.vendingFountainElement; break;
+                    case "cassette_player": _slots[name] = e.cassettePlayerElement; break;
+                    case "faucet": _slots[name] = e.faucetElement; break;
+                    case "drain": _slots[name] = e.drainInvElement; break;
+                }
+            }
         }
 
         private void Add(string name, GameInventory inventory)
         {
             if (inventory != null) _roots[name] = inventory;
+        }
+
+        internal GameItem Fixture(string name)
+        {
+            if (name == null || !_slots.TryGetValue(name, out var slot) || slot?.childItems == null ||
+                slot.childItems.Count == 0) return null;
+            return slot.childItems[0];
+        }
+
+        internal static bool Owned(GameItem item) => item != null && item.IsTag("IS_OWNED_TAG");
+
+        private List<GameInventory> Root(string name, string pane = null)
+        {
+            var result = new List<GameInventory>();
+            if (!Active) return result;
+            if (name == "default") return DefaultRoots();
+            if (name == "backpack") return Backpacks();
+            if (name == "counter")
+            {
+                AddUnique(result, Root("back"));
+                AddUnique(result, Root("front"));
+            }
+            else if (_roots.TryGetValue(name, out var direct)) result.Add(direct);
+            else if (RootNames.Hidden(name))
+            {
+                if (_slots.TryGetValue(name.Substring(0, name.Length - 5), out var slot) && slot != null)
+                    result.Add(slot);
+            }
+            else if (name != "faucet" && name != "drain")
+                AddUnique(result, PanesOf(Fixture(name), pane));
+            return result;
+        }
+
+        private List<GameInventory> BaseRoots()
+        {
+            var result = new List<GameInventory>();
+            foreach (string name in _scene)
+                if (name != "backpack" && name != "default") AddUnique(result, Root(name));
+            return result;
+        }
+
+        private List<GameInventory> Backpacks()
+        {
+            var result = new List<GameInventory>();
+            var roots = Root("backpack_slot");
+            AddUnique(roots, BaseRoots());
+            var seen = new HashSet<GameInventory>();
+            foreach (var inventory in roots) FindBags(inventory, seen, result, 0);
+            return result;
+        }
+
+        private static void FindBags(GameInventory inventory, HashSet<GameInventory> seen,
+                                     List<GameInventory> result, int depth)
+        {
+            if (inventory == null || depth > 32 || !seen.Add(inventory) || inventory.childItems == null) return;
+            foreach (var item in inventory.childItems)
+            {
+                if (!Owned(item) || item.contentWindow == null) continue;
+                var children = PanesOf(item, null);
+                if (item.IsTag("BACKPACK_TAG")) AddUnique(result, children);
+                foreach (var child in children) FindBags(child, seen, result, depth + 1);
+            }
         }
 
         // ---------------------------------------------------------- resolve
@@ -81,35 +144,13 @@ namespace Storehand.Select
             if (addresses == null) return result;
             foreach (AddressSpec address in addresses)
             {
-                if (address == null || address.Name == null) continue;
-                if (!string.IsNullOrEmpty(address.Pane))
-                {
-                    List<GameItem> owners = ResolveItems(address.Name);
-                    var panes = new List<GameInventory>();
-                    for (int i = 0; i < owners.Count; i++)
-                    {
-                        panes.AddRange(PanesOf(owners[i], address.Pane));
-                    }
-                    if (panes.Count == 0)
-                    {
-                        if (unresolved != null) unresolved.Add(Describe(address.Name) + "." + address.Pane);
-                    }
-                    else
-                    {
-                        result.AddRange(panes);
-                    }
-                    continue;
-                }
-
-                List<GameInventory> found = ResolveName(address.Name);
-                if (found.Count == 0)
-                {
-                    if (unresolved != null) unresolved.Add(Describe(address.Name));
-                }
-                else
-                {
-                    result.AddRange(found);
-                }
+                if (address?.Name == null) continue;
+                var addr = new Storehand.Core.Lang.Addr { Name = address.Name, Pane = address.Pane };
+                var found = ResolveAddresses(new[] { addr }, null);
+                if (found.Count == 0 && !(address.Name.Kind == NameKind.Bare &&
+                    RootNames.TryResolve(address.Name.Text, out _)))
+                    unresolved?.Add(RootNames.Redact(Describe(address.Name)));
+                AddUnique(result, found);
             }
             return result;
         }
@@ -161,61 +202,51 @@ namespace Storehand.Select
         /// Expands one pane name of a container item. Machinery items expose a panel row whose
         /// panels carry a role (`chill` / `freeze`) and the inventory they show.
         /// </summary>
-        private List<GameInventory> PanesOf(GameItem item, string pane)
+        internal static List<GameInventory> PanesOf(GameItem item, string pane)
         {
             var result = new List<GameInventory>();
-            if (item == null || string.IsNullOrEmpty(pane)) return result;
-
-            PixelWindow window = item.contentWindow;
-            object child = window != null ? (object)window.childElement : null;
-            if (child == null) return result;
-
-            var row = child as MachineryPanelRow;
-            if (row != null)
+            if (item == null || item.contentWindow == null) return result;
+            var child = item.contentWindow.childElement;
+            if (child is MachineryPanelRow row)
             {
-                List<MachineryPanel> panels = null;
-                try
-                {
-                    panels = ModReflect.Get<List<MachineryPanel>>(row, "panels");
-                }
-                catch (Exception e)
-                {
-                    ShLog.Warn("panels " + item.identifier + ": " + e.Message);
-                }
+                var panels = row.Panels;
                 if (panels == null) return result;
-
-                // The panel row's children are the inventories shown in the panels, in order.
-                var inventories = new List<GameInventory>();
-                if (row.children != null)
-                {
-                    for (int i = 0; i < row.children.Count; i++)
-                    {
-                        var inventory = row.children[i] as GameInventory;
-                        if (inventory != null) inventories.Add(inventory);
-                    }
-                }
-
                 for (int i = 0; i < panels.Count; i++)
                 {
-                    MachineryPanel panel = panels[i];
+                    var panel = panels[i];
                     if (panel == null) continue;
-                    if (!MatchesPane(pane, i, panel.role)) continue;
-
-                    GameInventory inventory = null;
-                    if (i < inventories.Count) inventory = inventories[i];
-                    if (inventory == null)
-                    {
-                        try { inventory = ModReflect.Get<PixelElement>(panel, "content") as GameInventory; }
-                        catch (Exception) { /* panel without an inventory */ }
-                    }
-                    if (inventory != null) result.Add(inventory);
+                    if (!string.IsNullOrEmpty(pane) && !MatchesPane(pane, i, panel.role) &&
+                        (panel.label == null || panel.label.GetText() != pane)) continue;
+                    if (panel.content != null) AddPanel(result, panel.content);
+                    else if (row.GetStorage(i) is GameInventory inv) AddUnique(result, new[] { inv });
                 }
-                return result;
             }
-
-            var single = child as GameInventory;
-            if (single != null && MatchesPane(pane, 0, null)) result.Add(single);
+            else if (string.IsNullOrEmpty(pane) || MatchesPane(pane, 0, null))
+                AddPanel(result, child);
             return result;
+        }
+
+        private static void AddPanel(List<GameInventory> result, PixelElement content)
+        {
+            if (content is GameInventory inventory)
+            {
+                if (!result.Contains(inventory)) result.Add(inventory);
+            }
+            else if (content is MachineryTabs tabs)
+            {
+                for (int i = 0; i < tabs.count; i++)
+                {
+                    var tab = tabs.GetTabInventory(i);
+                    if (tab != null && !result.Contains(tab)) result.Add(tab);
+                }
+            }
+            else if (content is MachineryContainer container)
+            {
+                var nodes = new List<GraphNodeStorage>();
+                container.CollectStorage(nodes);
+                foreach (var node in nodes)
+                    if (node is GameInventory inv && !result.Contains(inv)) result.Add(inv);
+            }
         }
 
         private static bool MatchesPane(string pane, int index, string role)
@@ -228,63 +259,15 @@ namespace Storehand.Select
         public List<GameInventory> ResolveName(NameSpec spec)
         {
             var result = new List<GameInventory>();
-            switch (spec.Kind)
+            if (spec == null) return result;
+            if (spec.Kind == NameKind.Bare && RootNames.TryResolve(spec.Text, out string root))
+                return Root(root);
+            if (spec.Kind == NameKind.Any) AddUnique(result, BaseRoots());
+            if (spec.Kind == NameKind.Bare && !TryResolveBare(spec.Text, out _)) return result;
+            foreach (GameItem item in AllLiveItemsGraph())
             {
-                case NameKind.Any:
-                    foreach (var pair in _roots)
-                    {
-                        if (!result.Contains(pair.Value)) result.Add(pair.Value);
-                    }
-                    foreach (GameInventory nested in EnumerateNestedInventories()) result.Add(nested);
-                    break;
-
-                case NameKind.Backtick:
-                    if (spec.IsUid)
-                    {
-                        int uid;
-                        if (int.TryParse(spec.Text, out uid))
-                        {
-                            foreach (GameItem item in AllLiveItems())
-                            {
-                                if (item.uniqueId != uid) continue;
-                                GameInventory inventory = InventoryOf(item);
-                                if (inventory != null) result.Add(inventory);
-                                break;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        foreach (GameItem item in AllLiveItems())
-                        {
-                            if (item.identifier != spec.Text) continue;
-                            GameInventory inventory = InventoryOf(item);
-                            if (inventory != null) result.Add(inventory);
-                        }
-                    }
-                    break;
-
-                default:
-                    // Address resolution gives root names priority over item ids.
-                    GameInventory root;
-                    string rootKey = spec.Text;
-                    if (spec.Kind == NameKind.Bare && !_roots.ContainsKey(rootKey))
-                    {
-                        string mapped;
-                        if (RootAliases.TryGetValue(rootKey, out mapped)) rootKey = mapped;
-                    }
-                    if (spec.Kind == NameKind.Bare && _roots.TryGetValue(rootKey, out root))
-                    {
-                        result.Add(root);
-                        break;
-                    }
-                    foreach (GameItem item in AllLiveItems())
-                    {
-                        if (!MatchesCore(item, spec)) continue;
-                        GameInventory inventory = InventoryOf(item);
-                        if (inventory != null && !result.Contains(inventory)) result.Add(inventory);
-                    }
-                    break;
+                if (Matches(item, spec))
+                    AddUnique(result, PanesOf(item, null));
             }
             return result;
         }
@@ -309,7 +292,7 @@ namespace Storehand.Select
                 for (int i = 0; i < inventory.childItems.Count; i++)
                 {
                     GameItem item = inventory.childItems[i];
-                    if (item == null || !seen.Add(item.uniqueId)) continue;
+                    if (!Owned(item) || !seen.Add(item.uniqueId)) continue;
                     if (MatchesAny(item, names)) matches.Add(item);
                 }
             }
@@ -478,7 +461,7 @@ namespace Storehand.Select
             }
             if (_bareKinds.TryGetValue(text, out kind)) return true;
 
-            List<GameItem> items = AllLiveItems();
+            List<GameItem> items = AllLiveItemsGraph();
             kind = BareKind.Id;
             foreach (GameItem item in items) if (item.identifier == text) { _bareKinds[text] = kind; return true; }
             kind = BareKind.Display;
@@ -500,9 +483,9 @@ namespace Storehand.Select
         {
             var result = new List<GameItem>();
             var seen = new HashSet<int>();
-            foreach (var pair in _roots)
+            foreach (var inventory in BaseRoots())
             {
-                AddItems(pair.Value, result, seen);
+                AddItems(inventory, result, seen);
             }
             return result;
         }
@@ -515,9 +498,9 @@ namespace Storehand.Select
         {
             var result = new List<GameItem>();
             var seen = new HashSet<int>();
-            foreach (var pair in _roots)
+            foreach (var inventory in BaseRoots())
             {
-                AddItemsDeep(pair.Value, result, seen, 0, maxDepth, maxItems);
+                AddItemsDeep(inventory, result, seen, 0, maxDepth, maxItems);
             }
             return result;
         }
@@ -529,7 +512,7 @@ namespace Storehand.Select
             for (int i = 0; i < inventory.childItems.Count && result.Count < maxItems; i++)
             {
                 GameItem item = inventory.childItems[i];
-                if (item == null || !seen.Add(item.uniqueId)) continue;
+                if (!Owned(item) || !seen.Add(item.uniqueId)) continue;
                 result.Add(item);
                 GameInventory inner = InventoryOf(item);
                 if (inner != null) AddItemsDeep(inner, result, seen, depth + 1, maxDepth, maxItems);
@@ -544,9 +527,9 @@ namespace Storehand.Select
         {
             var result = new List<GameItem>();
             var seen = new HashSet<int>();
-            foreach (var pair in _roots)
+            foreach (var inventory in BaseRoots())
             {
-                CollectGraph(pair.Value, result, seen, 0, maxDepth, maxItems);
+                CollectGraph(inventory, result, seen, 0, maxDepth, maxItems);
             }
             return result;
         }
@@ -556,11 +539,16 @@ namespace Storehand.Select
         {
             if (node == null || depth > maxDepth || result.Count >= maxItems) return;
             GameItem item = node as GameItem;
-            if (item != null && seen.Add(item.uniqueId)) result.Add(item);
-            if (node.children == null) return;
-            for (int i = 0; i < node.children.Count && result.Count < maxItems; i++)
+            if (item != null)
             {
-                CollectGraph(node.children[i], result, seen, depth + 1, maxDepth, maxItems);
+                if (!Owned(item) || !seen.Add(item.uniqueId)) return;
+                result.Add(item);
+            }
+            var children = node.children;
+            if (children == null) return;
+            for (int i = 0; i < children.Count && result.Count < maxItems; i++)
+            {
+                CollectGraph(children[i], result, seen, depth + 1, maxDepth, maxItems);
             }
         }
 
@@ -570,17 +558,8 @@ namespace Storehand.Select
             for (int i = 0; i < inventory.childItems.Count; i++)
             {
                 GameItem item = inventory.childItems[i];
-                if (item == null || !seen.Add(item.uniqueId)) continue;
+                if (!Owned(item) || !seen.Add(item.uniqueId)) continue;
                 result.Add(item);
-            }
-        }
-
-        private IEnumerable<GameInventory> EnumerateNestedInventories()
-        {
-            foreach (GameItem item in AllLiveItems())
-            {
-                GameInventory inventory = InventoryOf(item);
-                if (inventory != null) yield return inventory;
             }
         }
 
@@ -604,133 +583,29 @@ namespace Storehand.Select
                 Storehand.Core.Lang.Addr addr = addresses[i];
                 if (addr == null || addr.Memory) continue;
 
-                if (addr.Name != null && addr.Name.Kind == NameKind.Bare)
+                if (addr.Name == null) continue;
+                if (addr.Name.Kind == NameKind.Bare && RootNames.TryResolve(addr.Name.Text, out var root))
                 {
-                    if (string.Equals(addr.Name.Text, "default", StringComparison.OrdinalIgnoreCase))
-                    {
-                        AddUnique(result, DefaultRoots());
-                        continue;
-                    }
-                    if (string.Equals(addr.Name.Text, "trashbin", StringComparison.OrdinalIgnoreCase))
-                    {
-                        GameInventory trash = Trashbin();
-                        if (trash != null && !result.Contains(trash)) result.Add(trash);
-                        continue;
-                    }
-                }
-
-                List<GameInventory> found;
-                if (!string.IsNullOrEmpty(addr.Pane))
-                {
-                    found = new List<GameInventory>();
-                    List<GameItem> owners = ResolveItems(addr.Name);
-                    for (int o = 0; o < owners.Count; o++) found.AddRange(PanesOf(owners[o], addr.Pane));
-                }
-                else
-                {
-                    found = ResolveName(addr.Name);
-                }
-
-                if (found.Count == 0)
-                {
-                    if (unresolved != null) unresolved.Add(addr.Text);
+                    AddUnique(result, Root(root, addr.Pane));
                     continue;
                 }
-                AddUnique(result, found);
+                int count = result.Count;
+                if (string.IsNullOrEmpty(addr.Pane)) AddUnique(result, ResolveName(addr.Name));
+                else foreach (var item in ResolveItems(addr.Name)) AddUnique(result, PanesOf(item, addr.Pane));
+                if (count == result.Count) unresolved?.Add(RootNames.Redact(addr.Text));
             }
             return result;
         }
 
-        /// <summary>The `默认` virtual root: roots reachable in the current scene (spec 6.4).</summary>
         public List<GameInventory> DefaultRoots()
         {
             var result = new List<GameInventory>();
-            bool away = IsAwayFromStore();
-            if (away)
-            {
-                AddRoot(result, "inv");
-                AddRoot(result, "afterhours");
-                AddRoot(result, "bazar_left");
-                AddRoot(result, "swap_buffer");
-                return result;
-            }
-
-            bool open = StoreIsOpen();
-            AddRoot(result, "back");
-            AddRoot(result, "back_counter");
-            AddRoot(result, "doc");
-            AddRoot(result, "showcase");
-            AddRoot(result, "hidden");
-            AddRoot(result, TrashbinName());
-            if (open)
-            {
-                AddRoot(result, "front");
-                AddRoot(result, "vending_machine");
-                AddRoot(result, "vending_fountain");
-            }
+            foreach (string name in _scene)
+                if (name != "default") AddUnique(result, Root(name));
             return result;
         }
 
-        /// <summary>`垃圾桶` / `trashbin`: the trash root currently in effect (spec 6.4).</summary>
-        public GameInventory Trashbin()
-        {
-            GameInventory small;
-            GameInventory large;
-            _roots.TryGetValue("trash", out small);
-            _roots.TryGetValue("trashcan", out large);
-            if (large != null && (large.childItems == null || large.childItems.Count == 0) || small == null) return large ?? small;
-            if (small != null && small.childItems != null && small.childItems.Count > 0) return small;
-            return large ?? small;
-        }
-
-        private string TrashbinName()
-        {
-            GameInventory bin = Trashbin();
-            if (bin == null) return null;
-            foreach (var pair in _roots)
-            {
-                if (ReferenceEquals(pair.Value, bin)) return pair.Key;
-            }
-            return null;
-        }
-
-        private static bool IsAwayFromStore()
-        {
-            try
-            {
-                object value = ModReflect.CallStatic("HopperHelper", "IsAway", null);
-                return value is bool && (bool)value;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        private static bool StoreIsOpen()
-        {
-            try
-            {
-                object store = ModReflect.CallStatic("PlayerStore", "get_Instance", null);
-                if (store == null) return true;
-                object state = ModReflect.Get(store, "storeState");
-                return Convert.ToInt32(state) == 1; // PlayerStore.StoreState.OPEN
-            }
-            catch (Exception)
-            {
-                return true;
-            }
-        }
-
-        private void AddRoot(List<GameInventory> into, string name)
-        {
-            if (string.IsNullOrEmpty(name)) return;
-            GameInventory inventory;
-            if (_roots.TryGetValue(name, out inventory) && inventory != null && !into.Contains(inventory))
-            {
-                into.Add(inventory);
-            }
-        }
+        public GameInventory Trashbin() => InventoryOf(Fixture("trashbin"));
 
         private static void AddUnique(List<GameInventory> into, IEnumerable<GameInventory> items)
         {

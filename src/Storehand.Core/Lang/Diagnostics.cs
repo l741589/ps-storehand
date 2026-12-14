@@ -45,12 +45,12 @@ namespace Storehand.Core.Lang
         /// <summary>English text (logs and legacy callers).</summary>
         public string Message
         {
-            get { return MessageCatalog.Format(Code, Args, "en", Fallback); }
+            get { return RootNames.Redact(MessageCatalog.Format(Code, Args, "en", Fallback)); }
         }
 
         public string Localized(string locale)
         {
-            return MessageCatalog.Format(Code, Args, locale, Fallback);
+            return RootNames.Redact(MessageCatalog.Format(Code, Args, locale, Fallback));
         }
 
         public static Diagnostic LegacyError(string path, int line, int column, string message)

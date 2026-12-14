@@ -18,7 +18,7 @@ namespace Storehand.Game
     /// In-game self test harness. Suites are named and run from a request file written by
     /// tools/deploy.ps1; results land in the development workspace, never in the MOD folder.
     /// </summary>
-    internal static class SelfTest
+    internal static partial class SelfTest
     {
         internal sealed class Check
         {
@@ -39,17 +39,17 @@ namespace Storehand.Game
 
         public static string RunRequested()
         {
-            string requested = "all";
+            string requested = "s0";
             try
             {
                 if (System.IO.File.Exists(Paths.RequestPath))
-                    requested = JsonText.GetString(System.IO.File.ReadAllText(Paths.RequestPath), "suite") ?? "all";
+                    requested = JsonText.GetString(System.IO.File.ReadAllText(Paths.RequestPath), "suite") ?? "s0";
             }
             catch (Exception e)
             {
                 ShLog.Warn("read request failed: " + e.Message);
             }
-            return Run(requested);
+            return Run(string.IsNullOrWhiteSpace(requested) ? "s0" : requested);
         }
 
         public static string Run(string requested)
@@ -57,6 +57,10 @@ namespace Storehand.Game
             var suites = new List<SuiteResult>();
             bool all = string.IsNullOrEmpty(requested) || requested == "all";
 
+            if (requested == "roots") suites.Add(RunRoots());
+            if (requested.StartsWith("rootmove:", StringComparison.Ordinal) &&
+                int.TryParse(requested.Substring(9), out int expected) && expected >= 0)
+                suites.Add(RunRootMove(expected));
             if (all || requested == "s0") suites.Add(RunS0());
             if (all || requested == "provider") suites.Add(RunProvider());
             if (all || requested == "selector") suites.Add(RunSelector());
@@ -357,7 +361,7 @@ namespace Storehand.Game
             var selector = new Storehand.Select.Selector();
 
             // S01 roots
-            Add(suite, selector.Roots.Count >= 12
+            Add(suite, selector.Active && selector.DefaultRoots().Count > 0
                 ? Ok("S01", "roots=" + selector.Roots.Count)
                 : No("S01", "只解析到 " + selector.Roots.Count + " 个根"));
 
@@ -436,13 +440,13 @@ namespace Storehand.Game
                 var unresolved = new List<string>();
                 var addrs = new[]
                 {
-                    AddressSpec.Of(NameSpec.Bare("front")),
+                    AddressSpec.Of(NameSpec.Bare("inv")),
                     AddressSpec.Of(NameSpec.Bare("back"))
                 };
                 var list = selector.Resolve(addrs, unresolved);
-                bool ok = list.Count >= 2 && unresolved.Count == 0;
+                bool ok = list.Count == 2 && list[0] == inv && list[1] == EmporiumEntry.Instance.backInvinvElement && unresolved.Count == 0;
                 Add(suite, ok
-                    ? Ok("S08", "front/back 解析为 " + list.Count + " 个容器")
+                    ? Ok("S08", "inv/back 解析为 " + list.Count + " 个容器")
                     : No("S08", "多地址解析失败 unresolved=" + string.Join(",", unresolved.ToArray())));
             }
 

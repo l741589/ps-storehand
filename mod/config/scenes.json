@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "scenes": [
+    {
+      "id": "store_open",
+      "match": { "location": "store", "storePhase": "open" },
+      "default": ["inv", "back", "front", "showcase", "doc", "hidden", "trashbin", "vending_machine", "vending_fountain", "faucet", "drain", "cassette_player", "backpack"]
+    },
+    {
+      "id": "store_closed",
+      "match": { "location": "store", "storePhase": "closed" },
+      "default": ["inv", "back", "showcase", "doc", "hidden", "trashbin", "faucet", "drain", "cassette_player", "backpack"]
+    },
+    {
+      "id": "inventor",
+      "match": { "location": "inventor" },
+      "default": ["ground", "pocket1", "pocket2", "backpack_slot", "backpack", "back", "front", "counter"]
+    },
+    {
+      "id": "commissary",
+      "match": { "location": "commissary" },
+      "default": ["ground", "pocket1", "pocket2", "backpack_slot", "backpack"]
+    },
+    {
+      "id": "dumping_ground",
+      "match": { "location": "dumping_ground" },
+      "default": ["ground", "pocket1", "pocket2", "backpack_slot", "backpack"]
+    }
+  ]
+}

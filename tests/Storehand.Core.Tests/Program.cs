@@ -137,6 +137,9 @@ namespace Storehand.Core.Tests
             var cases = new List<TestCase>();
             cases.AddRange(LexTests.Cases());
             cases.AddRange(ParserTests.Cases());
+            Storehand.Core.Lang.RootNames.LoadAliases(new[] {
+                System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "aliases.properties"))
+            }, message => throw new Exception(message));
             cases.AddRange(CompilerTests.Cases());
 
             int passed = 0;

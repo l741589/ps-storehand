@@ -18,53 +18,23 @@
 | 2 | `back` | `backInvinvElement` / `backInvWindow` | **内侧柜台 / 后台柜台**。游戏日志 `back counter full` 指的就是它（`PlayerStore.AddDirectToWeightedTable` 直接往这里加） | 18×4 网格，通用物品；截图中的工程/治安钥匙卡在这里 |
 | 3 | `front` | `frontInvinvElement` / `Node FrontInvWindow` | **前台柜台（顾客侧）**。`PlayerStore.TryAddDirectSellingItemToTable` 的 `front counter full` 指它 | 18×4 网格，通用物品；顾客报价/直接收购物品进这里 |
 | 4 | `showcase` | `showcaseElement` / `showcaseWindow` | 展示柜 | 只适合可展示物品 |
-| 5 | `trash`（升级后 `trashcan`） | `trashInvElement` / `trashInvWindow` | 垃圾桶。截图是绿色大桶，可能是升级后的 `trashcan` 形态 | 丢弃用途；`trashcan` 没有独立窗口字段，随升级替换/复用 |
-| 6 | `doc` | `docInvElement` / `docInvWindow` | 单据 / 档案箱 | 单格文档容器，**不是通用储物** |
-| 7 | `cassette_player` | `cassettePlayerElement` / `cassettePlayerWindow` | 磁带机 | 单格，只接受磁带类 |
+| 5 | `trashbin` | `trashInvElement` / `trashInvWindow` | 垃圾桶 | 取当前家具内部库存，升级不改变根名 |
+| 6 | `doc` | `docInvElement` / `docInvWindow` | 单据 / 档案箱 | 访问文件柜内部网格 |
+| 7 | `cassette_player` | `cassettePlayerElement` / `cassettePlayerWindow` | 磁带机 | `storage`、`cassette` 两个库存栏 |
 | 8 | `hidden` | `hiddenElement` / `hiddenWindow` | 暗格（墙上带绿灯的面板） | 2×2 小容器 |
 | 9 | `vending_fountain` | `vendingFountainElement` / `vendingFountainWindow` | 自动售水机 | 只支持售水机自己的库存/饮料逻辑 |
 | 10 | `vending_machine` | `vendingMachineElement` / `vendingMachineWindow` | 自动售货机 | 只支持售货机库存（种子、营养片等） |
 | 11 | `faucet` | `faucetElement` / `faucetWindow` | 水龙头 / 净水设备 | 单格，只支持液体类操作 |
 | 12 | `drain` | `drainInvElement` / `drainInvWindow` | 下水道 | 液体倾倒，不是普通储物 |
 
-### 未出现在截图里的根
+## 2. v0.40 根名与权限
 
-| 根名 | 成员 | 说明 |
-|---|---|---|
-| `back_counter` | `backInvinvElementCounter` | **后仓柜台**。`Start` 里创建了 18×4 网格，但主流程没有把它 Attach/Show 到窗口；本次场景没有可见窗口，暂不映射到 1–12。当前别名把中文“柜台”映射到它，是已知的语义问题。 |
-| `sold` | `soldElement` | 已售区域；本次场景未定位到可见窗口 |
-| `bazar_left` | `bazarLeftinvElement` | 集市左侧，非店内场景 |
-| `swap_buffer` | `swapBufferElement` | 交换缓冲，非当前场景 |
-| `afterhours` | `afterhourWindow` | 通宵区 |
-| `default` | （虚拟） | 执行时计算当前可达根，不是固定容器 |
-| `trashbin` | `trash` / `trashcan` | 升级前后的统一别名 |
+别名见 [aliases.properties](../mod/config/aliases/aliases.properties)，场景见 [scenes.json](../mod/config/scenes.json)。脚本只访问当前匹配场景。店内随身库存可用，打烊时前台和两台售货设施不可用。外出改用地面、口袋和背包，发明家另有前后台。未知场景无可达根。
 
-> 根名不是游戏 UI 的官方本地化标题；游戏代码里只有 `front counter full` / `back counter full` 这类**日志字符串**，不是 StringTable key。因此目前根别名来自 SCRIPT_SPEC 附录 F，而不是官方 i18n。
-
-## 2. 当前中文别名 → 根名
-
-来自 `Selector.RootAliases`（**尚未修改**，仅记录现状）：
-
-| 中文别名 | 根名 | 备注 |
-|---|---|---|
-| 随身 | `inv` | |
-| 后台、后仓 | `back` | 游戏内部称 back counter |
-| 柜台 | `back_counter` | **易混**：`back_counter` 未见窗口；直觉上的“柜台”更接近 `back` 或 `front` |
-| 前台 | `front` | |
-| 单据 | `doc` | |
-| 展示柜 | `showcase` | |
-| 垃圾桶 | `trash` | 大垃圾桶升级后为 `trashcan` |
-| 暗格 | `hidden` | |
-| 已售 | `sold` | |
-| 自动售货机 | `vending_machine` | |
-| 自动售水机 | `vending_fountain` | |
-| 大垃圾桶 | `trashcan` | |
-| 下水道 | `drain` | |
-| 水龙头 | `faucet` | |
-| 磁带机 | `cassette_player` | |
-| 集市左侧 | `bazar_left` | |
-| 交换缓冲 | `swap_buffer` | |
-| 通宵区 | `afterhours` | |
+- `counter` 按先后台再前台展开，`backpack` 优先随行背包，再按场景顺序查找自有背包。
+- 家具经过安装槽解析。多栏机器省略栏时取出扫描所有库存栏，放入使用游戏原生路由。
+- `back_counter`、`sold`、`bazar_left`、`swap_buffer` 和 `afterhours` 不作为脚本根。探测工具仍保留原始字段。
+- 下文 §7–10 保留早期探测过程。现行规则以 [脚本规范 §6](SCRIPT_SPEC.md) 为准。
 
 ## 3. 选择器 / 修饰词枚举
 
@@ -187,7 +157,7 @@ Add("afterhours_pocket2", e.afterhourPocketSlotInvRight);// 口袋 #2
 
 这样脚本写 `afterhours` / `afterhours_pocket1` / `afterhours_backpack` / `afterhours_pocket2` 即可；若希望保留“通宵区”作为总根，可把 `afterhours` 固定映射到 ground，其余用带后缀的根名，避免一个根名对应多个 `GameInventory` 的歧义。
 
-## 8. 虚拟根（已确认语义，**尚未实现**）
+## 8. 虚拟根（历史设计记录）
 
 以下名字不是 `EmporiumEntry` 的单个字段，而是**虚拟根**：解析时动态展开成一个或多个真实 `GameInventory`。本轮只记录设计，未改代码。
 
@@ -257,26 +227,6 @@ Add("afterhours_pocket2", e.afterhourPocketSlotInvRight);// 口袋 #2
 - 超市/杂货店等交易场景也会显示同一个 `afterhourWindow`（地面 / 口袋 #1 / 背包 / 口袋 #2）作为购物/交易暂存区；此时它不是“通宵区”地点，只是复用该窗口。
 - 因此 `afterhours` 应理解为**窗口/容器实例**，不是场景判断；脚本按容器访问时不需要知道当前在通宵区还是商店。
 - 背景货架是场景美术，不是可寻址根；真正可放物品的仍然只有窗口里的四个 inventory。
-
-### 8.6 已经实现的虚拟根（补充）
-
-当前实现里已经有两个虚拟根，和上面三个“规划中”的虚拟根不是一回事：
-
-| 虚拟根 | 中文别名 | 解析结果 | 说明 |
-|---|---|---|---|
-| `default` | `默认` | `DefaultRoots()` 返回的当前可达根列表 | 按场景动态计算；例如店内/店外、营业/打烊、通宵区不同。**只能作来源**，编译期禁止作 `to` 目标（`compile.default_source_only`） |
-| `trashbin` | `垃圾桶` | `Trashbin()` 返回的当前有效垃圾桶 | 在 `trash`（小垃圾桶）和 `trashcan`（大垃圾桶）之间动态选择“当前在用”的那个，不是固定某一边；可以作来源或目标 |
-
-实现位置：`Selector.ResolveAddresses` 对这两个裸词做特判，分别调用 `DefaultRoots()` / `Trashbin()`；`Selector.Trashbin()` 根据大小垃圾桶是否存在、是否为空/有物品选择有效容器。
-
-注意：
-
-- 这两个也是**根级虚拟名**，不能写 pane；`default` 作为目标会在编译期直接报错，`trashbin` 作为目标合法。
-- 它们和 §8.1–8.3 的 `counter` / `ground` / `backpack` 规划是同一层机制，但后三个尚未实现。
-
----
-
-> 后续改造方案（删除不可达根、场景可达性、配置化别名/虚拟根）见 [ROOT_REGISTRY_PLAN.md](ROOT_REGISTRY_PLAN.md)。
 
 ## 10. 更正：afterhours 不是单一根
 

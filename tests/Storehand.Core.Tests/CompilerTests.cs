@@ -12,6 +12,18 @@ namespace Storehand.Core.Tests
         {
             return new[]
             {
+                Case("R01", "机器栏与隐藏槽位",
+                    "on test do\n take from 磁带机 仓库\n put to vending_machine inventory\n take from doc_slot\nend",
+                    (ctx, result) => ctx.True(result.Success, "支持空格栏和槽位")),
+                Case("R02", "槽位无栏且诊断隐藏内部名",
+                    "on test do\n take from backpack_slot 0\nend", (ctx, result) =>
+                {
+                    ctx.True(HasCode(result, "compile.root_pane"), "拒绝槽位栏");
+                    ctx.True(RootNames.TryResolve("柜台", out string name) && name == "counter", "柜台");
+                    ctx.True(RootNames.TryResolve("垃圾桶", out name) && name == "trashbin", "垃圾桶");
+                    ctx.False(RootNames.TryResolve("trashcan", out name), "废弃根");
+                    ctx.False(RootNames.Redact("backpack_slot").Contains("_slot"), "隐藏");
+                }),
                 Case("C2-01", "test 事件任意时机都只绑定一个 test 钩子",
                     "before test do\n take from back\nend\nafter test do\n take from back\nend\non test do\n take from back\nend",
                     (ctx, result) =>

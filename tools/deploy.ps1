@@ -34,6 +34,8 @@ New-Item -ItemType Directory -Force -Path $modDir | Out-Null
 Copy-Item (Join-Path $out "Storehand.dll") $modDir -Force
 Copy-Item (Join-Path $out "Storehand.Core.dll") $modDir -Force
 
+Copy-Item -LiteralPath (Join-Path $root 'mod\config') -Destination $modDir -Recurse -Force
+
 $manifestName = if ($DevBuild) { "manifest.dev.xml" } else { "manifest.xml" }
 Copy-Item (Join-Path $root "mod\$manifestName") (Join-Path $modDir "manifest.xml") -Force
 

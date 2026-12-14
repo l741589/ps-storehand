@@ -1,9 +1,9 @@
-# Storehand 脚本语言说明书（v0.39）
+# Storehand 脚本语言说明书（v0.40）
 
 > **这份文档是什么**：一个事件驱动脚本语言的**设计说明书**。它自包含——不需要读别的文档也能理解上下文；工程实现细节见 `docs/PLAN.md`。
 >
 > **状态**：语法与 §10 决策已定稿，可进入实现；实现计划见 `docs/DEV_TEST_PLAN.md`。
-> **日期**：2026-12-11
+> **日期**：2026-12-14
 > **上一版**：v0.29（条件字段统一到 provider）
 
 ---
@@ -67,22 +67,22 @@ after shutter_closed do
     put to back
 end
 
--- ③ 收纳违禁品：闭店后把前台的违禁品收进暗格，贵的先收
+-- ③ 收纳违禁品：闭店后把后台的违禁品收进暗格，贵的先收
 after shutter_closed when day >= 10 do
-    take max by value contraband from front where value >= 200
+    take max by value contraband from back where value >= 200
     put to hidden
 end
 
 -- ④ 批量归位：回店后把所有背包里的东西倒回后台
 after returning_store do
-    take from #BACKPACK_TAG
+    take from backpack
     put to back
 end
 
--- ⑤ 条件触发：第十章以后、现金紧张时，把便宜货丢进垃圾桶
-after shutter_closed when day >= 10 and cash < 5000 do
+-- ⑤ 条件触发：第十天以后、现金紧张时，开门后将前台便宜货丢进垃圾桶
+after shutter_opened when day >= 10 and cash < 5000 do
     take * from front where value <= 50
-    put to trash
+    put to trashbin
 end
 ```
 
@@ -358,7 +358,7 @@ to front cell 0 0 rot 90
 ```
 take 5 contraband from #BACKPACK_TAG with free >= 4
 put to hidden with locked = false
-from back with free >= 2, back_counter   -- with 只约束 back
+from back with free >= 2, front   -- with 只约束 back
 ```
 
 `with` 只属于**紧挨着它的那个地址**：`from a, b with X` 只约束 `b`；要让多个地址都受约束，每个地址各写一次。
@@ -379,7 +379,7 @@ from back with free >= 2, back_counter   -- with 只约束 back
 - `fridge chill`：名为 `chill` 的栏
 - `fridge 0`：第 0 栏（没有名字的机器用它）
 
-冰箱的两栏在游戏里是 `chill` / `freeze`（本地化键 `mech_fridge_label_chill` / `mech_fridge_label_freeze`）。栏名可以写内部 role（`chill`），也可以写当前语言的本地化名（`冷藏`）。**根容器没有栏**，给根写栏后缀是加载期错误。
+冰箱的两栏在游戏里是 `chill` / `freeze`（本地化键 `mech_fridge_label_chill` / `mech_fridge_label_freeze`）。栏名可以写内部 role（`chill`），也可以写当前语言的本地化名（`冷藏`）。机器根也用空格指定栏，例如 `磁带机 仓库`、`vending_machine inventory`。其他根带栏是加载期错误。机器根取出时不写栏会合并全部有库存的栏，按用户条件和可取出性筛选。放入时不写栏由游戏为每件物品自动选栏。显式指定栏只访问该栏，缺失或无库存的栏直接跳过。
 
 ### 6.3 选择器（`take` / `put` 后面的"什么"）
 
@@ -465,24 +465,22 @@ take * from front where id like "%backpack%"
 
 ### 6.4 虚拟根
 
-有两个名字不是真实容器，而是按当前场景算出来的根集合：
+根表示玩家在当前场景能访问的区域。家具根每次读取当前安装的家具，进入其内部库存。升级或更换家具后无需修改脚本。
 
-| 名称 | 含义 |
+| 场景 | 默认来源 |
 |---|---|
-| `默认` / `default` | 当前**可达**的所有根，执行时计算 |
-| `垃圾桶` / `trashbin` | 当前生效的垃圾桶：升级前是 `trash`（小），升级后是 `trashcan`（大）|
+| 店内打烊或开门前 | `inv`、`back`、`showcase`、`doc`、`hidden`、`trashbin`、`cassette_player`、`backpack` |
+| 营业 | 店内根另加 `front`、`vending_machine`、`vending_fountain` |
+| 配给站、拾荒场 | 地面、两个口袋、随行背包及其内部，不含 `inv` |
+| 发明家 | 外出来源另加后台、前台、柜台 |
+| 主菜单、未识别或尚未加载的场景 | 无可达根，静默跳过 |
 
-**`默认` 的可达规则**
+- `counter` 按后台、前台顺序展开，只使用当前场景可达的部分。重复库存只计一次。
+- `backpack` 先取随行背包内部，再依次扫描当前可达区域的自有背包，包含嵌套背包并去重。
+- `faucet` 与 `drain` 只在店内供 `pour` 使用。
+- 显式地址、通配符、名称和实例编号均受场景约束。不可达的 `within` 跳过整个作用域。
+- 查询与搬运分开。取出前检查所有权、移除锁和物品移除条件，再截断数量。放入前检查目标接收条件与插入锁，指定格也要检查。已锁定或禁止的候选跳过，其他候选继续尝试。
 
-| 场景 | 包含 |
-|---|---|
-| 开店 | 店内所有根：`back`、`back_counter`、`front`、`doc`、`showcase`、`hidden`、`垃圾桶`、`vending_machine`、`vending_fountain`（**不含** `inv`）|
-| 关店 | 同上，去掉 `front`、`vending_machine`、`vending_fountain`（**不含** `inv`）|
-| 外出 | 店内根全部不可达；改为 `inv` + 当前外出场景的根（`afterhours` / `bazar_left` / `swap_buffer` 中实际可用的，待核实）|
-
-- `faucet` / `drain` 没有物品栏，永远不包含；`sold` 是已售出，不包含；
-- `cassette_player` / `swap_buffer` 这类固定设施是否算“店内根”待核实，当前**不计入**；
-- 不存在 / 未解锁 / 场景未加载的根直接跳过，不报错；
 - `默认` **只作为来源**（`from`、动词的来源、`pour` 的源）；写进 `to` 是加载期错误；
 - `垃圾桶` / `trashbin` 来源、目标都能用。
 
@@ -675,7 +673,7 @@ end
 - 块内仍可用 `from` 覆盖某一条语句的来源。
 
 ```
-within back, back_counter do
+within back, front do
     take 5 #CONTRABAND_ITEM_TAG
     take * from front where value >= 500   -- 这一条显式覆盖
 end
@@ -701,7 +699,7 @@ end
 **这是必须理解的一个坑**（照抄 SFM）：
 
 ```
-after shutter_closed do
+after shutter_opened do
     take contraband from front            -- 进 memory
     put to hidden                          -- 假设暗格只能装下 3 件，剩下的违禁品仍在 memory
 
@@ -1106,28 +1104,7 @@ UseOn    { ItemRef Source; ItemRef Target; }
 
 ### B. 根容器
 
-| 地址 | EmporiumEntry 成员 | 说明 |
-|---|---|---|
-| `inv` | invElement | 随身 |
-| `back` | backInvinvElement | 后仓 |
-| `back_counter` | backInvinvElementCounter | 后仓柜台 |
-| `front` | frontInvinvElement | 前台 |
-| `doc` | docInvElement | 单据（单格）|
-| `showcase` | showcaseElement | 展示柜 |
-| `trash` | trashInvElement | 小垃圾桶（单格）|
-| `hidden` | hiddenElement | 暗格 |
-| `sold` | soldElement | 已售 |
-| `vending_machine` | vendingMachineElement | 自动售货机 |
-| `vending_fountain` | vendingFountainElement | 饮料机 |
-| `trashcan` | trashcanInvElement | 大垃圾桶（升级后替换小垃圾桶）|
-| `drain` | drainInvElement | 下水道（可选）|
-| `faucet` | faucetElement | 水龙头（可选）|
-| `cassette_player` | cassettePlayerElement | 磁带机（可选）|
-| `bazar_left` | bazarLeftinvElement | 集市左侧（可选）|
-| `swap_buffer` | swapBufferElement | 交换缓冲（可选）|
-| `afterhours` | afterhourWindow | 通宵区（可选）|
-| `默认` / `default` | （虚拟）当前可达根 | 执行时计算（§6.4）|
-| `垃圾桶` / `trashbin` | trash / trashcan | 升级前后的统一名字（§6.4）|
+完整名称表见附录 F，场景和聚合规则见 §6.4。后台、前台、展示柜、暗格和随身库存直接访问网格。文件柜和垃圾桶访问当前家具内部。自动售货机、自动售水机及磁带机支持 §6.2 的栏寻址。内部缓冲区不作为脚本根。
 
 ### C. 常用标签（已核实存在）
 
@@ -1162,8 +1139,8 @@ UseOn    { ItemRef Source; ItemRef Target; }
 | `ITEM_TYPE_STRING` 标签 | 该标签的 string 值存的是**类型标签名**（如 `BACKPACK_TAG`），不是显示名 |
 | 分类名的本地化 | 开发菜单是硬编码英文（`Add Food Item` / `Add Medical Item` …），分类的本地化表名与键名尚未找到，需运行时确认 |
 | 正则超时 | Mono 的 `Regex` 默认无超时，灾难性回溯会卡主线程；必须用带 `TimeSpan` 的重载 |
-| `默认` 的可达判定 | 需要「开店/关店」与「外出场景」两个状态；前者和 `open` 字段是同一个待核实接口，后者要看 `afterhour` 事件状态 |
-| `垃圾桶` 的升级判定 | `EmporiumEntry.trashcanInvElement` 为空时回退到 `trashInvElement`；两者都是 `GameSlotInventory` |
+| `默认` 的可达判定 | 按 §6.4 匹配场景和店铺状态，无法识别时为空 |
+| `垃圾桶` | 始终读取当前垃圾桶的内部库存，不按容量或物品数量判定 |
 | `GridShape.orientation` 取值 | 是 `int`，按 0–3 个 90° 步进理解；`rot 0/90/180/270` 映射 0/1/2/3，需实测确认。`flip` 对应 `GridShape.flipped` |
 | `uniqueId` 的稳定性 | 是运行期分配的 `Int32`，跨存档 / 重载是否保持不变未知；若会变，uid 定位只能用于调试 |
 | i18n 跨语言读取（**已实测**）| 游戏用 Unity Localization：`LocalizationSettings.AvailableLocales.Locales` 是全部语言，`StringDatabase.GetLocalizedString(table, key, locale)` 可指定任意 locale。实测在 zh 会话下用 `en` 读 `Item/item_drain_name` 得到 "Water Drain"，且不改变当前选中语言。表按需加载（Addressables），未打包的语言会 fallback；反向查（显示名→key）没有现成索引，需自建 |
@@ -1197,18 +1174,15 @@ UseOn    { ItemRef Source; ItemRef Target; }
 
 | 中文 | 地址 | 中文 | 地址 |
 |---|---|---|---|
-| 随身 | `inv` | 后台 | `back` |
-| 柜台 | `back_counter` | 前台 | `front` |
+| 随身、仓库、物品栏 | `inv` | 后台、后仓 | `back` |
+| 柜台 | `counter` | 前台 | `front` |
 | 单据 | `doc` | 展示柜 | `showcase` |
-| 小垃圾桶 | `trash` | 暗格 | `hidden` |
-| 已售 | `sold` | 自动售货机 | `vending_machine` |
-| 自动售水机 | `vending_fountain` | 大垃圾桶 | `trashcan` |
-| 垃圾桶（虚拟）| `trashbin` | | |
-| 下水道 | `drain` | 水龙头 | `faucet` |
-| 磁带机 | `cassette_player` | 集市左侧（占位）| `bazar_left` |
-| 交换缓冲（占位）| `swap_buffer` | 通宵区（占位）| `afterhours` |
-
-> `bazar_left` / `swap_buffer` / `afterhours` 的具体含义待调试确认，中文名暂用现名占位。
+| 垃圾桶 | `trashbin` | 暗格 | `hidden` |
+| 自动售货机 | `vending_machine` | 自动售水机 | `vending_fountain` |
+| 磁带机 | `cassette_player` | 背包 | `backpack` |
+| 水龙头 | `faucet` | 下水道、排水口 | `drain` |
+| 地面 | `ground` | 默认 | `default` |
+| 口袋1 | `pocket1` | 口袋2 | `pocket2` |
 
 **栏**：`冷藏` → `chill`、`冷冻` → `freeze`。栏名来自游戏本地化，不需要内置表，运行时按当前语言解析。
 
@@ -1267,3 +1241,4 @@ UseOn    { ItemRef Source; ItemRef Target; }
 | v0.37 | 2026-12-12 | 默认来源从 `back` 改为虚拟根 `默认`（可达根集合，按开店/关店/外出计算，§6.4）；新增虚拟根 `垃圾桶`，统一升级前后的 `trash` / `trashcan`；补充可达规则、保留字与附录 B |
 | v0.38 | 2026-12-12 | 虚拟根 `垃圾桶` 增加英文名 `trashbin`；升级前的物理根 `trash` 中文名改为「小垃圾桶」，`trashcan` 为「大垃圾桶」；附录 B 与 §12.F 同步 |
 | v0.39 | 2026-12-12 | 新增自派发测试事件 `test`：接受全部时机词，点击测试按钮一次触发一次，不区分早期/晚期；§8.4 与附录 A 同步 |
+| v0.40 | 2026-12-14 | 按场景解析根，机器根支持空格栏，柜台聚合可达的前后台，旧垃圾桶地址统一改写为 `trashbin`。 |

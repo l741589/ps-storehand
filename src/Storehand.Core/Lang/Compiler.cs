@@ -341,22 +341,16 @@ namespace Storehand.Core.Lang
                     "compile.cell_source_only", addr.Cell));
                 ok = false;
             }
-            if (addr.CellSpecified && addr.Cell.Kind == CellKind.At && addr.Name != null &&
-                addr.Name.Kind != NameKind.Any && IsRootName(addr.Name.Text))
-            {
-                // Roots have no panes but do have grids; allowed. No check here.
-            }
-
             if (addr.Name != null && addr.Name.Kind == NameKind.Bare)
             {
                 string canonical;
-                if (TryCanonicalRoot(addr.Name.Text, out canonical))
+                if (RootNames.TryResolve(addr.Name.Text, out canonical))
                 {
                     addr.Name.Text = canonical;
-                    if (addr.Pane != null)
+                    if (addr.Pane != null && !RootNames.Machine(canonical))
                     {
                         diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column,
-                            "compile.root_pane", canonical));
+                            "compile.root_pane", RootNames.Redact(canonical)));
                         ok = false;
                     }
                     if (string.Equals(canonical, "faucet", StringComparison.Ordinal))
@@ -384,49 +378,6 @@ namespace Storehand.Core.Lang
             // Field existence is checked by the provider registry at runtime (see
             // PROVIDER_SPEC); arity/type checks are a later stage.
             return true;
-        }
-
-        // ------------------------------------------------------------ roots
-
-        private static readonly Dictionary<string, string> Roots = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            { "inv", "inv" }, { "back", "back" }, { "back_counter", "back_counter" }, { "front", "front" },
-            { "doc", "doc" }, { "showcase", "showcase" }, { "trash", "trash" }, { "hidden", "hidden" },
-            { "sold", "sold" }, { "vending_machine", "vending_machine" },
-            { "vending_fountain", "vending_fountain" }, { "trashcan", "trashcan" },
-            { "drain", "drain" }, { "faucet", "faucet" }, { "cassette_player", "cassette_player" },
-            { "bazar_left", "bazar_left" }, { "swap_buffer", "swap_buffer" }, { "afterhours", "afterhours" }
-        };
-
-        private static readonly Dictionary<string, string> ChineseRoots = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            { "随身", "inv" }, { "后台", "back" }, { "后仓", "back" }, { "柜台", "back_counter" },
-            { "前台", "front" }, { "单据", "doc" }, { "展示柜", "showcase" }, { "小垃圾桶", "trash" },
-            { "暗格", "hidden" }, { "已售", "sold" }, { "自动售货机", "vending_machine" },
-            { "自动售水机", "vending_fountain" }, { "大垃圾桶", "trashcan" },
-            { "下水道", "drain" }, { "水龙头", "faucet" }, { "磁带机", "cassette_player" },
-            { "集市左侧", "bazar_left" }, { "交换缓冲", "swap_buffer" }, { "通宵区", "afterhours" },
-            { "默认", "default" }, { "垃圾桶", "trashbin" }
-        };
-
-        private static bool IsRootName(string text)
-        {
-            string canonical;
-            return TryCanonicalRoot(text, out canonical);
-        }
-
-        private static bool TryCanonicalRoot(string text, out string canonical)
-        {
-            if (string.IsNullOrEmpty(text))
-            {
-                canonical = null;
-                return false;
-            }
-            if (string.Equals(text, "default", StringComparison.OrdinalIgnoreCase)) { canonical = "default"; return true; }
-            if (string.Equals(text, "trashbin", StringComparison.OrdinalIgnoreCase)) { canonical = "trashbin"; return true; }
-            if (Roots.TryGetValue(text, out canonical)) return true;
-            if (ChineseRoots.TryGetValue(text, out canonical)) return true;
-            return false;
         }
 
         private static readonly Dictionary<string, string> ChineseEvents = new Dictionary<string, string>(StringComparer.Ordinal)

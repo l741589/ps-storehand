@@ -38,6 +38,7 @@ namespace Storehand.Scripts
 
         public static int Reload(out List<CompileResult> results)
         {
+            Storehand.Select.RootRegistry.Reload();
             results = ScriptLoader.CheckAll();
             LastCompiled.Clear();
             LastCompiled.AddRange(results);

@@ -7,10 +7,10 @@
 >
 > 语言已重写并定稿到 **v0.30**，本文的 §5（筛选条件）与 §6（脚本样例）**已过时**：
 >
-> - 语言本体：[docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md)（`take/put/forget/pour`、地址与选择器、事件时机词）
-> - 字段扩展：[docs/PROVIDER_SPEC.md](docs/PROVIDER_SPEC.md)
-> - 开发与测试：[docs/DEV_TEST_PLAN.md](docs/DEV_TEST_PLAN.md)（**本文 §9 阶段计划被它取代**）
-> - 界面设计：[docs/SCRIPT_MANAGER_DESIGN.md](docs/SCRIPT_MANAGER_DESIGN.md)（脚本管理器设计稿）
+> - 语言本体：[SCRIPT_SPEC.md](SCRIPT_SPEC.md)（`take/put/forget/pour`、地址与选择器、事件时机词）
+> - 字段扩展：[PROVIDER_SPEC.md](PROVIDER_SPEC.md)
+> - 开发与测试：[DEV_TEST_PLAN.md](DEV_TEST_PLAN.md)（**本文 §9 阶段计划被它取代**）
+> - 界面设计：[SCRIPT_MANAGER_DESIGN.md](SCRIPT_MANAGER_DESIGN.md)（脚本管理器设计稿）
 >
 > 本文保留的价值：游戏 API 核实结论（§1、§4.1）、解析器选型理由（§7）、风险清单（§10）。
 
@@ -40,7 +40,7 @@
 | 事件节点从哪来 | 游戏原生 `ModHook` 提供 **44 个钩子**（已核实），覆盖开店/关店/睡觉/起床/离店/回店/夜间结算/顾客生成/进货上架/通宵事件等；**不使用 Harmony / dynamiccode**，因此「物品进出/售出/机器完成」这类内容事件在 v1 不可用（见 §4.2） |
 | 容器怎么寻址 | 三层：`EmporiumEntry` 的 **12 个具名根**（另有 6 个可选，已核实）→ 物品内含的 `GameInventory`（背包/箱/冰箱）→ 机器槽位 `MachineHelper.GetBodyStorage(machine, i)` |
 | 物品/容器/机器筛选 | 基于 `GameItem` 的 identifier / itemTypes / TagSystem / ItemFeature / 估值 / 数量 / 形状 / 位置，以及 `GameInventory` 的类型、锁、容量、父物品；见 §5 |
-| 解析器 | **自研**（手写递归下降），但只做「声明式规则 DSL」，不做通用语言；理由与备选方案见 §7，语法见 [SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md) |
+| 解析器 | **自研**（手写递归下降），但只做「声明式规则 DSL」，不做通用语言；理由与备选方案见 §7，语法见 [SCRIPT_SPEC.md](SCRIPT_SPEC.md) |
 | 命令行 | 玩家侧没有官方控制台（没有 `dev.txt` 时 `DevConsoleStripper` 会销毁 `QuantumConsole`），所以用 **IMGUI 覆盖层 + 可改绑快捷键（默认 `I`）** 自建脚本管理器；开发命令前缀 `pssh` 暂不在玩家菜单暴露；有 `dev.txt` 时同一批命令曾计划注册进 F8 官方控制台 |
 
 ---
@@ -294,7 +294,7 @@ ps-storage-task/
 ### 6.1 形态
 
 语言已重写为 SFM 风格的 `on … do … end` 块 + `take/put/forget/pour` 语句，完整语法见
-[docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md)。当前形态的最小示例：
+[SCRIPT_SPEC.md](SCRIPT_SPEC.md)。当前形态的最小示例：
 
 ```text
 -- 闭店后把前台的违禁品收进暗格，贵的先收
@@ -310,7 +310,7 @@ end
 2. `take` 只把物品登记进**待搬运队列**，`put` 才真正搬（SFM 语义）。
 3. 所有移动走游戏原生放置逻辑，不自己算格子。
 
-> 语法、地址、选择器、事件时机、错误语义，全部以 [SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md) 为准（v0.29）。
+> 语法、地址、选择器、事件时机、错误语义，全部以 [SCRIPT_SPEC.md](SCRIPT_SPEC.md) 为准（v0.29）。
 
 ### 6.3 执行语义
 
@@ -404,7 +404,7 @@ end
 
 ## 9. 分阶段实施计划
 
-> ⚠ 本节已被 [docs/DEV_TEST_PLAN.md](docs/DEV_TEST_PLAN.md) §8 取代（那里按 Core / Selector / Provider
+> ⚠ 本节已被 [DEV_TEST_PLAN.md](DEV_TEST_PLAN.md) §8 取代（那里按 Core / Selector / Provider
 > 三层重新排了阶段与门禁）。下表保留为早期估算与历史参考。
 
 | 阶段 | 内容 | 验收标准 | 预估 |
@@ -447,7 +447,7 @@ end
 | 3 | 命令行前缀 `pssh` | ✅ 已定 |
 | 4 | 脚本管理器快捷键（默认 `I`，可在游戏按键设置中改绑；F8 是官方控制台） | ✅ 已定 |
 | 5 | 4 号档只读；需要写测试时先提示用户备份存档并精简 MOD | ✅ 已定 |
-| 6 | 语言关键字用英文（`rule/on/when/move`）+ 标签原名 | ⏳ 待定 → [SCRIPT_SPEC §10](docs/SCRIPT_SPEC.md) |
+| 6 | 语言关键字用英文（`rule/on/when/move`）+ 标签原名 | ⏳ 待定 → [SCRIPT_SPEC §10](SCRIPT_SPEC.md) |
 | 7 | 脚本文件扩展名（暂定 `.pscript`） | ⏳ 待定 → SCRIPT_SPEC §10 |
 | 8 | 规则是否需要显式 ID / 优先级 / 默认顺序 | ⏳ 待定 → SCRIPT_SPEC §10 |
 | 9 | 事件字段（`event.location` 等）算不算违反「不用变量」 | ⏳ 待定 → SCRIPT_SPEC §10 |

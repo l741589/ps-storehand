@@ -6,7 +6,7 @@
 
 ## 1. 用途
 
-`PLAN.md` 和 `docs/` 里所有「已核实」的游戏 API 结论（类型、字段/方法签名、IL 调用链、
+`docs/PLAN.md` 和 `docs/` 里所有「已核实」的游戏 API 结论（类型、字段/方法签名、IL 调用链、
 TagSystem 常量、ModHook 名称等），都是靠这里的小工具反编译 `Assembly-CSharp.dll` 得到的：
 
 - 确认某个类型是否存在，字段、属性、方法签名是什么；
@@ -27,7 +27,7 @@ TagSystem 常量、ModHook 名称等），都是靠这里的小工具反编译 `
 | `README.md` | 本说明 | ✅ |
 
 `*.txt` 可能包含游戏原始类型名/字符串，而且都能用下面的命令重新生成，因此不入库。
-如果某个结论需要长期保留，应摘录进 `PLAN.md` / `docs/`，而不是提交整份 dump。
+如果某个结论需要长期保留，应摘录进 `docs/PLAN.md` / `docs/`，而不是提交整份 dump。
 
 `DseCecil.dll`、`netstandard.dll` 是构建 `Dump.exe` 与 `tools/IlScan` 所需的二进制依赖，
 不是生成物，必须保留；`Dump.exe` 运行时也需要 `DseCecil.dll` 与它在同一目录。
@@ -114,7 +114,7 @@ $asm = "D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Probably S
   dotnet ..\IlScan\bin\Release\netcoreapp3.1\IlScan.dll $asm TryAcceptAll
   ```
 
-- 反编译结论的存档位置：`PLAN.md` §1、§4，以及 `docs/SCRIPT_SPEC.md` 的容器表与事件表。
+- 反编译结论的存档位置：`docs/PLAN.md` §1、§4，以及 `docs/SCRIPT_SPEC.md` 的容器表与事件表。
 
 ## 8. 注意
 

@@ -442,6 +442,10 @@ namespace Storehand.Menu
             b.AddFlexibleSpace();
             b.AddButton(MenuText.Delete, RequestDelete, "delete");
             SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
+#if STOREHAND_DEV_BUILD
+            b.AddButton("导出运行时图", DumpGraph, "graphdump");
+            SizeButton(b.Last, 150f, ButtonHeight);
+#endif
             b.End();
 
             b.AddSpace(ToolbarToStatusSpace);
@@ -730,6 +734,15 @@ namespace Storehand.Menu
             _nameInput = null;
             try { dialog.Close(); }
             catch (Exception e) { ShLog.Warn("menu dialog close: " + e.Message); }
+        }
+
+        private void DumpGraph()
+        {
+#if STOREHAND_DEV_BUILD
+            string result = GraphDump.Run();
+            ShLog.Info("[graph] menu: " + result);
+            SetStatus(result, result.StartsWith("failed") ? StatusErrorColor : StatusOkColor);
+#endif
         }
 
         private void SetStatus(string text, Color color)

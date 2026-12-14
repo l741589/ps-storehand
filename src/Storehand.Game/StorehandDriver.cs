@@ -17,6 +17,7 @@ namespace Storehand.Game
         private bool _probeLogged;
 #if STOREHAND_DEV_BUILD
         private DateTime _lastRequestWrite = DateTime.MinValue;
+        private DateTime _lastGraphRequestWrite = DateTime.MinValue;
         private bool _menuAutoTried;
 #endif
 
@@ -29,6 +30,8 @@ namespace Storehand.Game
             {
                 if (System.IO.File.Exists(Paths.RequestPath))
                     _lastRequestWrite = System.IO.File.GetLastWriteTimeUtc(Paths.RequestPath);
+                if (System.IO.File.Exists(Paths.GraphRequestPath))
+                    _lastGraphRequestWrite = System.IO.File.GetLastWriteTimeUtc(Paths.GraphRequestPath);
             }
             catch (Exception)
             {
@@ -54,6 +57,23 @@ namespace Storehand.Game
             catch (Exception e)
             {
                 ShLog.Warn("poll request: " + e.Message);
+            }
+        }
+        /// <summary>Dev only: graph dump when graphdump.request is rewritten.</summary>
+        private void PollGraphRequest()
+        {
+            try
+            {
+                if (!System.IO.File.Exists(Paths.GraphRequestPath)) return;
+                DateTime stamp = System.IO.File.GetLastWriteTimeUtc(Paths.GraphRequestPath);
+                if (stamp == _lastGraphRequestWrite) return;
+                _lastGraphRequestWrite = stamp;
+                ShLog.Info("graph request changed, dumping runtime graph");
+                ShLog.Info("[graph] " + GraphDump.RunRequested());
+            }
+            catch (Exception e)
+            {
+                ShLog.Warn("poll graph request: " + e.Message);
             }
         }
 #endif
@@ -107,6 +127,7 @@ namespace Storehand.Game
                 {
 #if STOREHAND_DEV_BUILD
                     PollRequest();
+                    PollGraphRequest();
 #endif
                     return;
                 }

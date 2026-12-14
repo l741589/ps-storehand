@@ -33,6 +33,21 @@ namespace Storehand.Game
             get { return System.IO.Path.Combine(ModDir, "selftest.request.done"); }
         }
 
+        public static string GraphRequestPath
+        {
+            get { return System.IO.Path.Combine(ModDir, "graphdump.request"); }
+        }
+
+        public static string GraphDonePath
+        {
+            get { return System.IO.Path.Combine(ModDir, "graphdump.request.done"); }
+        }
+
+        public static string GraphOutputPath
+        {
+            get { return System.IO.Path.Combine(ModDir, "graphdump.json"); }
+        }
+
         public static string ResolveReportDir()
         {
             try

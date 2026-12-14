@@ -12,7 +12,7 @@
 `docs/SCRIPT_SPEC.md` —— 语言说明书草案，自包含（含对象模型、语法、选择器、待定问题、事件表、容器表）。
 读完它你就有全部上下文；**不要**再去从头研究游戏。
 
-可选：`PLAN.md` 是工程计划（架构、工期、风险）。只读，不要修改。
+可选：`docs/PLAN.md` 是工程计划（架构、工期、风险）。只读，不要修改。
 
 ## 背景（30 秒版）
 
@@ -23,7 +23,7 @@
 
 | 项 | 结论 |
 |---|---|
-| 要不要自研解析器 | 已定：自研声明式 DSL（理由见 PLAN.md §7） |
+| 要不要自研解析器 | 已定：自研声明式 DSL（理由见 docs/PLAN.md §7） |
 | 动作 | `take` / `put` / `forget` / `pour` |
 | 事件 | 只用游戏 `ModHook` 的 32 个搬运相关钩子；不用 Harmony、不碰 dynamiccode |
 | 语言能力 | 无变量、无循环、无 if、无函数、无模板 |
@@ -48,7 +48,7 @@
 |---|---|
 | `docs/SCRIPT_SPEC.md` | **语言本体**：语法、语义、事件、地址、执行（定稿目标之一） |
 | `docs/PROVIDER_SPEC.md` | **扩展配置与字段 provider**：`providers/*.json`、代码注册 API、能力限制（另一份定稿目标） |
-| `PLAN.md` | 工程计划，只读 |
+| `docs/PLAN.md` | 工程计划，只读 |
 | `tools/Dump/` | 反编译小工具。用法：`Dump.exe <dll> <类型名过滤>`、`Dump.exe <dll> -il:类型.方法`、`Dump.exe <dll> -strings`、`Dump.exe <dll> -l`；游戏程序集在 `D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed\Assembly-CSharp.dll` |
 | `tools/IlScan/` | 全程序集 IL 检索：`dotnet IlScan.dll <dll> <关键词>`（`int:9999` 可搜整数常量）|
 
@@ -56,7 +56,7 @@
 
 ## 硬性规则
 
-1. **不要写实现代码**，不要建 C# 工程，不要改 `PLAN.md`。
+1. **不要写实现代码**，不要建 C# 工程，不要改 `docs/PLAN.md`。
 2. **不要对游戏存档做任何写操作**。MCP 工具只允许只读类：
    `get_game_status`、`query_items`、`get_item_details`、`get_snapshot`、`query_ui`、`query_localization`。
    禁止：`seed_scenario`、`set_config`、`operate_ui`、`operate_inspection`、`run_test`、`enqueue_customer`、

@@ -54,7 +54,7 @@
 ### P0 核实（先做，不要凭猜测写代码）
 
 - 确认 `AfterhourLocation` 的 `DrJacksonLocation` / `CommissaryLocation` / `DumpingGroundLocation` 在运行期如何读取（Location 字段/ID）。
-- 确认 `binState`（`trash` / `trashcan`）的可靠判定方式。
+- 核对 §7.2 原生保护记录及实际调用路径。
 - 确认 `inventor` 的 `back` / `front` / `counter` 是否同属该场景且可交互。
 - 确认玩家构建（无 files）下读取配置资源的可行路径：
   - 优先 `ModHelper` mod-data API（`ModData/storehand/...`），或
@@ -65,30 +65,34 @@
 ### P1 根注册表 / 场景上下文
 
 - 新增 `RootRegistry`（或等价类）：
-  - canonical 根表（代码内置，只含游戏真实根名）；
-  - `when` 状态过滤（先支持 `binState`）；
+  - canonical 根表（代码内置，含公开根与隐藏槽位根，定义见 ROOT_REGISTRY_PLAN §3）；
+  - 未知、未匹配或暂时无法读取的场景清空权限，静默跳过，不沿用旧场景或回退店内；
   - 场景配置加载（object list + `match` 字段过滤）；
   - `SceneContext`（Location / StorePhase / UiMode）；
   - `ReachableRoots` 缓存与重建。
 - 删除 `Selector.RootAliases`、`Selector.RebuildRoots` 中的硬编码根/中文别名。
-- 场景不匹配/成员为 null 的根不注册。
+- 已知根名始终可识别，场景权限与运行时对象分开判断。只缓存权限，每次解析从安装槽读取当前家具。
+- 隐藏槽位根可显式使用，用户文档、补全、候选及报错均不得展示其名称。
+- 机器根使用空格分隔的 `根 栏`。省略栏时取出枚举全部库存栏，放入按每件物品调用游戏容器自动寻址。显式栏限制最终落点。无库存栏返回空，禁止回退。水龙头和排水口只提供液体操作。
 
 ### P2 通用地址可达性
 
 - 所有地址（根、物品、pane、虚拟根展开结果）统一 `IsReachable(target)`：
-  - 根：当前场景 default/virtual 白名单 + `when` + 非 null；
+  - 根：场景权限（含隐藏槽位继承） + 非 null；
   - 物品：owned 且位于可达根下；
-  - pane：所属物品可达且 pane 存在。
+  - pane：所属物品可达且 pane 有实际库存。
 - `take` / `put` / `with` / `has` / `cell` / `within` 全部走该过滤。
 - 跳过语义：
   - 来源不可达 → 跳过该来源，继续其它来源；
   - 目标不可达 → 跳过目标，尝试下一个；
   - 全部不可达 → 语句跳过（`Skipped`），不报错、不算失败。
 
+- 按设计 §7 区分场景可达、可取出和可放入。数量截断与暂存前检查可移除性，操作时复核。指定格也必须验证插入锁和接收条件。锁定或禁止不计失败，不触发溢出停止。
+
 ### P3 虚拟根（硬编码）
 
 - `default`：当前场景 default 根列表。
-- `trashbin`：按 `binState` 选 `trash` / `trashcan`。
+- `trashbin`：始终访问当前垃圾桶家具内部，取消大小垃圾桶旧名及状态分支。
 - `counter`：固定 `[back, front]`，back 优先。
 - `ground` / `pocket1` / `pocket2` / `backpack_slot`：只在 `inventor` / `commissary` / `dumping_ground` 可达；映射到 `afterhourInventory` / `afterhourPocketSlotInvLeft` / `afterhourPocketSlotInvRight` / `afterhourPocketSlotInvBackpack`。
 - `backpack`：
@@ -138,9 +142,11 @@
 - `ScriptMenuWindow` 测试结果显示“跳过 N”。
 - `SelfTest` 增加：
   - 配置/别名解析；
-  - 场景可达性差异；
+  - 场景可达性差异及未知场景进入和恢复；
+  - 卡死模块、机器运行锁、指定格与普通搬运的双向保护，按设计 §7.2 验收；
   - 不可达根跳过且后续语句继续；
-  - 垃圾桶升级前后 `trash` / `trashcan` / `trashbin`；
+  - 垃圾桶升级及替换家具后重新解析，空槽不回退；
+  - 隐藏槽可显式寻址且诊断不泄露名称，机器全栏取出、原生自动放入、显式栏、无库存栏，液体端点与普通库存隔离；
   - `backpack_slot` / `backpack` 优先级（store vs inventor/commissary）；
   - 非自有背包被过滤。
 
@@ -148,7 +154,7 @@
 
 - 不引入 Harmony、动态代码、原始 `System.Reflection`；需要反射时用游戏 `ModReflect`。
 - 玩家构建不得依赖 `System.IO` / `files`；配置资源必须走 ModHelper/嵌入资源。
-- 不改变脚本语法；只改地址解析/可达性。
+- 沿用现有空格 pane 语法，允许机器根带栏，同步调整地址解析、搬运准入与跳过处理。
 - 不推翻用户手动调过的 `ScriptMenuWindow` 布局；只改必要的测试结果/功能。
 - 数据存储仍走 ModHelper mod-data API；脚本名 `.pssh`；mod id `storehand`。
 - 修改前先读文件；避免覆盖用户未提交的布局调整。
@@ -182,7 +188,7 @@
 ## 开始前先回答
 
 1. 你打算把别名/场景资源放在哪里，玩家构建如何读取？
-2. `Location` 和 `binState` 你准备用哪个游戏字段/API 判定？
+2. 如何判定 `Location` 并保证未识别场景安全返回空集？
 3. 场景 `inventor` 的 `counter` 是否包含 `[back, front]`，你准备如何验证？
 
 如果这三点无法核实，先做 P0 探测，不要直接写实现。

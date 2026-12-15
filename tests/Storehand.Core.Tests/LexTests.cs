@@ -18,7 +18,7 @@ namespace Storehand.Core.Tests
 
             const string commentSource =
                 "-- 顶部注释\n" +
-                "before waking_up do -- 行尾注释\n" +
+                "after sleep do -- 行尾注释\n" +
                 "    take 5 \"a -- b\" from front\n" +
                 "end\n";
 

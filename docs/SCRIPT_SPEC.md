@@ -1,10 +1,10 @@
-# Storehand 脚本语言说明书（v0.40）
+# Storehand 脚本语言说明书（v0.41）
 
 > **这份文档是什么**：一个事件驱动脚本语言的**设计说明书**。它自包含——不需要读别的文档也能理解上下文；工程实现细节见 `docs/PLAN.md`。
 >
-> **状态**：语法与 §10 决策已定稿，可进入实现；实现计划见 `docs/DEV_TEST_PLAN.md`。
-> **日期**：2026-12-14
-> **上一版**：v0.29（条件字段统一到 provider）
+> **状态**：语法与 §10 决策已定稿。v0.41 事件契约（§8.4、附录 A/F）已同步到 Core 事件表、编译诊断、Game 事件派发与自检夹具；v0.40 实测依据仍见 [OUTDOOR_EVENT_PROBE.md](OUTDOOR_EVENT_PROBE.md)。
+> **日期**：2026-12-15
+> **上一版**：v0.40（根寻址与外出事件实测）
 
 ---
 
@@ -19,7 +19,7 @@
 | 约束 | 说明 |
 |---|---|
 | 语句集合固定 | `take` / `put` / `forget` / `pour` / `within` + 物品动作 `activate` / `toggle` / `unload` / `pin` / `use … on …`；不生成、不删除、不卖货、不改价 |
-| 只用公开事件 | 从 `ModHook` 的 44 个钩子中选 32 个搬运相关钩子（附录 A）；不做 Harmony 补丁、不碰 `dynamiccode` |
+| 只用公开事件 | 向脚本只绑定 v0.41 白名单的 10 个原生钩子，汇总为 5 个语义事件；`on` 直写原生钩子只限该白名单，另有 MOD 自派发的 `test`（附录 A）。存档快照等内部流程可另行订阅生命周期钩子，但不向脚本开放；不做 Harmony 补丁、不碰 `dynamiccode` |
 | 无变量 / 无流程控制 | 不引入 `let`、`if`、`for`、函数、模板。条件写在 `when`（块级）与 `where`（语句级）里，不是分支 |
 | 有缓冲 | 一次触发执行期间存在一个虚拟地址 `memory`（暂存），`forget` 可清空（§7.7）|
 | 确定性 | 同样的世界状态 + 同一份脚本 = 同样的执行顺序与结果；同一件物品只搬一次 |
@@ -55,43 +55,43 @@
 ```
 -- scripts/日常.pssh
 
--- ① 日常补货：起床时把后仓的存货补到展示柜
-before waking_up do
+-- ① 日常补货：睡醒后把后仓的存货补到展示柜
+after sleep do
     take 5 per from back where not broken
     put to showcase
 end
 
--- ② 清空机器产出：闭店后把冰箱冷藏栏的成品收走
-after shutter_closed do
+-- ② 清空机器产出：关店后把冰箱冷藏栏的成品收走
+after close_store do
     take from fridge chill
     put to back
 end
 
--- ③ 收纳违禁品：闭店后把后台的违禁品收进暗格，贵的先收
-after shutter_closed when day >= 10 do
+-- ③ 收纳违禁品：关店后把后台的违禁品收进暗格，贵的先收
+after close_store when day >= 10 do
     take max by value contraband from back where value >= 200
     put to hidden
 end
 
--- ④ 批量归位：回店后把所有背包里的东西倒回后台
-after returning_store do
+-- ④ 批量归位：从夜间地点返回店里后，把所有背包里的东西倒回后台
+after return do
     take from backpack
     put to back
 end
 
--- ⑤ 条件触发：第十天以后、现金紧张时，开门后将前台便宜货丢进垃圾桶
-after shutter_opened when day >= 10 and cash < 5000 do
+-- ⑤ 条件触发：第十天以后、现金紧张时，开店后将前台便宜货丢进垃圾桶
+after open_store when day >= 10 and cash < 5000 do
     take * from front where value <= 50
     put to trashbin
 end
 ```
 
-上面五条覆盖了主要场景。④ 用了基名 + `after` 的形式；`on` 后面也可以直接写钩子全名（§8.4）。
+上面五条覆盖了主要场景。公开事件使用 `before` / `after`；`on` 只用于精确写白名单里的原生钩子或调试事件 `test`（§8.4）。
 
 ### 4.2 最小块
 
 ```
-before waking_up do
+after sleep do
     take from hidden
     put to showcase
 end
@@ -114,8 +114,9 @@ end
 ```ebnf
 file       := block*
 block      := trigger "do" stmt* "end"
-trigger    := ("on" | "before" | "after" | "very_before" | "very_after" | "init")
-              event ("," event)* ["when" cond]
+trigger    := ("on" | "before" | "after") event ("," event)* ["when" cond]
+              -- before / after：5 个公开语义事件或 test
+              -- on：原生钩子白名单或 test
 stmt       := takeStmt | putStmt | forgetStmt | pourStmt
             | verbStmt | withinStmt
 
@@ -204,7 +205,7 @@ take 5 max by value contraband
 因此整个块写在一行也合法：
 
 ```
-on shutter_closed do take from front put to hidden end
+after close_store do take from front put to hidden end
 ```
 
 唯一的硬边界是块：`do` 必须与 `end` 成对。字符串里的关键字不参与边界判定。
@@ -215,7 +216,7 @@ on shutter_closed do take from front put to hidden end
 
 | 词 | 规则 | 例 |
 |---|---|---|
-| 标识符 | 以字母或下划线开头，可含数字与中文 | `shutter_closed`、`CONTRABAND_ITEM_TAG`、`儿童背包` |
+| 标识符 | 以字母或下划线开头，可含数字与中文 | `close_store`、`CONTRABAND_ITEM_TAG`、`儿童背包` |
 | 字符串 | 双引号或单引号，含义相同，可转义 | `"*背包*"`、`'儿童背包'` |
 | 整数 | 十进制 | `10` |
 | 小数 | 点号小数 | `1.2`、`99.9` |
@@ -232,8 +233,8 @@ on shutter_closed do take from front put to hidden end
 
 | 类别 | 中文样例 | 解析时机 | 来源 |
 |---|---|---|---|
-| 事件名 | `关店`、`起床`、`顾客生成` | 加载期 | mod 内置对照表（附录 F）|
-| 根容器 | `前台`、`暗格`、`后仓` | 加载期 | mod 内置对照表（附录 F）|
+| 事件名 | `关店`、`睡觉`、`开店` | 加载期 | 共享本地化别名配置的 `event.*`（附录 F 为随附中文示例）|
+| 根容器 | `前台`、`暗格`、`后仓` | 加载期 | 同一套共享本地化别名配置的 `root.*`（附录 F 为随附中文示例）|
 | 栏名 | `冷藏`、`冷冻` | 运行期 | 游戏本地化（`mech_fridge_label_*`）|
 | 物品名 | `儿童背包`、`铁锭` | 运行期 | 游戏本地化 + **玩家改名** |
 | 分类名 | `食物`、`医疗品`、`日用品` | 运行期 | 游戏本地化（附录 E 待核实）|
@@ -246,6 +247,8 @@ after 关店 when day >= 10 do
     put to 暗格
 end
 ```
+
+事件名与根名的别名共用 `mod/config/aliases/` 下的本地化 properties 文件，由同一个 `AliasConfig.Load` 载入：先读 `aliases.properties`，再按当前游戏 locale 叠加 `aliases.<locale>.properties` 与 `aliases.<locale>.extra.properties`。`RootRegistry.Reload` 每次重读配置时同时刷新事件别名与根别名，切换语言后重新加载即可生效。`AliasConfig.ParseEntries` 统一解析 `<命名空间>.<标准名>=别名列表`，各功能持有独立的 `AliasDomain` 复用层叠、保留名、冲突告警与整表重载；未来其他命名空间可直接复用该能力，不再自写解析器。事件的标准名只有代码中的英文名；随附 `aliases.properties` 的 `event.open_store=开店` 等是配置数据，代码不内置中文事件名。
 
 名称里含空格或标点时用双引号包起来（`"儿童 背包"`）。
 
@@ -269,8 +272,7 @@ end
 | 关键字 | 作用 | 关键字 | 作用 |
 |---|---|---|---|
 | `on` / `before` / `after` | 触发（时机）| `take` / `put` | 搬出 / 搬入 |
-| `very_before` / `very_after` | 触发（远早/远晚）| `from` / `to` | 来源 / 目标 |
-| `init` | 触发（初始化）| `where` | 条件 |
+| `from` / `to` | 来源 / 目标 | `where` | 条件 |
 | `do` / `end` | 块边界 | `max` / `min` / `by` | 排序取前 N |
 | `when` | 块条件 | `asc` / `desc` | 升序 / 降序 |
 | `per` | 每个容器各一份 | `cell` | 落位 |
@@ -285,6 +287,8 @@ end
 | `into` | `pour` 的物品分隔符 | `on` / `off` | `pin` 状态（`on` 也是触发词）|
 
 **保留字规则**：以上全部词是保留字，不能作为容器 id / 物品 id 裸写出现；真需要时加反引号或引号（`` `at` ``）。
+
+`very_before`、`very_after`、`init` 自 v0.41 起废弃，不再属于触发关键字；写在触发行会报废弃时机词错误（§8.4）。
 
 ### 5.4 大小写
 
@@ -566,12 +570,12 @@ pour <物品引用> into <物品引用>
 
 ```
 -- 后仓的大瓶水倒进前台的任意空瓶
-on waking_up do
+after sleep do
     pour 瓶装水 from back into #BOTTLE_TAG from front with liquid = 0
 end
 
 -- 暂存里的那瓶水倒进空瓶（瓶子留在 memory）
-on waking_up do
+after sleep do
     take 瓶装水 from back
     pour 瓶装水 from memory into #BOTTLE_TAG from front with liquid = 0
 end
@@ -699,7 +703,7 @@ end
 **这是必须理解的一个坑**（照抄 SFM）：
 
 ```
-after shutter_opened do
+after open_store do
     take contraband from front            -- 进 memory
     put to hidden                          -- 假设暗格只能装下 3 件，剩下的违禁品仍在 memory
 
@@ -804,6 +808,8 @@ end
 
 未注册的字段名 → **加载期报错并列出该作用域的候选**。
 
+`event.xxx` 是事件字段，不来自 provider，也不按 provider 字段做注册校验；其可用范围、缺失行为见 §8.5。
+
 #### 比较符
 
 | 写法 | 语义 | 例 |
@@ -828,43 +834,68 @@ from #BACKPACK_TAG has >= 3 违禁品
 
 ### 8.4 事件与时机词
 
-事件名用**基名**（去掉 `Early` / `Late` 后缀），时机由触发词表达：
+脚本层公开的是五个**语义事件**，不是 `ModHook` 的 Early / Late 镜像。英文名是代码中的标准名；中文名是随附共享别名配置中的示例别名，加载后与英文名等价。每个公开事件都只接受 `before` 和 `after`，用于选取该语义区间的前后两个边界。
 
-| 触发词 | 绑定 |
-|---|---|
-| `very_before` | `…VeryEarly` |
-| `before` | `…Early` |
-| `on` | 该事件的**全部**时机 |
-| `after` | `…Late` |
-| `very_after` | `…VeryLate` |
-| `init` | `…Init`（仅 `game_loaded`）|
+| 英文名 | 中文名 | `before` | `after` |
+|---|---|---|---|
+| `open_store` | `开店` | `OnShutterOpenedEarly`：开店流程开始，实测已是 OPEN，在晨间铺货、生成等流程之前 | `OnShutterOpenedLate`：开店晨间流程完成，OPEN |
+| `close_store` | `关店` | `OnShutterClosedEarly`：关店流程开始，仍 OPEN，在移除未拥有物品及关店收尾之前 | `OnShutterClosedLate`：关店流程完成，CLOSED |
+| `travel` | `出发` | `OnAfterhourArriveEarly`：仍在打烊店内，尚未执行 `OnGoingOutside` 和随行背包转移 | `OnAfterhourArriveLate`：完成这次出发，已到目的地，目的地根可用 |
+| `return` | `返回` | `OnAfterhourLeaveEarly`：仍在目的地，尚未关闭地点、离场或返店转移 | `OnAfterhourLeaveLate`：已回店，并且随行背包已收回 |
+| `sleep` | `睡觉` | `OnGoingSleepEarly`：日终统计后、夜间服务和隔夜物品结算之前 | `OnWakingUpLate`：完成起床及晨间报告后，MORNING、店内已打烊 |
 
-因为不同事件拥有的时机档数不同（`customer_generate` 有 5 档、`shutter_closed` 有 2 档、`game_loaded` 有 4 档），**每个事件可用的时机词见附录 A**；用了该事件没有的时机词，加载期报错并列出行之有效的档位。
+`open_store` / `close_store` 使用游戏里的 Store / 店铺动作用语，`travel` / `return` 直接对应快速交通界面的 Travel·出发 / Return·返回按钮，`sleep` 对应 Go To Sleep·睡觉。中文名可直接裸写，例如 `after 睡觉`、`before 出发`。
 
-> 注意：`on` 绑定该事件的**全部**时机，所以 `on customer_generate` 会在一个顾客周期里触发 5 次。要精确指定就写 `before` / `after` / `very_before` / `very_after`。
+**必须知道的边界**
 
-**转义写法**：`on` 后面允许直接写**钩子全名**（如 `on shutter_closed_late`），用于精确定位单个钩子。全名只允许配 `on`，不允许配 `before`/`after`。
+- `before open_store` 对应的 `OnShutterOpenedEarly` 调用时，游戏已经把店铺置为 OPEN；它不是“仍处于 CLOSED 的开门前”。规则若要求 `open = false`，不能用这个时机。
+- 正常从地图打开并选择目的地时，打开地图阶段已经执行 `OnLeaveStore → ClearFrontInv`。之后进入旅行回调才触发 `before travel`；该时机只保证在真正离店和随行背包转移之前，不能保证前台物品仍在。
+- `sleep` 是把原 `going_sleep` 与 `waking_up` 两段收成一个横跨整夜的事件：`before` 取睡前钩子，`after` 取睡醒后的钩子。两端各自独立触发，不记录 `before` 是否执行过、也不保证成对出现。
 
-**测试事件 `test`**：这是本 MOD 自己派发的事件，不是游戏钩子。点一次脚本管理器的“测试”按钮触发一次；它接受全部时机词（`very_before` / `before` / `on` / `after` / `very_after` / `init`），但**无论写哪个都只触发一次**，没有早期/晚期之分，也没有事件字段。
+**三种合法形态**
+
+| 写法 | 允许的事件 | 语义 |
+|---|---|---|
+| `before <事件>` / `after <事件>` | 5 个公开事件（中英文名皆可）以及 `test` | 取该事件的第一个 / 第二个边界 |
+| `on <原生钩子>` | 仅附录 A 的 10 个白名单原生钩子 | 精确绑定那一个原生回调，只触发一次 |
+| `on test` | `test` | 调试触发一次 |
+
+`on` **不再**接受公开事件名：`on open_store`、`on sleep` 等应报错并提示改用 `before` / `after`；`before` / `after` 也不能直接跟原生钩子名。需要绕过语义事件精确定位单个原生阶段时，才写 `on` 加白名单原生钩子名（例如 `on shutter_opened_early`、`on waking_up_late`）。白名单、旧名迁移及已移除事件见附录 A。
+
+`very_before`、`very_after`、`init` 自 v0.41 起废弃，任何事件都不再接受；`very_before` / `very_after` 原本只服务于已删除的顾客生成管线，`init` 原本只服务于已删除的 `game_loaded`。
+
+**测试事件 `test` / `测试`**：这是本 MOD 自己派发的事件，不是游戏钩子。点一次脚本管理器的“测试”按钮触发一次；`before test`、`after test`、`on test`（以及中文 `测试`）三种写法完全等价，**无论写哪个都只触发一次**，没有真实前后阶段，也没有事件字段。它不接受已废弃的三个时机词。
 
 ```
-on test do
+after test do
     take 5 contraband from front
 end
 ```
 
 ### 8.5 事件字段
 
-部分事件带参数（`afterhour_arrive` 带 `locationId`、`inventor_place_item` 带物品列表），允许以只读字段引用：
+只有旅行相关的四个白名单原生钩子带字符串参数 `locationId`。v0.41 对外统一暴露为只读字段 **`event.location`**，值是游戏内部地点 ID（如 `dr_jackson`、`commissary`、`dumping_ground`），不是本地化显示名：
+
+| 公开事件 | `before` 时的 `event.location` | `after` 时的 `event.location` |
+|---|---|---|
+| `travel` | 本次要前往的目的地 ID | 已到达的目的地 ID |
+| `return` | 正要离开的外出地点 ID | 刚刚返回所离开的外出地点 ID |
+
+直接用 `on afterhour_arrive_early/late` 或 `on afterhour_leave_early/late` 时也有同一字段。其余公开事件、其他白名单原生钩子及 `test` 都没有事件字段。
 
 ```
-on afterhour_arrive_late when event.location = "dock" do
+after travel when event.location = "dr_jackson" do
+    ...
+end
+
+after return when event.location = "dr_jackson" do
     ...
 end
 ```
 
-- 字段名见附录 A 的"参数"列。
-- **不支持的字段一律返回 `null`**（数字返 0、布尔返 false、字符串返空串），不抛异常、不拦截加载。
+- 字段名与事件对应关系见附录 A 的“事件字段”列。
+- 事件派发把当次原生参数随事件一起传入；字段值取触发当刻的快照，不能等跨帧执行时再读可变全局状态（v0.40 及之前丢弃参数的问题已修复，背景见 [OUTDOOR_EVENT_PROBE.md](OUTDOOR_EVENT_PROBE.md)）。
+- 未提供或不支持的字段不命中条件（不会按空字符串或默认值误放行），不抛异常、不拦截加载；详见决策 A。
 - 这不是用户变量：不可赋值、不可跨块传递。
 
 ## 9. 执行语义与错误
@@ -899,7 +930,7 @@ end
 | 地址解析不到容器 | 该语句跳过，日志报"目标不存在" |
 | 目标放不下 | 按 `overflow` 处理（默认 `skip`，物品留在队列）|
 | 语法错误 | 该块不加载，其余块照常；报文件 + 行 + 列 |
-| 未知事件名 / 时机词 / 标签 | 加载期报错（防止拼写错误静默失效）|
+| 未知或已移除的事件名、废弃时机词、事件与时机词不匹配（如 `on open_store`、`before afterhour_arrive_late`）| 加载期报错并给迁移提示（防止拼写错误静默失效）|
 | 根容器写了栏后缀 | 加载期报错 |
 | 块执行中抛异常 | 捕获、记录、不影响其它块 |
 
@@ -913,11 +944,11 @@ end
 
 | # | 问题 | 结论 |
 |---|---|---|
-| A | 事件字段 | 允许 `event.xxx`；不支持的字段返回 `null` / 类型默认值，不报错 |
+| A | 事件字段 | 允许 `event.location`，仅 `travel` / `return` 的四个原生钩子提供；无事件上下文、未提供或不支持的字段不命中条件，不抛异常、不拦截加载 |
 | B | `value` 口径 | 当前估值；基础价值另写 `base_value` |
 | C | `log` 动作 | 不做；调试走 `pssh trace` |
 | D | 扩展名与目录 | `.pssh`；脚本目录放在**本 MOD 自己的目录**下，不与其它 MOD 共用；`providers/` 子目录放扩展配置 `*.json` |
-| E | 事件时机命名 | 采用附录 A 的「基名 + 时机词」方案 |
+| E | 事件模型与时机词 | 公开 5 个语义事件，全部只接受 `before` / `after`；英文标准名在代码中，中文等别名由共享本地化别名配置提供；`on` 仅接 10 个白名单原生钩子与 `test`；`test` 接受 `before` / `after` / `on` 且都只触发一次；废弃 `init`、`very_before`、`very_after` |
 | F | 多值 | 支持 `in (…)`，圆括号包住、逗号分隔 |
 | G | 中文 | 不做中文关键字；中文只用于事件/根/栏/物品/分类等**名称** |
 
@@ -927,7 +958,7 @@ end
 |---|---|---|
 | H | 裸词优先级 | 内部 id → 显示名 → 分类名 → 类型 → 标签 → 标志词 |
 | I | 选择器修饰符 | 核心词（裸词 / 引号 / 反引号 / `*`）+ 修饰词（`#` 标签、`@` 类型、`.` 分类），**紧贴核心词**，串联为 AND；取反走 `where` |
-| J | 中文名对照表 | 已按订正更新（附录 F）|
+| J | 名字别名 | 事件名与根名共用 `config/aliases/*.properties`；`event.*` / `root.*` 均按 locale 叠加，代码不内置中文别名；附录 F 是随附中文配置的对照示例 |
 | K | 单帧预算 | 默认 50 件/帧，可配置 |
 | L | 正则超时 | 200ms，可配置 |
 | M | 容器筛选与 `where` 歧义 | 采用下方方案 A，已落入 §6.1 / §7 |
@@ -1077,30 +1108,61 @@ UseOn    { ItemRef Source; ItemRef Target; }
 
 ## 12. 附录
 
-### A. 可用事件（15 组 / 32 个钩子 + 1 个自派发事件）
+### A. 可用事件（5 个公开语义事件 / 10 个原生钩子 + 1 个自派发事件）
 
-| 基名 | 可用时机 | ModHook 字段 | 参数 |
+**公开事件：只接受 `before` / `after`；英文名是标准名，中文名示例来自共享别名配置**
+
+| 英文名 | 中文名 | `before` → ModHook | `after` → ModHook | 事件字段 |
+|---|---|---|---|---|
+| `open_store` | `开店` | OnShutterOpenedEarly | OnShutterOpenedLate | — |
+| `close_store` | `关店` | OnShutterClosedEarly | OnShutterClosedLate | — |
+| `travel` | `出发` | OnAfterhourArriveEarly | OnAfterhourArriveLate | `event.location` |
+| `return` | `返回` | OnAfterhourLeaveEarly | OnAfterhourLeaveLate | `event.location` |
+| `sleep` | `睡觉` | OnGoingSleepEarly | OnWakingUpLate | — |
+
+**只允许写在 `on` 后面的原生钩子白名单**
+
+| 脚本中的原生钩子名 | ModHook 字段 | 对应公开事件／边界 | 事件字段 |
 |---|---|---|---|
-| `customer_generate` | `very_before` / `before` / `on` / `after` / `very_after` | OnGenerateCustomerVeryEarly … VeryLate | StoreClientManager |
-| `game_loaded` | `init` / `before` / `on` / `after` | OnGameLoadedInit / Early / Normal / Late | — |
-| `shutter_opened` | `before` / `after` | OnShutterOpenedEarly / Late | — |
-| `shutter_closed` | `before` / `after` | OnShutterClosedEarly / Late | — |
-| `going_sleep` | `before` / `after` | OnGoingSleepEarly / Late | — |
-| `waking_up` | `before` / `after` | OnWakingUpEarly / Late | — |
-| `leaving_store` | `before` / `after` | OnLeavingStoreEarly / Late | — |
-| `returning_store` | `before` / `after` | OnReturningStoreEarly / Late | — |
-| `nightly_services` | `before` / `after` | OnHandlingNightlyServicesEarly / Late | — |
-| `inventor_place_item` | `before` / `after` | OnPlaceInventorInventoryItemEarly / Late | List&lt;GameItem&gt; |
-| `new_game_started` | `on` | OnNewGameStarted | string |
-| `afterhour_arrive` | `before` / `after` | OnAfterhourArriveEarly / Late | string locationId |
-| `afterhour_leave` | `before` / `after` | OnAfterhourLeaveEarly / Late | string locationId |
-| `afterhour_event_started` | `on` | OnAfterhourEventStarted | string locationId, string eventId |
-| `afterhour_event_ended` | `on` | OnAfterhourEventEnded | string locationId, string eventId |
-| `test` | 全部时机词 | —（MOD 自派发，非 ModHook）| — |
+| `shutter_opened_early` | OnShutterOpenedEarly | `before open_store` | — |
+| `shutter_opened_late` | OnShutterOpenedLate | `after open_store` | — |
+| `shutter_closed_early` | OnShutterClosedEarly | `before close_store` | — |
+| `shutter_closed_late` | OnShutterClosedLate | `after close_store` | — |
+| `afterhour_arrive_early` | OnAfterhourArriveEarly | `before travel` | `event.location` |
+| `afterhour_arrive_late` | OnAfterhourArriveLate | `after travel` | `event.location` |
+| `afterhour_leave_early` | OnAfterhourLeaveEarly | `before return` | `event.location` |
+| `afterhour_leave_late` | OnAfterhourLeaveLate | `after return` | `event.location` |
+| `going_sleep_early` | OnGoingSleepEarly | `before sleep` | — |
+| `waking_up_late` | OnWakingUpLate | `after sleep` | — |
 
-**明确排除的钩子**（不属于搬运场景，脚本语言不提供，写了会加载期报错）：
+`on` 加其中任意一个名称都只绑定该原生回调一次，不接受基名或通配。除这 10 个钩子以及下面的 `test` 外，其余 ModHook 钩子不向脚本绑定、不可写，写了在加载期报错；不再另设“排除清单”。MOD 内部为脚本存储等生命周期另行订阅的钩子不属于脚本事件。事件字段只按 §8.5 提供，原生参数中的对象、列表不再进入脚本。
 
-`OnModItemDirectoryInit`、`OnCreateTooltipEarly/Late`、`OnCreateDevTooltipEarly/Late`、`OnModAssetsLoaded`、`OnModConfigApplied`、`OnLootTablesLoaded`、`OnLootRolled`、`OnPaperOpened`、`OnNetworkUpgradeUnlocked`、`OnDifficultyApplied`（共 12 个钩子）。
+**调试事件**
+
+| 英文名 | 中文名 | 可用时机 | 说明 |
+|---|---|---|---|
+| `test` | `测试` | `before` / `after` / `on` | MOD 自派发，不是 ModHook；三种写法完全等价，每次只执行一次；无事件字段。 |
+
+**v0.40 → v0.41 迁移**
+
+| v0.40 事件 | v0.41 去向 |
+|---|---|
+| `shutter_opened` | `open_store`：`before` = Early，`after` = Late |
+| `shutter_closed` | `close_store`：`before` = Early，`after` = Late |
+| `afterhour_arrive` | `travel`：`before` = Early（仍在店内），`after` = Late（已到目的地） |
+| `afterhour_leave` | `return`：`before` = Early（仍在目的地），`after` = Late（已回店并收回背包） |
+| `going_sleep` | 并入 `sleep`：仅 Early 作为 `before sleep`；Late 不再公开 |
+| `waking_up` | 并入 `sleep`：仅 Late 作为 `after sleep`；Early 不再公开 |
+| `game_loaded` | **删除**，无替代；冷读档时脚本尚未加载，不会执行 |
+| `new_game_started` | **删除**，无替代；不纳入公开契约 |
+| `leaving_store`、`returning_store` | **删除**；是界面进出钩子，不是旅行边界。改用 `travel` / `return` |
+| `nightly_services` | **删除**；是过夜结算的中间步骤，由 `before sleep` 与 `after sleep` 覆盖两端 |
+| `customer_generate` | **删除**；是顾客生成选择管线的五个内部阶段，不是仓储时机 |
+| `inventor_place_item` | **删除**；参数是全部自有物品快照，不是本次新增物品；实测普通发明家到访时补货先于 `after travel` 完成 |
+| `afterhour_event_started`、`afterhour_event_ended` | **删除**；日程活动起止与玩家出发／返回无关，不在本次仓储事件范围 |
+| `test` | 保留；新增等价的 `before test` / `after test`，废弃其余时机词 |
+
+所有旧的公开基名不再作为公开事件；只有本附录白名单中的十个脚本原生钩子名可用于 `on`。`on shutter_opened`、`on afterhour_arrive`、`before shutter_opened_early`、`init …`、`very_before …`、`very_after …` 均应报加载期错误并给出迁移提示。
 
 ### B. 根容器
 
@@ -1155,20 +1217,20 @@ UseOn    { ItemRef Source; ItemRef Target; }
 | 成分的本地化名 | `Liquid.displayName` 字段存在，需确认它就是可直接匹配的本地化名 |
 | 容量单位换算 | `L` = 10⁶、`ml` = 10³、`ul` = 1 是由 2L = 2,000,000 反推的，需要实测确认 |
 
-### F. 中文名对照表（待你改词）
+### F. 随附中文别名对照表
 
-**事件**（中文 → 基名）：
+以下中文名来自随附 [aliases.properties](../mod/config/aliases/aliases.properties) 的 `event.*` / `root.*` 条目，与根别名共用同一批本地化文件；它们不是代码内置表，实际可用集合以当前加载的配置为准。
 
-| 中文 | 基名 | 中文 | 基名 |
-|---|---|---|---|
-| 关店 | `shutter_closed` | 开店 | `shutter_opened` |
-| 睡觉 | `going_sleep` | 起床 | `waking_up` |
-| 离店 | `leaving_store` | 回店 | `returning_store` |
-| 顾客生成 | `customer_generate` | 游戏载入 | `game_loaded` |
-| 夜间服务 | `nightly_services` | 博士生成物品 | `inventor_place_item` |
-| 外出到场 | `afterhour_arrive` | 外出离场 | `afterhour_leave` |
-| 外出事件开始 | `afterhour_event_started` | 外出事件结束 | `afterhour_event_ended` |
-| 新游戏开始 | `new_game_started` | | |
+**事件**（配置示例：中文别名 → 英文标准名）：
+
+| 中文 | 英文名 |
+|---|---|
+| 开店 | `open_store` |
+| 关店 | `close_store` |
+| 出发 | `travel` |
+| 返回 | `return` |
+| 睡觉 | `sleep` |
+| 测试 | `test` |
 
 **根容器**（中文 → 地址）：
 
@@ -1242,3 +1304,4 @@ UseOn    { ItemRef Source; ItemRef Target; }
 | v0.38 | 2026-12-12 | 虚拟根 `垃圾桶` 增加英文名 `trashbin`；升级前的物理根 `trash` 中文名改为「小垃圾桶」，`trashcan` 为「大垃圾桶」；附录 B 与 §12.F 同步 |
 | v0.39 | 2026-12-12 | 新增自派发测试事件 `test`：接受全部时机词，点击测试按钮一次触发一次，不区分早期/晚期；§8.4 与附录 A 同步 |
 | v0.40 | 2026-12-14 | 按场景解析根，机器根支持空格栏，柜台聚合可达的前后台，旧垃圾桶地址统一改写为 `trashbin`。 |
+| v0.41 | 2026-12-15 | **事件契约收敛**：公开事件改为 `open_store` / `close_store` / `travel` / `return` / `sleep`（随附中文别名 `开店` / `关店` / `出发` / `返回` / `睡觉`）五个语义事件，全部只接受 `before` / `after`；`on` 只接 10 个白名单原生钩子及 `test`；`test` 也接受等价的 `before` / `after`；废弃 `init`、`very_before`、`very_after`；删除 9 个旧事件组，规范 `event.location`。事件与根中文别名均来自共享本地化配置，代码不内置中文名；同步实现与测试。 |

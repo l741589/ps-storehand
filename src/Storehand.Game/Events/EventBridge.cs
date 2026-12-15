@@ -5,53 +5,104 @@ using Storehand.Game;
 namespace Storehand.Events
 {
     /// <summary>
-    /// Subscribes to the 32 ModHook delegates of SCRIPT_SPEC v0.39 through the game's own
-    /// ModReflect API. Raw System.Reflection was rejected by the MOD scanner
-    /// ("新版本未通过模组扫描检查"), so every member access goes through ModReflect.
+    /// Subscribes to the v0.41 hook set through the game's own ModReflect API. Raw
+    /// System.Reflection was rejected by the MOD scanner ("新版本未通过模组扫描检查"), so
+    /// every member access goes through ModReflect.
+    ///
+    /// Only the ten script-facing native hooks of SCRIPT_SPEC appendix A are dispatched to
+    /// ScriptRuntime. Three extra hooks are subscribed internally for ScriptStore's load and
+    /// save lifecycle (OnGameLoadedInit / OnNewGameStarted / OnGoingSleepLate); they are never
+    /// passed to the script engine. OnWakingUpLate is both a script hook and a storage hook.
     /// </summary>
     internal sealed class EventBridge
     {
-        private static readonly string[] ZeroArgHooks =
+        /// <summary>Script-facing whitelist: 10 native ModHook names (appendix A).</summary>
+        internal static readonly string[] ScriptHookNames =
         {
-            "OnGameLoadedInit", "OnGameLoadedEarly", "OnGameLoadedNormal", "OnGameLoadedLate",
-            "OnShutterOpenedEarly", "OnShutterOpenedLate", "OnShutterClosedEarly", "OnShutterClosedLate",
-            "OnGoingSleepEarly", "OnGoingSleepLate", "OnWakingUpEarly", "OnWakingUpLate",
-            "OnLeavingStoreEarly", "OnLeavingStoreLate", "OnReturningStoreEarly", "OnReturningStoreLate",
-            "OnHandlingNightlyServicesEarly", "OnHandlingNightlyServicesLate"
+            "OnShutterOpenedEarly", "OnShutterOpenedLate",
+            "OnShutterClosedEarly", "OnShutterClosedLate",
+            "OnAfterhourArriveEarly", "OnAfterhourArriveLate",
+            "OnAfterhourLeaveEarly", "OnAfterhourLeaveLate",
+            "OnGoingSleepEarly", "OnWakingUpLate"
         };
 
-        private static readonly string[] CustomerHooks =
+        /// <summary>Script raw names of the same ten hooks, aligned with ScriptHookNames.</summary>
+        internal static readonly string[] ScriptRawHookNames =
         {
-            "OnGenerateCustomerVeryEarly", "OnGenerateCustomerEarly", "OnGenerateCustomerNormal",
-            "OnGenerateCustomerLate", "OnGenerateCustomerVeryLate"
+            "shutter_opened_early", "shutter_opened_late",
+            "shutter_closed_early", "shutter_closed_late",
+            "afterhour_arrive_early", "afterhour_arrive_late",
+            "afterhour_leave_early", "afterhour_leave_late",
+            "going_sleep_early", "waking_up_late"
         };
 
-        private static readonly string[] InventorHooks =
+        /// <summary>Internal lifecycle hooks: subscribed, but never dispatched to scripts.</summary>
+        internal static readonly string[] InternalHookNames =
         {
-            "OnPlaceInventorInventoryItemEarly", "OnPlaceInventorInventoryItemLate"
+            "OnGameLoadedInit", "OnNewGameStarted", "OnGoingSleepLate"
         };
 
-        private static readonly string[] ArriveHooks = { "OnAfterhourArriveEarly", "OnAfterhourArriveLate" };
-        private static readonly string[] LeaveHooks = { "OnAfterhourLeaveEarly", "OnAfterhourLeaveLate" };
-        private static readonly string[] EventStartHooks = { "OnAfterhourEventStarted" };
-        private static readonly string[] EventEndHooks = { "OnAfterhourEventEnded" };
-        private static readonly string[] NewGameHooks = { "OnNewGameStarted" };
-
-        /// <summary>All 32 hooks of appendix A (19 zero-argument + 13 argument-carrying).</summary>
+        /// <summary>Actual subscription union: 10 script hooks + 3 internal hooks = 13.</summary>
         internal static readonly string[] HookNames = BuildHookNames();
+
+        private static readonly string[] LocationHooks =
+        {
+            "OnAfterhourArriveEarly", "OnAfterhourArriveLate",
+            "OnAfterhourLeaveEarly", "OnAfterhourLeaveLate"
+        };
+
+        private static readonly string[] StringArgHooks = { "OnNewGameStarted" };
+
+        private static readonly HashSet<string> ScriptHookSet =
+            new HashSet<string>(ScriptHookNames, StringComparer.Ordinal);
 
         private static string[] BuildHookNames()
         {
-            var names = new List<string>();
-            names.AddRange(ZeroArgHooks);
-            names.AddRange(CustomerHooks);
-            names.AddRange(InventorHooks);
-            names.AddRange(ArriveHooks);
-            names.AddRange(LeaveHooks);
-            names.AddRange(EventStartHooks);
-            names.AddRange(EventEndHooks);
-            names.AddRange(NewGameHooks);
+            var names = new List<string>(ScriptHookNames.Length + InternalHookNames.Length);
+            names.AddRange(ScriptHookNames);
+            names.AddRange(InternalHookNames);
             return names.ToArray();
+        }
+
+        internal static bool IsScriptHook(string nativeHookName)
+        {
+            return !string.IsNullOrEmpty(nativeHookName) && ScriptHookSet.Contains(nativeHookName);
+        }
+
+        internal static bool CarriesLocation(string nativeHookName)
+        {
+            for (int i = 0; i < LocationHooks.Length; i++)
+            {
+                if (string.Equals(LocationHooks[i], nativeHookName, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Resolves a raw script name (`shutter_closed_late`) or a native ModHook name
+        /// (`OnShutterClosedLate`) to the native name. Only whitelisted script hooks resolve.
+        /// </summary>
+        internal static bool TryResolveScriptHook(string name, out string nativeHookName)
+        {
+            nativeHookName = null;
+            if (string.IsNullOrEmpty(name)) return false;
+            for (int i = 0; i < ScriptRawHookNames.Length; i++)
+            {
+                if (string.Equals(ScriptRawHookNames[i], name, StringComparison.Ordinal))
+                {
+                    nativeHookName = ScriptHookNames[i];
+                    return true;
+                }
+            }
+            for (int i = 0; i < ScriptHookNames.Length; i++)
+            {
+                if (string.Equals(ScriptHookNames[i], name, StringComparison.Ordinal))
+                {
+                    nativeHookName = ScriptHookNames[i];
+                    return true;
+                }
+            }
+            return false;
         }
 
         private readonly Dictionary<string, Delegate> _subscribed = new Dictionary<string, Delegate>();
@@ -62,7 +113,11 @@ namespace Storehand.Events
             get { return _subscribed.Count; }
         }
 
-        public int Subscribe(Action<string> onEvent)
+        /// <summary>
+        /// Subscribes all 13 hooks. The callback receives the native hook name and the
+        /// location id for afterhour arrive/leave hooks (null for every other hook).
+        /// </summary>
+        public int Subscribe(Action<string, string> onEvent)
         {
             Unsubscribe();
             _hook = ResolveHook();
@@ -71,49 +126,34 @@ namespace Storehand.Events
                 ShLog.Warn("ModHook 实例不存在，稍后重试");
                 return 0;
             }
+            if (onEvent == null) return 0;
 
-            for (int i = 0; i < ZeroArgHooks.Length; i++)
+            for (int i = 0; i < HookNames.Length; i++)
             {
-                string name = ZeroArgHooks[i];
+                string name = HookNames[i];
                 if (!TryGet(name, out Delegate current)) continue;
                 string captured = name;
-                Action handler = () => onEvent(captured);
+                Delegate handler;
+                if (CarriesLocation(captured))
+                {
+                    Action<string> located = locationId => onEvent(captured, locationId);
+                    handler = located;
+                }
+                else if (Array.IndexOf(StringArgHooks, captured) >= 0)
+                {
+                    // OnNewGameStarted(string scenarioId) carries no script field.
+                    Action<string> ignored = ignoredArg => onEvent(captured, null);
+                    handler = ignored;
+                }
+                else
+                {
+                    Action zero = () => onEvent(captured, null);
+                    handler = zero;
+                }
                 Combine(name, current, handler);
             }
-
-            Subscribe1<StoreClientManager>(CustomerHooks, onEvent);
-            Subscribe1<List<GameItem>>(InventorHooks, onEvent);
-            Subscribe1<string>(ArriveHooks, onEvent);
-            Subscribe1<string>(LeaveHooks, onEvent);
-            Subscribe1<string>(NewGameHooks, onEvent);
-            Subscribe2<string, string>(EventStartHooks, onEvent);
-            Subscribe2<string, string>(EventEndHooks, onEvent);
 
             return _subscribed.Count;
-        }
-
-        private void Subscribe1<T>(string[] names, Action<string> onEvent)
-        {
-            for (int i = 0; i < names.Length; i++)
-            {
-                string name = names[i];
-                if (!TryGet(name, out Delegate current)) continue;
-                string captured = name;
-                Action<T> handler = value => onEvent(captured);
-                Combine(name, current, handler);
-            }
-        }
-
-        private void Subscribe2<T1, T2>(string[] names, Action<string> onEvent)
-        {
-            for (int i = 0; i < names.Length; i++)
-            {
-                string name = names[i];
-                if (!TryGet(name, out Delegate current)) continue;
-                string captured = name;
-                Action<T1, T2> handler = (a, b) => onEvent(captured);
-                Combine(name, current, handler);
-            }
         }
 
         private void Combine(string name, Delegate current, Delegate handler)
@@ -182,6 +222,7 @@ namespace Storehand.Events
                 if (ModReflect.Has(hook, HookNames[i])) present++;
             }
             return "hook=yes members=" + present + "/" + HookNames.Length
+                   + " script=" + ScriptHookNames.Length + " internal=" + InternalHookNames.Length
                    + " type=" + typeof(ModHook).FullName;
         }
     }

@@ -4,15 +4,12 @@ using Storehand.Core.Select;
 
 namespace Storehand.Core.Lang
 {
-    /// <summary>Trigger words (spec v0.30, section 8.4).</summary>
+    /// <summary>Trigger words (spec v0.41, section 8.4).</summary>
     public enum TimingWord
     {
-        VeryBefore = 0,
-        Before = 1,
-        On = 2,
-        After = 3,
-        VeryAfter = 4,
-        Init = 5
+        Before = 0,
+        On = 1,
+        After = 2
     }
 
     /// <summary>Comparison operators of `where` / `with` / `when` (spec section 8.2).</summary>

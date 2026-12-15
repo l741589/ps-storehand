@@ -24,7 +24,7 @@ namespace Storehand.Select
                     files.Add(ModHelper.ReadModFileText("storehand", path + "." + locale + ".properties"));
                     files.Add(ModHelper.ReadModFileText("storehand", path + "." + locale + ".extra.properties"));
                 }
-                RootNames.LoadAliases(files, message => ShLog.Warn(message));
+                AliasConfig.Load(files, message => ShLog.Warn(message));
                 var config = JObject.Parse(ModHelper.ReadModFileText("storehand", "config/scenes.json"));
                 scenes = config["scenes"] as JArray ?? new JArray();
             }

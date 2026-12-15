@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Generic;
 using Storehand.Core.Lang;
+using Storehand.Events;
 using Storehand.Game;
 
 namespace Storehand.Scripts
 {
-    /// <summary>Owns the compiled v0.39 blocks and dispatches ModHook events to them.</summary>
+    /// <summary>Owns the compiled v0.41 blocks and dispatches native hooks to them.</summary>
     internal static class ScriptRuntime
     {
         private static readonly List<Block> Blocks = new List<Block>();
@@ -59,8 +60,9 @@ namespace Storehand.Scripts
         }
 
         /// <summary>
-        /// Runs the `test` blocks of one script only (design §4). Each matching block runs once;
-        /// returns the number of moved items and records the block count.
+        /// Runs the `test` blocks of one script only (design §4). Each matching block runs once
+        /// with the MOD-owned test event; returns the number of moved items and records the
+        /// block count.
         /// </summary>
         public static int TriggerTestEvent(string scriptName)
         {
@@ -75,9 +77,9 @@ namespace Storehand.Scripts
             {
                 Block block = Blocks[i];
                 if (Disabled.Contains(block)) continue;
-                if (!block.Hooks.Contains("test")) continue;
+                if (!block.Hooks.Contains(GameEvent.TestHook)) continue;
                 if (!string.Equals(NormalizeScriptName(block.Path), wanted, StringComparison.Ordinal)) continue;
-                moved += RunOne(block, false);
+                moved += RunOne(block, false, GameEvent.Test);
                 LastTestBlockCount++;
             }
             return moved;
@@ -95,9 +97,13 @@ namespace Storehand.Scripts
             return last;
         }
 
-        /// <summary>Runs every block bound to the hook; returns the number of moved items.</summary>
-        public static int HandleEvent(string hook)
+        /// <summary>
+        /// Runs every block bound to the event's native hook with that event snapshot;
+        /// returns the number of moved items.
+        /// </summary>
+        public static int HandleEvent(GameEvent evt)
         {
+            if (evt == null || string.IsNullOrEmpty(evt.Hook)) return 0;
             if (Blocks.Count == 0 || _executor == null) return 0;
             if (_selector != null) _selector.RebuildRoots();
 
@@ -106,10 +112,19 @@ namespace Storehand.Scripts
             {
                 Block block = Blocks[i];
                 if (Disabled.Contains(block)) continue;
-                if (!block.Hooks.Contains(hook)) continue;
-                moved += RunOne(block, false);
+                if (!block.Hooks.Contains(evt.Hook)) continue;
+                moved += RunOne(block, false, evt);
             }
             return moved;
+        }
+
+        /// <summary>
+        /// Compatibility overload for SelfTest/harness callers: no location snapshot is
+        /// supplied (location is null; event.location conditions stay false).
+        /// </summary>
+        public static int HandleEvent(string hook)
+        {
+            return HandleEvent(new GameEvent(hook, null));
         }
 
         public static int ActiveBlockCount
@@ -128,16 +143,16 @@ namespace Storehand.Scripts
             if (index < 0 || index >= Blocks.Count) return false;
             Block block = Blocks[index];
             if (Disabled.Contains(block)) return false;
-            RunOne(block, true);
+            RunOne(block, true, null);
             return Disabled.Contains(block);
         }
 
-        private static int RunOne(Block block, bool injectFault)
+        private static int RunOne(Block block, bool injectFault, GameEvent evt)
         {
             try
             {
                 if (injectFault) throw new InvalidOperationException("injected fault (I07 harness)");
-                BlockExecutor.RunResult result = _executor.Run(block);
+                BlockExecutor.RunResult result = _executor.Run(block, evt);
                 ShLog.Info("[exec] " + block + " " + (result.Skipped ? "条件未满足" : result.Stats.Summary));
                 for (int i = 0; i < result.Stats.Notes.Count; i++) ShLog.Info("[exec] " + result.Stats.Notes[i]);
                 return result.Stats.Moved;
@@ -162,6 +177,7 @@ namespace Storehand.Scripts
             return lines;
         }
 
+        /// <summary>Manual run from the menu/harness: no event context is supplied.</summary>
         public static bool RunBlock(int index, out string summary)
         {
             summary = "";
@@ -200,10 +216,22 @@ namespace Storehand.Scripts
         }
 
         /// <summary>
-        /// Fires a native ModHook event through ModReflect. `test` is the MOD's own event and
-        /// dispatches directly (spec 8.4).
+        /// Dev self-check only: fires a whitelisted native hook through ModHook.FireOn*.
+        /// Accepts either the script raw name (`shutter_closed_late`) or the native name
+        /// (`OnShutterClosedLate`). This overload supplies no afterhour locationId; use the
+        /// overload accepting locationId for the four afterhour hooks. `test` is MOD-dispatched;
+        /// use TriggerTestEvent instead. Removed hooks such as nightly_services_late are rejected.
         /// </summary>
         public static bool FireEvent(string hook, out string error)
+        {
+            return FireEvent(hook, null, out error);
+        }
+
+        /// <summary>
+        /// Dev self-check only, with the afterhour location id passed to the native callback.
+        /// Non-location hooks ignore locationId.
+        /// </summary>
+        public static bool FireEvent(string hook, string locationId, out string error)
         {
             error = null;
             if (string.Equals(hook, "test", StringComparison.OrdinalIgnoreCase))
@@ -213,33 +241,23 @@ namespace Storehand.Scripts
                 return false;
             }
 
-            string baseName;
-            switch (hook)
+            string nativeHook;
+            if (!EventBridge.TryResolveScriptHook(hook, out nativeHook))
             {
-                case "shutter_closed_late":
-                case "OnShutterClosedLate":
-                    baseName = "ShutterClosedLate";
-                    break;
-                case "shutter_closed_early":
-                case "OnShutterClosedEarly":
-                    baseName = "ShutterClosedEarly";
-                    break;
-                case "nightly_services_late":
-                case "OnHandlingNightlyServicesLate":
-                    baseName = "HandlingNightlyServicesLate";
-                    break;
-                case "nightly_services_early":
-                case "OnHandlingNightlyServicesEarly":
-                    baseName = "HandlingNightlyServicesEarly";
-                    break;
-                default:
-                    error = "未知事件别名: " + hook;
-                    return false;
+                error = "未知或不在白名单的事件: " + hook;
+                return false;
+            }
+
+            string method = "FireOn" + nativeHook.Substring(2);
+            object[] args = null;
+            if (EventBridge.CarriesLocation(nativeHook))
+            {
+                args = new object[] { locationId };
             }
 
             try
             {
-                ModReflect.CallStatic(typeof(ModHook), "FireOn" + baseName, null);
+                ModReflect.CallStatic(typeof(ModHook), method, args);
                 return true;
             }
             catch (Exception e)

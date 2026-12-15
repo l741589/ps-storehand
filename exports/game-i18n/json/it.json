@@ -1,0 +1,29 @@
+{
+  "game": "Probably Stolen",
+  "locale": "it",
+  "locale_name": "Italian (it)",
+  "exported_at": "2026-12-15T22:26:30+08:00",
+  "shared_key_count": 7374,
+  "nonempty_entry_count": 2,
+  "tables": {
+    "ClientName": {},
+    "Dialogue": {},
+    "Hint": {},
+    "Interactable": {},
+    "Item": {},
+    "MainMenu": {
+      "new_game": "Nuovo Gioco",
+      "main_wishlist_now": "Aggiungi alla lista dei desideri"
+    },
+    "Mechanic": {},
+    "NetworkUpgrade": {},
+    "NewGame": {},
+    "PerkTable": {},
+    "PhoneDialogue": {},
+    "RepPerkTable": {},
+    "Tutorial": {},
+    "UI": {
+      "inte_client_counter": ""
+    }
+  }
+}

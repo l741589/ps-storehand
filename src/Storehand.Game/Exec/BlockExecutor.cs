@@ -4,13 +4,14 @@ using Storehand.Providers;
 using Storehand.Core.Lang;
 using Storehand.Core.Select;
 using Storehand.Exec;
+using Storehand.Events;
 using Storehand.Select;
 using SelectorSpec = Storehand.Core.Lang.SelectorSpec;
 
 namespace Storehand.Game
 {
     /// <summary>
-    /// Executes SCRIPT_SPEC v0.39 blocks: `take` fills the `memory` staging list (or moves
+    /// Executes SCRIPT_SPEC v0.41 blocks: `take` fills the `memory` staging list (or moves
     /// directly with `to`), `put` drains memory, `within` supplies default sources, verbs act
     /// on items and `pour` handles liquid containers plus the faucet/drain special words.
     /// </summary>
@@ -43,19 +44,30 @@ namespace Storehand.Game
         {
             public readonly List<GameItem> Memory = new List<GameItem>();
             public readonly List<Addr[]> Scopes = new List<Addr[]>();
+            public readonly GameEvent Event;
             public bool Aborted;
             public int Ops;
+
+            public Context(GameEvent evt)
+            {
+                Event = evt;
+            }
         }
 
         public RunResult Run(Block block)
+        {
+            return Run(block, null);
+        }
+
+        public RunResult Run(Block block, GameEvent evt)
         {
             var result = new RunResult();
             if (block == null || block.Hooks.Count == 0) { result.Skipped = true; return result; }
             _selector.RebuildRoots();
             if (!_selector.Active) { result.Skipped = true; return result; }
-            if (block.When != null && !_conds.EvalWorld(block.When)) { result.Skipped = true; return result; }
+            if (block.When != null && !_conds.EvalWorld(block.When, evt)) { result.Skipped = true; return result; }
 
-            var context = new Context();
+            var context = new Context(evt);
             try
             {
                 RunStatements(block.Statements, context, result, 0);
@@ -173,7 +185,7 @@ namespace Storehand.Game
             {
                 GameItem item = candidates[i];
                 context.Ops++;
-                var status = MoveOne(item, take.To, result);
+                var status = MoveOne(item, take.To, result, context);
                 if (status == MoveStatus.Moved) RemoveFromMemory(context, item);
                 if (status == MoveStatus.Full)
                 {
@@ -194,7 +206,7 @@ namespace Storehand.Game
                 GameItem item = context.Memory[i];
                 if (!Mover.CanTake(item)) continue;
                 if (put.What != null && put.What.Items.Length > 0 && !_selector.MatchesAny(item, put.What.Items)) continue;
-                if (put.Where != null && !_conds.EvalItem(put.Where, item)) continue;
+                if (put.Where != null && !_conds.EvalItem(put.Where, item, context.Event)) continue;
                 candidates.Add(item);
             }
 
@@ -208,7 +220,7 @@ namespace Storehand.Game
             {
                 GameItem item = candidates[i];
                 context.Ops++;
-                var status = MoveOne(item, put.To, result);
+                var status = MoveOne(item, put.To, result, context);
                 if (status == MoveStatus.Moved)
                 {
                     RemoveFromMemory(context, item);
@@ -223,14 +235,14 @@ namespace Storehand.Game
 
         private enum MoveStatus { Moved, Skipped, Full }
 
-        private MoveStatus MoveOne(GameItem item, Addr[] addresses, RunResult result)
+        private MoveStatus MoveOne(GameItem item, Addr[] addresses, RunResult result, Context context)
         {
             bool attempted = false;
             foreach (var addr in addresses)
             {
                 if (!Mover.CanTake(item)) break;
                 var targets = _selector.ResolveAddresses(new[] { addr }, null);
-                targets.RemoveAll(inv => (addr.With != null && !_conds.EvalContainer(addr.With, inv)) ||
+                targets.RemoveAll(inv => (addr.With != null && !_conds.EvalContainer(addr.With, inv, context.Event)) ||
                     (addr.Has != null && !MatchesHas(inv, addr.Has)) || !Mover.CanPut(item, inv));
                 if (targets.Count == 0) continue;
                 var cell = addr.Cell;
@@ -290,7 +302,7 @@ namespace Storehand.Game
             {
                 foreach (var item in context.Memory)
                     if ((what == null || _selector.MatchesAny(item, what.Items)) &&
-                        (where == null || _conds.EvalItem(where, item))) AddUnique(result, item);
+                        (where == null || _conds.EvalItem(where, item, context.Event))) AddUnique(result, item);
                 return result;
             }
             var unresolved = new List<string>();
@@ -299,7 +311,7 @@ namespace Storehand.Game
             {
                 GameInventory inventory = inventories[i];
                 if (inventory == null || inventory.childItems == null) continue;
-                if (addr.With != null && !_conds.EvalContainer(addr.With, inventory)) continue;
+                if (addr.With != null && !_conds.EvalContainer(addr.With, inventory, context.Event)) continue;
                 if (addr.Has != null && !MatchesHas(inventory, addr.Has)) continue;
                 for (int k = 0; k < inventory.childItems.Count; k++)
                 {
@@ -308,7 +320,7 @@ namespace Storehand.Game
                     if (addr.Cell.Kind == CellKind.At &&
                         (item.modifiedShape == null || !item.modifiedShape.Intersects(addr.Cell.X, addr.Cell.Y))) continue;
                     if (what != null && what.Items.Length > 0 && !_selector.MatchesAny(item, what.Items)) continue;
-                    if (where != null && !_conds.EvalItem(where, item)) continue;
+                    if (where != null && !_conds.EvalItem(where, item, context.Event)) continue;
                     AddUnique(result, item);
                 }
             }
@@ -536,7 +548,7 @@ namespace Storehand.Game
                     GameItem item = pool[i];
                     if (item == null) continue;
                     if (!_selector.MatchesAny(item, itemRef.What.Items)) continue;
-                    if (itemRef.Where != null && !_conds.EvalItem(itemRef.Where, item)) continue;
+                    if (itemRef.Where != null && !_conds.EvalItem(itemRef.Where, item, context.Event)) continue;
                     AddUnique(all, item);
                 }
                 if (all.Count > 0) ShLog.Info("[exec] 按 uid/id 兜底解析: " + itemRef.What.Items[0].Text);

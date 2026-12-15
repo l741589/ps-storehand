@@ -1,11 +1,11 @@
--- 自检夹具：夜间服务时把一件小物品从随身移到后仓（S5 真实事件触发用）
+-- 自检夹具：睡前把一件小物品从随身移到后仓（S5 / E2E-2 用 FireEvent("going_sleep_early") 触发）
 -- 不要与 daily.pssh 共用事件，避免测试顺带执行正式脚本。
-after nightly_services do
+before sleep do
     take 1 * from inv where size <= 4
     put to back
 end
 
--- I13 用：MOD 自派发事件，只在 harness 调 FireEvent("test") 时执行。
+-- I13 用：MOD 自派发事件，只在 harness 调 TriggerTestEvent 时执行。
 on test do
     take 1 * from inv to back
 end

@@ -46,7 +46,7 @@ namespace Storehand.Core.Lang
     }
 
     /// <summary>
-    /// Load-time validation for SCRIPT_SPEC v0.39: event expansion, address rules, virtual
+    /// Load-time validation for SCRIPT_SPEC v0.41: event expansion, address rules, virtual
     /// roots, `cell` placement rules and pour special words.
     /// </summary>
     public sealed class Compiler
@@ -70,19 +70,7 @@ namespace Storehand.Core.Lang
 
         public static EventTable CreateDefaultTable()
         {
-            EventTable table = EventTable.CreateDefault();
-
-            // The MOD-dispatched test event binds to a single synthetic hook regardless of the
-            // timing word (spec 8.4).
-            var test = new EventDef("test");
-            test.At(HookSlot.Init, "test");
-            test.At(HookSlot.VeryEarly, "test");
-            test.At(HookSlot.Early, "test");
-            test.At(HookSlot.Normal, "test");
-            test.At(HookSlot.Late, "test");
-            test.At(HookSlot.VeryLate, "test");
-            table.Add(test);
-            return table;
+            return EventTable.CreateDefault();
         }
 
         public CompileResult Compile(string source, string path = null)
@@ -127,8 +115,25 @@ namespace Storehand.Core.Lang
                 string hookName;
                 if (!_events.TryResolve(reference.Name, out definition, out hookName))
                 {
-                    diagnostics.Add(Diagnostic.Error(block.Path, reference.Line, reference.Column,
-                        "compile.unknown_event", reference.Name, _events.BaseNamesText()));
+                    string replacement;
+                    if (_events.TryGetLegacy(reference.Name, out replacement))
+                    {
+                        if (!string.IsNullOrEmpty(replacement))
+                        {
+                            diagnostics.Add(Diagnostic.Error(block.Path, reference.Line, reference.Column,
+                                "compile.event_renamed", reference.Name, replacement, _events.BaseNamesText()));
+                        }
+                        else
+                        {
+                            diagnostics.Add(Diagnostic.Error(block.Path, reference.Line, reference.Column,
+                                "compile.event_removed", reference.Name, _events.BaseNamesText()));
+                        }
+                    }
+                    else
+                    {
+                        diagnostics.Add(Diagnostic.Error(block.Path, reference.Line, reference.Column,
+                            "compile.unknown_event", reference.Name, _events.BaseNamesText()));
+                    }
                     ok = false;
                     continue;
                 }
@@ -142,7 +147,7 @@ namespace Storehand.Core.Lang
                         ok = false;
                         continue;
                     }
-                    reference.BaseName = definition.BaseName;
+                    reference.BaseName = hookName;
                     reference.IsFullHookName = true;
                     reference.Hooks.Add(hookName);
                     AddHook(block.Hooks, hookName);
@@ -379,17 +384,5 @@ namespace Storehand.Core.Lang
             // PROVIDER_SPEC); arity/type checks are a later stage.
             return true;
         }
-
-        private static readonly Dictionary<string, string> ChineseEvents = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            { "关店", "shutter_closed" }, { "开店", "shutter_opened" },
-            { "睡觉", "going_sleep" }, { "起床", "waking_up" },
-            { "离店", "leaving_store" }, { "回店", "returning_store" },
-            { "顾客生成", "customer_generate" }, { "游戏载入", "game_loaded" },
-            { "夜间服务", "nightly_services" }, { "博士生成物品", "inventor_place_item" },
-            { "外出到场", "afterhour_arrive" }, { "外出离场", "afterhour_leave" },
-            { "外出事件开始", "afterhour_event_started" }, { "外出事件结束", "afterhour_event_ended" },
-            { "新游戏开始", "new_game_started" }
-        };
     }
 }

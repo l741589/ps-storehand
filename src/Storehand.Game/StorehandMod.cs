@@ -62,7 +62,7 @@ namespace Storehand.Game
             }
         }
 
-        internal static void OnGameEvent(string name)
+        internal static void OnGameEvent(string name, string locationId)
         {
             if (string.Equals(name, "OnGameLoadedInit", StringComparison.Ordinal) ||
                 string.Equals(name, "OnNewGameStarted", StringComparison.Ordinal))
@@ -70,14 +70,19 @@ namespace Storehand.Game
                 Scripts.ScriptStore.ResetForLoad();
             }
 
-            ShLog.Info("[event] " + name);
-            try
+            ShLog.Info("[event] " + name + (string.IsNullOrEmpty(locationId) ? "" : " location=" + locationId));
+            // Only the ten script-facing hooks reach ScriptRuntime. Internal lifecycle hooks
+            // (OnGameLoadedInit / OnNewGameStarted / OnGoingSleepLate) stay storage-only.
+            if (EventBridge.IsScriptHook(name))
             {
-                Scripts.ScriptRuntime.HandleEvent(name);
-            }
-            catch (Exception e)
-            {
-                ShLog.Error("dispatch " + name, e);
+                try
+                {
+                    Scripts.ScriptRuntime.HandleEvent(new GameEvent(name, locationId));
+                }
+                catch (Exception e)
+                {
+                    ShLog.Error("dispatch " + name, e);
+                }
             }
 
             try

@@ -3,31 +3,11 @@ using System.Collections.Generic;
 
 namespace Storehand.Core.Lang
 {
-    /// <summary>
-    /// One timing slot of one event. The slot tells which concrete ModHook a trigger word binds
-    /// to: `very_before` → VeryEarly, `before` → Early, `on` → all slots, `after` → Late,
-    /// `very_after` → VeryLate, `init` → Init (spec v0.30, section 8.4).
-    /// </summary>
-    public enum HookSlot
-    {
-        Init = 0,
-        VeryEarly = 1,
-        Early = 2,
-        Normal = 3,
-        Late = 4,
-        VeryLate = 5
-    }
-
-    /// <summary>One event of appendix A: base name plus its concrete hook names.</summary>
+    /// <summary>One canonical public event word with at most two native boundaries.</summary>
     public sealed class EventDef
     {
-        private static readonly HookSlot[] SlotOrder =
-        {
-            HookSlot.Init, HookSlot.VeryEarly, HookSlot.Early,
-            HookSlot.Normal, HookSlot.Late, HookSlot.VeryLate
-        };
-
-        private readonly string[] _slots = new string[6];
+        private string _beforeHook;
+        private string _afterHook;
 
         public EventDef(string baseName)
         {
@@ -36,20 +16,25 @@ namespace Storehand.Core.Lang
 
         public string BaseName { get; private set; }
 
-        public EventDef At(HookSlot slot, string hookName)
+        public bool IsSelfDispatched { get; private set; }
+
+        public EventDef Before(string hook)
         {
-            _slots[(int)slot] = hookName;
+            _beforeHook = hook;
             return this;
         }
 
-        public string HookAt(HookSlot slot)
+        public EventDef After(string hook)
         {
-            return _slots[(int)slot];
+            _afterHook = hook;
+            return this;
         }
 
-        public bool Has(HookSlot slot)
+        /// <summary>The MOD-owned test event accepts on as well and still runs exactly once.</summary>
+        public EventDef SelfDispatched()
         {
-            return _slots[(int)slot] != null;
+            IsSelfDispatched = true;
+            return this;
         }
 
         public string[] HooksFor(TimingWord word)
@@ -57,23 +42,14 @@ namespace Storehand.Core.Lang
             var hooks = new List<string>();
             switch (word)
             {
-                case TimingWord.VeryBefore:
-                    Append(hooks, HookSlot.VeryEarly);
-                    break;
                 case TimingWord.Before:
-                    Append(hooks, HookSlot.Early);
-                    break;
-                case TimingWord.On:
-                    for (int i = 0; i < SlotOrder.Length; i++) Append(hooks, SlotOrder[i]);
+                    Append(hooks, _beforeHook);
                     break;
                 case TimingWord.After:
-                    Append(hooks, HookSlot.Late);
+                    Append(hooks, _afterHook);
                     break;
-                case TimingWord.VeryAfter:
-                    Append(hooks, HookSlot.VeryLate);
-                    break;
-                case TimingWord.Init:
-                    Append(hooks, HookSlot.Init);
+                case TimingWord.On:
+                    if (IsSelfDispatched) Append(hooks, _beforeHook);
                     break;
             }
             return hooks.ToArray();
@@ -84,16 +60,13 @@ namespace Storehand.Core.Lang
             return HooksFor(word).Length > 0;
         }
 
-        /// <summary>Available trigger words, ordered like appendix A, e.g. `before / on / after`.</summary>
+        /// <summary>Available trigger words, e.g. `before / after` or `before / after / on` for test.</summary>
         public string[] AvailableTimingWords()
         {
             var words = new List<string>();
-            if (Has(HookSlot.Init)) words.Add("init");
-            if (Has(HookSlot.VeryEarly)) words.Add("very_before");
-            if (Has(HookSlot.Early)) words.Add("before");
-            words.Add("on");
-            if (Has(HookSlot.Late)) words.Add("after");
-            if (Has(HookSlot.VeryLate)) words.Add("very_after");
+            if (!string.IsNullOrEmpty(_beforeHook)) words.Add("before");
+            if (!string.IsNullOrEmpty(_afterHook)) words.Add("after");
+            if (IsSelfDispatched) words.Add("on");
             return words.ToArray();
         }
 
@@ -102,9 +75,8 @@ namespace Storehand.Core.Lang
             return Candidates.Join(AvailableTimingWords());
         }
 
-        private void Append(List<string> hooks, HookSlot slot)
+        private static void Append(List<string> hooks, string hook)
         {
-            string hook = _slots[(int)slot];
             if (!string.IsNullOrEmpty(hook)) hooks.Add(hook);
         }
 
@@ -115,23 +87,35 @@ namespace Storehand.Core.Lang
     }
 
     /// <summary>
-    /// The event table of appendix A (15 groups / 32 hooks). Event names are matched case
-    /// sensitively; hook full names may only be used with `on`.
+    /// The event table of SCRIPT_SPEC v0.41 appendix A: five public semantic events,
+    /// ten exact native hooks usable only with on, and test. Localized aliases are loaded
+    /// from the shared root/event alias configuration, never hardcoded here.
     /// </summary>
     public sealed class EventTable
     {
-        private sealed class HookRef
+        private static readonly string[] CanonicalNames =
         {
-            public EventDef Event;
-            public string HookName;
-        }
+            "open_store", "close_store", "travel", "return", "sleep", "test"
+        };
+
+        private static readonly string[] RawNames =
+        {
+            "shutter_opened_early", "shutter_opened_late",
+            "shutter_closed_early", "shutter_closed_late",
+            "afterhour_arrive_early", "afterhour_arrive_late",
+            "afterhour_leave_early", "afterhour_leave_late",
+            "going_sleep_early", "waking_up_late"
+        };
+
+        private static readonly AliasDomain Aliases =
+            new AliasDomain("event", "Event", CanonicalNames, RawNames, IsScriptIdentifier);
 
         private readonly List<EventDef> _definitions = new List<EventDef>();
-        private readonly Dictionary<string, EventDef> _byBaseName =
+        private readonly Dictionary<string, EventDef> _byName =
             new Dictionary<string, EventDef>(StringComparer.Ordinal);
-        private readonly Dictionary<string, HookRef> _byHookName =
-            new Dictionary<string, HookRef>(StringComparer.Ordinal);
-        private readonly Dictionary<string, string> _byChineseName =
+        private readonly Dictionary<string, string> _rawHooks =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _legacy =
             new Dictionary<string, string>(StringComparer.Ordinal);
 
         public IReadOnlyList<EventDef> Definitions
@@ -143,56 +127,45 @@ namespace Storehand.Core.Lang
         {
             if (definition == null) return;
             _definitions.Add(definition);
-            _byBaseName[definition.BaseName] = definition;
-
-            for (int slot = 0; slot < 6; slot++)
-            {
-                string hook = definition.HookAt((HookSlot)slot);
-                if (string.IsNullOrEmpty(hook)) continue;
-
-                var reference = new HookRef { Event = definition, HookName = hook };
-                _byHookName[hook] = reference;
-
-                // Script side full name, e.g. `shutter_closed_late` for OnShutterClosedLate.
-                string scriptName = ScriptFullName(definition.BaseName, (HookSlot)slot, hook);
-                if (!string.IsNullOrEmpty(scriptName)) _byHookName[scriptName] = reference;
-            }
+            _byName[definition.BaseName] = definition;
         }
 
-        private static string ScriptFullName(string baseName, HookSlot slot, string hookName)
+        internal static void ReloadAliases(IEnumerable<AliasEntry> entries, Action<string> warn)
         {
-            string suffix;
-            switch (slot)
-            {
-                case HookSlot.Init: suffix = "Init"; break;
-                case HookSlot.VeryEarly: suffix = "VeryEarly"; break;
-                case HookSlot.Early: suffix = "Early"; break;
-                case HookSlot.Normal: suffix = "Normal"; break;
-                case HookSlot.Late: suffix = "Late"; break;
-                default: suffix = "VeryLate"; break;
-            }
-
-            // Only register a suffix alias when the hook really carries that suffix, so that
-            // `on new_game_started` (no Normal suffix) keeps working as a base name.
-            if (!hookName.EndsWith(suffix, StringComparison.Ordinal)) return null;
-
-            string snake = suffix;
-            switch (slot)
-            {
-                case HookSlot.VeryEarly: snake = "very_early"; break;
-                case HookSlot.VeryLate: snake = "very_late"; break;
-                case HookSlot.Init:
-                case HookSlot.Early:
-                case HookSlot.Normal:
-                case HookSlot.Late: snake = suffix.ToLowerInvariant(); break;
-            }
-            return baseName + "_" + snake;
+            Aliases.Reload(entries, warn);
         }
 
-        public void AddChineseName(string chinese, string baseName)
+        private static bool IsScriptIdentifier(string text)
         {
-            if (string.IsNullOrEmpty(chinese) || string.IsNullOrEmpty(baseName)) return;
-            _byChineseName[chinese] = baseName;
+            if (string.IsNullOrEmpty(text) || !(text[0] == '_' || char.IsLetter(text[0]))) return false;
+            for (int i = 1; i < text.Length; i++)
+            {
+                if (text[i] != '_' && !char.IsLetterOrDigit(text[i])) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Registers an exact native hook script name; raw hooks never accept before/after.</summary>
+        public void AddRawHook(string scriptName, string nativeHookName)
+        {
+            if (string.IsNullOrEmpty(scriptName) || string.IsNullOrEmpty(nativeHookName)) return;
+            _rawHooks[scriptName] = nativeHookName;
+        }
+
+        /// <summary>
+        /// Registers an old public event name. A non-empty replacement is only a migration hint;
+        /// removed events map to null.
+        /// </summary>
+        public void AddLegacy(string oldName, string replacement)
+        {
+            if (string.IsNullOrEmpty(oldName)) return;
+            _legacy[oldName] = replacement;
+        }
+
+        public bool TryGetLegacy(string name, out string replacement)
+        {
+            replacement = null;
+            return !string.IsNullOrEmpty(name) && _legacy.TryGetValue(name, out replacement);
         }
 
         public string[] BaseNames()
@@ -208,8 +181,9 @@ namespace Storehand.Core.Lang
         }
 
         /// <summary>
-        /// Resolves an event token. `hookName` is non-null when the token was a full hook name
-        /// (e.g. `shutter_closed_late`) rather than a base name.
+        /// Resolves a script event token. Public English/Chinese names return the definition with
+        /// hookName == null. A whitelisted native script name returns hookName set to the ModHook
+        /// member and definition == null.
         /// </summary>
         public bool TryResolve(string name, out EventDef definition, out string hookName)
         {
@@ -217,29 +191,26 @@ namespace Storehand.Core.Lang
             hookName = null;
             if (string.IsNullOrEmpty(name)) return false;
 
-            EventDef baseDef;
-            if (_byBaseName.TryGetValue(name, out baseDef))
+            EventDef publicDef;
+            if (_byName.TryGetValue(name, out publicDef))
             {
-                definition = baseDef;
+                definition = publicDef;
                 return true;
             }
 
-            HookRef hook;
-            if (_byHookName.TryGetValue(name, out hook))
+            string canonical;
+            if (Aliases.TryResolve(name, out canonical) && _byName.TryGetValue(canonical, out publicDef))
             {
-                definition = hook.Event;
-                hookName = hook.HookName;
+                definition = publicDef;
                 return true;
             }
 
-            string chineseBase;
-            if (_byChineseName.TryGetValue(name, out chineseBase) &&
-                _byBaseName.TryGetValue(chineseBase, out baseDef))
+            string native;
+            if (_rawHooks.TryGetValue(name, out native))
             {
-                definition = baseDef;
+                hookName = native;
                 return true;
             }
-
             return false;
         }
 
@@ -247,87 +218,56 @@ namespace Storehand.Core.Lang
         {
             var table = new EventTable();
 
-            table.Add(new EventDef("customer_generate")
-                .At(HookSlot.VeryEarly, "OnGenerateCustomerVeryEarly")
-                .At(HookSlot.Early, "OnGenerateCustomerEarly")
-                .At(HookSlot.Normal, "OnGenerateCustomerNormal")
-                .At(HookSlot.Late, "OnGenerateCustomerLate")
-                .At(HookSlot.VeryLate, "OnGenerateCustomerVeryLate"));
+            table.Add(new EventDef("open_store")
+                .Before("OnShutterOpenedEarly")
+                .After("OnShutterOpenedLate"));
+            table.Add(new EventDef("close_store")
+                .Before("OnShutterClosedEarly")
+                .After("OnShutterClosedLate"));
+            table.Add(new EventDef("travel")
+                .Before("OnAfterhourArriveEarly")
+                .After("OnAfterhourArriveLate"));
+            table.Add(new EventDef("return")
+                .Before("OnAfterhourLeaveEarly")
+                .After("OnAfterhourLeaveLate"));
+            table.Add(new EventDef("sleep")
+                .Before("OnGoingSleepEarly")
+                .After("OnWakingUpLate"));
+            table.Add(new EventDef("test")
+                .Before("test")
+                .After("test")
+                .SelfDispatched());
 
-            table.Add(new EventDef("game_loaded")
-                .At(HookSlot.Init, "OnGameLoadedInit")
-                .At(HookSlot.Early, "OnGameLoadedEarly")
-                .At(HookSlot.Normal, "OnGameLoadedNormal")
-                .At(HookSlot.Late, "OnGameLoadedLate"));
+            // The only native hooks a script may name directly with `on`.
+            table.AddRawHook("shutter_opened_early", "OnShutterOpenedEarly");
+            table.AddRawHook("shutter_opened_late", "OnShutterOpenedLate");
+            table.AddRawHook("shutter_closed_early", "OnShutterClosedEarly");
+            table.AddRawHook("shutter_closed_late", "OnShutterClosedLate");
+            table.AddRawHook("afterhour_arrive_early", "OnAfterhourArriveEarly");
+            table.AddRawHook("afterhour_arrive_late", "OnAfterhourArriveLate");
+            table.AddRawHook("afterhour_leave_early", "OnAfterhourLeaveEarly");
+            table.AddRawHook("afterhour_leave_late", "OnAfterhourLeaveLate");
+            table.AddRawHook("going_sleep_early", "OnGoingSleepEarly");
+            table.AddRawHook("waking_up_late", "OnWakingUpLate");
 
-            table.Add(new EventDef("shutter_opened")
-                .At(HookSlot.Early, "OnShutterOpenedEarly")
-                .At(HookSlot.Late, "OnShutterOpenedLate"));
-
-            table.Add(new EventDef("shutter_closed")
-                .At(HookSlot.Early, "OnShutterClosedEarly")
-                .At(HookSlot.Late, "OnShutterClosedLate"));
-
-            table.Add(new EventDef("going_sleep")
-                .At(HookSlot.Early, "OnGoingSleepEarly")
-                .At(HookSlot.Late, "OnGoingSleepLate"));
-
-            table.Add(new EventDef("waking_up")
-                .At(HookSlot.Early, "OnWakingUpEarly")
-                .At(HookSlot.Late, "OnWakingUpLate"));
-
-            table.Add(new EventDef("leaving_store")
-                .At(HookSlot.Early, "OnLeavingStoreEarly")
-                .At(HookSlot.Late, "OnLeavingStoreLate"));
-
-            table.Add(new EventDef("returning_store")
-                .At(HookSlot.Early, "OnReturningStoreEarly")
-                .At(HookSlot.Late, "OnReturningStoreLate"));
-
-            table.Add(new EventDef("nightly_services")
-                .At(HookSlot.Early, "OnHandlingNightlyServicesEarly")
-                .At(HookSlot.Late, "OnHandlingNightlyServicesLate"));
-
-            table.Add(new EventDef("inventor_place_item")
-                .At(HookSlot.Early, "OnPlaceInventorInventoryItemEarly")
-                .At(HookSlot.Late, "OnPlaceInventorInventoryItemLate"));
-
-            table.Add(new EventDef("new_game_started")
-                .At(HookSlot.Normal, "OnNewGameStarted"));
-
-            table.Add(new EventDef("afterhour_arrive")
-                .At(HookSlot.Early, "OnAfterhourArriveEarly")
-                .At(HookSlot.Late, "OnAfterhourArriveLate"));
-
-            table.Add(new EventDef("afterhour_leave")
-                .At(HookSlot.Early, "OnAfterhourLeaveEarly")
-                .At(HookSlot.Late, "OnAfterhourLeaveLate"));
-
-            table.Add(new EventDef("afterhour_event_started")
-                .At(HookSlot.Normal, "OnAfterhourEventStarted"));
-
-            table.Add(new EventDef("afterhour_event_ended")
-                .At(HookSlot.Normal, "OnAfterhourEventEnded"));
-
-            // Appendix F: Chinese event names are aliases, case has no effect on them.
-            table.AddChineseName("关店", "shutter_closed");
-            table.AddChineseName("开店", "shutter_opened");
-            table.AddChineseName("睡觉", "going_sleep");
-            table.AddChineseName("起床", "waking_up");
-            table.AddChineseName("离店", "leaving_store");
-            table.AddChineseName("回店", "returning_store");
-            table.AddChineseName("顾客生成", "customer_generate");
-            table.AddChineseName("游戏载入", "game_loaded");
-            table.AddChineseName("夜间服务", "nightly_services");
-            table.AddChineseName("博士生成物品", "inventor_place_item");
-            table.AddChineseName("外出到场", "afterhour_arrive");
-            table.AddChineseName("外出离场", "afterhour_leave");
-            table.AddChineseName("外出事件开始", "afterhour_event_started");
-            table.AddChineseName("外出事件结束", "afterhour_event_ended");
-            table.AddChineseName("新游戏开始", "new_game_started");
+            // v0.40 public names: keep migration hints, never accept them as events.
+            table.AddLegacy("shutter_opened", "open_store");
+            table.AddLegacy("shutter_closed", "close_store");
+            table.AddLegacy("afterhour_arrive", "travel");
+            table.AddLegacy("afterhour_leave", "return");
+            table.AddLegacy("going_sleep", "sleep");
+            table.AddLegacy("waking_up", "sleep");
+            table.AddLegacy("game_loaded", null);
+            table.AddLegacy("new_game_started", null);
+            table.AddLegacy("leaving_store", null);
+            table.AddLegacy("returning_store", "return");
+            table.AddLegacy("nightly_services", null);
+            table.AddLegacy("customer_generate", null);
+            table.AddLegacy("inventor_place_item", null);
+            table.AddLegacy("afterhour_event_started", null);
+            table.AddLegacy("afterhour_event_ended", null);
 
             return table;
         }
     }
-
 }

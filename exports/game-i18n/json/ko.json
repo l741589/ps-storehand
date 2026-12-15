@@ -1,0 +1,29 @@
+{
+  "game": "Probably Stolen",
+  "locale": "ko",
+  "locale_name": "Korean (ko)",
+  "exported_at": "2026-12-15T22:26:30+08:00",
+  "shared_key_count": 7374,
+  "nonempty_entry_count": 2,
+  "tables": {
+    "ClientName": {},
+    "Dialogue": {},
+    "Hint": {},
+    "Interactable": {},
+    "Item": {},
+    "MainMenu": {
+      "new_game": "새로운 게임",
+      "main_wishlist_now": "지금 찜 목록에 추가하세요"
+    },
+    "Mechanic": {},
+    "NetworkUpgrade": {},
+    "NewGame": {},
+    "PerkTable": {},
+    "PhoneDialogue": {},
+    "RepPerkTable": {},
+    "Tutorial": {},
+    "UI": {
+      "inte_client_counter": ""
+    }
+  }
+}

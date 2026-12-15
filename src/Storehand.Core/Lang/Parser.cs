@@ -103,7 +103,13 @@ namespace Storehand.Core.Lang
         {
             Token timingToken = Current;
             Storehand.Core.Lang.TimingWord timing;
-            if (!TryTimingWord(timingToken, out timing))
+            bool deprecatedTiming = IsDeprecatedTimingWord(timingToken);
+            if (deprecatedTiming)
+            {
+                AddErrorCode(timingToken, "parse.timing_deprecated", timingToken.Text);
+                timing = Storehand.Core.Lang.TimingWord.On;
+            }
+            else if (!TryTimingWord(timingToken, out timing))
             {
                 AddErrorCode(timingToken, "parse.unknown_timing", timingToken.Describe());
                 Advance();
@@ -159,6 +165,7 @@ namespace Storehand.Core.Lang
                 block.IsValid = false;
                 Recover();
             }
+            if (deprecatedTiming) block.IsValid = false;
             return block;
         }
 
@@ -1005,7 +1012,12 @@ namespace Storehand.Core.Lang
 
         private static readonly string[] TimingWords =
         {
-            "on", "before", "after", "very_before", "very_after", "init"
+            "on", "before", "after"
+        };
+
+        private static readonly string[] DeprecatedTimingWords =
+        {
+            "very_before", "very_after", "init"
         };
 
         private static readonly string[] StatementWords =
@@ -1039,6 +1051,16 @@ namespace Storehand.Core.Lang
             {
                 if (token.IsKeyword(TimingWords[i])) return true;
             }
+            return IsDeprecatedTimingWord(token);
+        }
+
+        private static bool IsDeprecatedTimingWord(Token token)
+        {
+            if (token.Kind != TokenKind.Identifier) return false;
+            for (int i = 0; i < DeprecatedTimingWords.Length; i++)
+            {
+                if (token.IsKeyword(DeprecatedTimingWords[i])) return true;
+            }
             return false;
         }
 
@@ -1046,12 +1068,9 @@ namespace Storehand.Core.Lang
         {
             timing = Storehand.Core.Lang.TimingWord.On;
             if (token.Kind != TokenKind.Identifier) return false;
-            if (token.IsKeyword("very_before")) { timing = Storehand.Core.Lang.TimingWord.VeryBefore; return true; }
             if (token.IsKeyword("before")) { timing = Storehand.Core.Lang.TimingWord.Before; return true; }
             if (token.IsKeyword("on")) { timing = Storehand.Core.Lang.TimingWord.On; return true; }
             if (token.IsKeyword("after")) { timing = Storehand.Core.Lang.TimingWord.After; return true; }
-            if (token.IsKeyword("very_after")) { timing = Storehand.Core.Lang.TimingWord.VeryAfter; return true; }
-            if (token.IsKeyword("init")) { timing = Storehand.Core.Lang.TimingWord.Init; return true; }
             return false;
         }
 

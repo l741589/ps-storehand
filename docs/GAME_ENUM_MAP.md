@@ -29,7 +29,7 @@
 
 ## 2. v0.40 根名与权限
 
-别名见 [aliases.properties](../mod/config/aliases/aliases.properties)，场景见 [scenes.json](../mod/config/scenes.json)。脚本只访问当前匹配场景。店内随身库存可用，打烊时前台和两台售货设施不可用。外出改用地面、口袋和背包，发明家另有前后台。未知场景无可达根。
+根与事件别名共用 [aliases.properties](../mod/config/aliases/aliases.properties) 及其本地化叠加文件，场景见 [scenes.json](../mod/config/scenes.json)。脚本只访问当前匹配场景。店内随身库存可用，打烊时前台和两台售货设施不可用。外出改用地面、口袋和背包，发明家另有前后台。未知场景无可达根。
 
 - `counter` 按先后台再前台展开，`backpack` 优先随行背包，再按场景顺序查找自有背包。
 - 家具经过安装槽解析。多栏机器省略栏时取出扫描所有库存栏，放入使用游戏原生路由。

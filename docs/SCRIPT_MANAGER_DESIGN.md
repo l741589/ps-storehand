@@ -484,7 +484,7 @@ delete      = !keepByCount && !keepByDay
 │ [+ 新建] [刷新]    │  日常补货                               │
 │                    │  ┌────────────────────────────────────┐  │
 │ 日常补货           │  │ -- lang: zh                        │  │
-│ 清仓               │  │ after shutter_closed do            │  │
+│ 清仓               │  │ after close_store do               │  │
 │ 示例               │  │     take from front                │  │
 │                    │  │     put to hidden                  │  │
 │                    │  │ end                                │  │
@@ -633,6 +633,8 @@ delete      = !keepByCount && !keepByDay
 ---
 
 ## 4. `test` 事件
+
+> **v0.41 契约更新（2026-12-15）**：`SCRIPT_SPEC.md` v0.41 已把 `test` 的合法时机收敛为 `before test`、`after test`、`on test` 三种且完全等价；`very_before test`、`very_after test`、`init test` 废弃。实现已同步迁移；下方六词表与旧验收项保留为脚本管理器 v1.8 的历史记录。
 
 ### 4.1 语义
 

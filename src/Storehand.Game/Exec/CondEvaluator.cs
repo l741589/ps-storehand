@@ -2,6 +2,7 @@ using System;
 using System.Text.RegularExpressions;
 using Storehand.Core.Fields;
 using Storehand.Core.Lang;
+using Storehand.Events;
 using Storehand.Providers;
 
 namespace Storehand.Game
@@ -27,32 +28,54 @@ namespace Storehand.Game
             public readonly GameItem Item;
             public readonly GameItem Container;
             public readonly int Depth;
+            public readonly GameEvent Event;
 
             public EvalContext(FieldScope scope, GameItem item, GameItem container, int depth)
+                : this(scope, item, container, depth, null)
+            {
+            }
+
+            public EvalContext(FieldScope scope, GameItem item, GameItem container, int depth, GameEvent evt)
             {
                 Scope = scope;
                 Item = item;
                 Container = container;
                 Depth = depth;
+                Event = evt;
             }
         }
 
         public bool EvalWorld(Cond cond)
         {
-            return Eval(cond, new EvalContext(FieldScope.World, null, null, 0));
+            return EvalWorld(cond, null);
+        }
+
+        public bool EvalWorld(Cond cond, GameEvent evt)
+        {
+            return Eval(cond, new EvalContext(FieldScope.World, null, null, 0, evt));
         }
 
         public bool EvalItem(Cond cond, GameItem item)
         {
+            return EvalItem(cond, item, null);
+        }
+
+        public bool EvalItem(Cond cond, GameItem item, GameEvent evt)
+        {
             if (item == null) return false;
-            return Eval(cond, new EvalContext(FieldScope.Item, item, null, 0));
+            return Eval(cond, new EvalContext(FieldScope.Item, item, null, 0, evt));
         }
 
         public bool EvalContainer(Cond cond, GameInventory inventory)
         {
+            return EvalContainer(cond, inventory, null);
+        }
+
+        public bool EvalContainer(Cond cond, GameInventory inventory, GameEvent evt)
+        {
             if (inventory == null) return false;
             GameItem owner = inventory.parent as GameItem;
-            return Eval(cond, new EvalContext(FieldScope.Container, null, owner, 0));
+            return Eval(cond, new EvalContext(FieldScope.Container, null, owner, 0, evt));
         }
 
         public bool Eval(Cond cond, in EvalContext ctx)
@@ -120,7 +143,24 @@ namespace Storehand.Game
         private bool TryRead(FieldPath path, in EvalContext ctx, out FieldValue value)
         {
             value = default(FieldValue);
-            if (path == null || path.IsEventField) return false;
+            if (path == null) return false;
+            if (path.IsEventField)
+            {
+                // Event fields are read from this run's snapshot only; without an event
+                // context or for an unsupported field the condition stays false.
+                if (ctx.Event == null) return false;
+                switch (path.Name)
+                {
+                    case "location":
+                        // Only the four afterhour arrive/leave hooks expose event.location;
+                        // every other event/test has no event fields and stays false.
+                        if (!ctx.Event.HasLocation) return false;
+                        value = FieldValue.String(ctx.Event.Location);
+                        return true;
+                    default:
+                        return false;
+                }
+            }
 
             FieldContext fctx = ctx.Scope == FieldScope.Container
                 ? FieldContext.ForContainer(ctx.Container, ctx.Depth)

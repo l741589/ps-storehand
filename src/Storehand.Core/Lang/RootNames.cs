@@ -9,7 +9,18 @@ namespace Storehand.Core.Lang
             ("inv back front doc showcase hidden vending_machine vending_fountain cassette_player " +
              "drain faucet default trashbin counter ground pocket1 pocket2 backpack backpack_slot " +
              "doc_slot trashbin_slot vending_machine_slot vending_fountain_slot cassette_player_slot faucet_slot drain_slot").Split(' '));
-        private static Dictionary<string,string> aliases = new Dictionary<string,string>();
+        private static readonly HashSet<string> PublicNames = BuildPublicNames();
+        private static readonly AliasDomain Aliases = new AliasDomain("root", "Root", PublicNames, Names, null, Redact);
+
+        private static HashSet<string> BuildPublicNames()
+        {
+            var publicNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string name in Names)
+            {
+                if (!Hidden(name)) publicNames.Add(name);
+            }
+            return publicNames;
+        }
 
         public static bool Machine(string name) =>
             name == "vending_machine" || name == "vending_fountain" || name == "cassette_player";
@@ -32,35 +43,12 @@ namespace Storehand.Core.Lang
             if (text.Equals("default", StringComparison.OrdinalIgnoreCase) ||
                 text.Equals("trashbin", StringComparison.OrdinalIgnoreCase))
             { name = text.ToLowerInvariant(); return true; }
-            return aliases.TryGetValue(text, out name);
+            return Aliases.TryResolve(text, out name);
         }
 
-        public static void LoadAliases(IEnumerable<string> files, Action<string> warn)
+        internal static void ReloadAliases(IEnumerable<AliasEntry> entries, Action<string> warn)
         {
-            var next = new Dictionary<string,string>(StringComparer.Ordinal);
-            foreach (string file in files)
-            {
-                if (file == null) continue;
-                foreach (string line in file.Split('\n'))
-                {
-                    string[] parts = line.Trim().Split('=');
-                    if (parts.Length != 2 || !parts[0].StartsWith("root.", StringComparison.Ordinal)) continue;
-                    string name = parts[0].Substring(5).Trim();
-                    if (!Names.Contains(name) || Hidden(name)) continue;
-                    foreach (string value in parts[1].Split(','))
-                    {
-                        string alias = value.Trim();
-                        if (alias.Length == 0 || alias == name) continue;
-                        if (Names.Contains(alias) || (next.TryGetValue(alias, out string old) && old != name))
-                        {
-                            warn?.Invoke(Redact("Root alias conflict: " + alias));
-                            continue;
-                        }
-                        next[alias] = name;
-                    }
-                }
-            }
-            aliases = next;
+            Aliases.Reload(entries, warn);
         }
     }
 }

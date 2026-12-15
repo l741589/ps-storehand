@@ -818,7 +818,7 @@ namespace Storehand.Game
             var suite = new SuiteResult { Name = "events" };
             int before = CountHooked();
             var bridge = new Storehand.Events.EventBridge();
-            int added = bridge.Subscribe(delegate { });
+            int added = bridge.Subscribe(delegate(string name, string locationId) { });
             int during = CountHooked();
             int removed = bridge.Unsubscribe();
             int after = CountHooked();
@@ -830,9 +830,55 @@ namespace Storehand.Game
                             + " | " + Storehand.Events.EventBridge.Probe()));
 
             int named = Storehand.Events.EventBridge.HookNames.Length;
-            Add(suite, named == 32 && added == 32
-                ? Ok("E02", "32 个钩子全部订阅: " + named)
-                : No("E02", "钩子订阅不全: names=" + named + " added=" + added));
+            int scriptHooks = Storehand.Events.EventBridge.ScriptHookNames.Length;
+            int internalHooks = Storehand.Events.EventBridge.InternalHookNames.Length;
+            Add(suite, named == 13 && added == 13 && scriptHooks == 10 && internalHooks == 3
+                ? Ok("E02", "13 个钩子全部订阅（脚本 10 + 内部 3）: " + named)
+                : No("E02", "钩子订阅不全: names=" + named + " added=" + added
+                            + " script=" + scriptHooks + " internal=" + internalHooks));
+
+            // E03: event.location reads this run's GameEvent snapshot; a missing location or
+            // no event context leaves the condition false (old Run(block) overload).
+            {
+                var compiler = new Storehand.Core.Lang.Compiler();
+                var compiled = compiler.Compile(
+                    "after travel when event.location = \"dr_jackson\" do\n    forget\nend", "eventloc.pssh");
+                bool compiledOk = compiled.Success && compiled.ValidBlocks().Count == 1
+                                  && compiled.ValidBlocks()[0].Hooks.Contains("OnAfterhourArriveLate");
+                bool checkedOk = false;
+                if (compiledOk)
+                {
+                    var conds = new Storehand.Game.CondEvaluator(ProviderRuntime.Registry);
+                    Storehand.Core.Lang.Cond when = compiled.ValidBlocks()[0].When;
+                    bool matches = conds.EvalWorld(when,
+                        new Storehand.Events.GameEvent("OnAfterhourArriveLate", "dr_jackson"));
+                    bool mismatch = conds.EvalWorld(when,
+                        new Storehand.Events.GameEvent("OnAfterhourArriveLate", "commissary"));
+                    bool noLocation = conds.EvalWorld(when,
+                        new Storehand.Events.GameEvent("OnAfterhourArriveLate", null));
+                    bool noEvent = conds.EvalWorld(when);
+                    bool noLocationEmpty = false;
+                    var emptyLoc = compiler.Compile(
+                        "after close_store when event.location = \"\" do\n    forget\nend", "eventloc3.pssh");
+                    if (emptyLoc.Success && emptyLoc.ValidBlocks().Count == 1)
+                    {
+                        noLocationEmpty = conds.EvalWorld(emptyLoc.ValidBlocks()[0].When,
+                            new Storehand.Events.GameEvent("OnShutterClosedLate", null));
+                    }
+                    bool unknownField = false;
+                    var other = compiler.Compile(
+                        "after travel when event.other = \"x\" do\n    forget\nend", "eventloc2.pssh");
+                    if (other.Success && other.ValidBlocks().Count == 1)
+                    {
+                        unknownField = conds.EvalWorld(other.ValidBlocks()[0].When,
+                            new Storehand.Events.GameEvent("OnAfterhourArriveLate", "dr_jackson"));
+                    }
+                    checkedOk = matches && !mismatch && !noLocation && !noEvent && !noLocationEmpty && !unknownField;
+                }
+                Add(suite, compiledOk && checkedOk
+                    ? Ok("E03", "event.location 取当次快照: 命中/错地点/无地点/无事件/无该字段均正确")
+                    : No("E03", "event.location 语义异常: compiled=" + compiledOk + " checked=" + checkedOk));
+            }
             return suite;
         }
 
@@ -868,7 +914,7 @@ namespace Storehand.Game
                 ? Ok("P20", "scripts/*.pssh 全部编译通过: " + ok + "/" + results.Count)
                 : No("P20", "脚本编译有错误: " + ok + "/" + results.Count + "（目录 " + Storehand.Scripts.ScriptLoader.ScriptDir + "）"));
 
-            var bad = new Storehand.Core.Lang.Compiler().Compile("after shutter_closed do\n    take from front\n", "inline.pssh");
+            var bad = new Storehand.Core.Lang.Compiler().Compile("after close_store do\n    take from front\n", "inline.pssh");
             Add(suite, !bad.Success && bad.Diagnostics.Count > 0
                 ? Ok("P21", "坏的输入被拒绝，诊断数=" + bad.Diagnostics.Count + " 首条=" + bad.Diagnostics[0])
                 : No("P21", "坏输入没有被拒绝"));
@@ -897,7 +943,7 @@ namespace Storehand.Game
 
             // X01: take 1 + put to back actually moves one small item
             var before = Uids(inv, 4);
-            var result = compiler.Compile("after shutter_closed do\n take 1 * where size <= 4 from inv\n put to back\nend", "exec.pssh");
+            var result = compiler.Compile("after close_store do\n take 1 * where size <= 4 from inv\n put to back\nend", "exec.pssh");
             if (!result.Success)
             {
                 Add(suite, No("X01", "脚本编译失败: " + result.Diagnostics[0]));
@@ -924,7 +970,7 @@ namespace Storehand.Game
             if (moved != null) { string r; mover.TryMove(moved, inv, out r); }
 
             // X02: forget clears the queue
-            var forget = compiler.Compile("after shutter_closed do\n take 1 * where size <= 4 from inv\n forget\n put to back\nend", "forget.pssh");
+            var forget = compiler.Compile("after close_store do\n take 1 * where size <= 4 from inv\n forget\n put to back\nend", "forget.pssh");
             if (!forget.Success)
             {
                 Add(suite, No("X02", "编译失败: " + forget.Diagnostics[0]));
@@ -938,7 +984,7 @@ namespace Storehand.Game
             }
 
             // X03: when false skips the block
-            var guarded = compiler.Compile("after shutter_closed when day < 0 do\n take 1 from inv\n put to back\nend", "guard.pssh");
+            var guarded = compiler.Compile("after close_store when day < 0 do\n take 1 from inv\n put to back\nend", "guard.pssh");
             if (!guarded.Success)
             {
                 Add(suite, No("X03", "编译失败: " + guarded.Diagnostics[0]));
@@ -1120,7 +1166,7 @@ namespace Storehand.Game
             // E2E-2: fire the real ModHook event and let the dispatch path run the block.
             var beforeEvent = Uids(inv, 4);
             string fireError;
-            bool fired = Storehand.Scripts.ScriptRuntime.FireEvent("nightly_services_late", out fireError);
+            bool fired = Storehand.Scripts.ScriptRuntime.FireEvent("going_sleep_early", out fireError);
             GameItem eventMoved = null;
             foreach (int uid in beforeEvent)
             {
@@ -1131,7 +1177,7 @@ namespace Storehand.Game
                 }
             }
             Add(suite, fired && eventMoved != null
-                ? Ok("E2E-2", "真实事件 nightly_services_late 触发成功")
+                ? Ok("E2E-2", "真实事件 going_sleep_early 触发成功")
                 : No("E2E-2", "事件触发失败: fired=" + fired + " error=" + fireError
                               + " moved=" + (eventMoved != null ? eventMoved.identifier : "null")));
             if (eventMoved != null)
@@ -1157,7 +1203,7 @@ namespace Storehand.Game
 
             long sourceBefore = LiquidTotal(source);
             long targetBefore = LiquidTotal(target);
-            string script = "after shutter_closed do\n    pour `" + source.uniqueId + "` into `" + target.uniqueId + "`\nend";
+            string script = "after close_store do\n    pour `" + source.uniqueId + "` into `" + target.uniqueId + "`\nend";
             var compiled = new Storehand.Core.Lang.Compiler().Compile(script, "pour.pssh");
             if (!compiled.Success)
             {
@@ -1388,7 +1434,7 @@ namespace Storehand.Game
             for (int i = 0; i < 3; i++)
             {
                 string fireError;
-                Scripts.ScriptRuntime.FireEvent("nightly_services_late", out fireError);
+                Scripts.ScriptRuntime.FireEvent("going_sleep_early", out fireError);
                 string dayError;
                 if (!Scripts.ScriptRuntime.AdvanceDay(out dayError))
                 {
@@ -1399,7 +1445,7 @@ namespace Storehand.Game
             }
             int after = StoreStation.GetDayCounter();
             Add(suite, advanced == 3 && after >= before + 3
-                ? Ok("DAY1", "连续推进 3 个游戏日: " + before + " → " + after + "（每晚触发一次夜间事件）")
+                ? Ok("DAY1", "连续推进 3 个游戏日: " + before + " → " + after + "（每晚触发一次睡前事件）")
                 : No("DAY1", "推进失败 advanced=" + advanced + " 天 " + before + "→" + after + " err=" + lastError));
             return suite;
         }
@@ -1494,7 +1540,7 @@ namespace Storehand.Game
 
             // R12: pour does not enter the queue; forget does not undo it
             long beforePour = LiquidTotal(source);
-            string block = "after shutter_closed do\n"
+            string block = "after close_store do\n"
                            + "    pour `" + source.uniqueId + "` into `" + empty.uniqueId + "`\n"
                            + "    forget\n"
                            + "    put to back\n"
@@ -1564,7 +1610,7 @@ namespace Storehand.Game
             int rejected = 0;
             for (int i = 0; i < illegal.Length; i++)
             {
-                string scriptBody = "after shutter_closed do\n    " + illegal[i] + "\nend";
+                string scriptBody = "after close_store do\n    " + illegal[i] + "\nend";
                 if (!new Storehand.Core.Lang.Compiler().Compile(scriptBody, "illegal.pssh").Success) rejected++;
             }
             Add(suite, rejected == illegal.Length
@@ -1621,7 +1667,7 @@ namespace Storehand.Game
         private static bool RunPourScript(Storehand.Game.BlockExecutor executor, string body, out string summary)
         {
             summary = "";
-            string source = "after shutter_closed do\n    " + body + "\nend";
+            string source = "after close_store do\n    " + body + "\nend";
             var compiled = new Storehand.Core.Lang.Compiler().Compile(source, "r.pssh");
             if (!compiled.Success)
             {
@@ -1693,7 +1739,7 @@ namespace Storehand.Game
                                   + " bom=" + bomStripped + " deleted=" + deleted));
 
                 // MENU4: test event is scoped to the named script and runs every test block once
-                ScriptStore.Write(nameA, "on test do\n    forget\nend\non test do\n    forget\nend\n");
+                ScriptStore.Write(nameA, "before test do\n    forget\nend\nafter test do\n    forget\nend\n");
                 ScriptStore.Write(nameB, "on test do\n    forget\nend\n");
                 ScriptRuntime.Reload(out _);
                 int movedA = ScriptRuntime.TriggerTestEvent(nameA);
@@ -1796,7 +1842,7 @@ namespace Storehand.Game
                 var selector = new Storehand.Select.Selector();
                 var executor = new Storehand.Game.BlockExecutor(selector, new Storehand.Select.Mover(), ProviderRuntime.Registry);
                 int sampleUid = sample.uniqueId;
-                string script = "after shutter_closed do\n"
+                string script = "after close_store do\n"
                                 + "    take 1 * where size <= 4 from inv\n"
                                 + "    put to `" + nonContainer.uniqueId + "`\n"
                                 + "    put to back\n"
@@ -1817,8 +1863,8 @@ namespace Storehand.Game
                 }
             }
             // I06: one broken block does not take down the good one
-            const string mixed = "after shutter_closed do\n take 1 from inv\nend\n"
-                                 + "after shutter_closed do\n totally bogus tokens\nend";
+            const string mixed = "after close_store do\n take 1 from inv\nend\n"
+                                 + "after close_store do\n totally bogus tokens\nend";
             var mixedResult = new Storehand.Core.Lang.Compiler().Compile(mixed, "mixed.pssh");
             Add(suite, !mixedResult.Success && mixedResult.ValidBlocks().Count == 1
                 ? Ok("I06", "坏块隔离: 1 个有效块 + " + mixedResult.Diagnostics.Count + " 条诊断")
@@ -2031,7 +2077,7 @@ namespace Storehand.Game
             // I09: after a day transition events still dispatch to the remaining blocks
             int day = StoreStation.GetDayCounter();
             string fireError;
-            bool fired = Storehand.Scripts.ScriptRuntime.FireEvent("nightly_services_late", out fireError);
+            bool fired = Storehand.Scripts.ScriptRuntime.FireEvent("going_sleep_early", out fireError);
             Add(suite, day > 0 && fired && Storehand.Scripts.ScriptRuntime.ActiveBlockCount > 0
                 ? Ok("I09", "第 " + day + " 天，日切后事件仍可分派（活跃块 "
                             + Storehand.Scripts.ScriptRuntime.ActiveBlockCount + "）")
@@ -2052,7 +2098,7 @@ namespace Storehand.Game
             for (int i = 0; i < 100; i++)
             {
                 string error;
-                if (Scripts.ScriptRuntime.FireEvent("nightly_services_late", out error)) fired++;
+                if (Scripts.ScriptRuntime.FireEvent("going_sleep_early", out error)) fired++;
                 else { errors++; lastError = error; }
             }
 
@@ -2062,7 +2108,7 @@ namespace Storehand.Game
             for (int i = 0; i < 100; i++)
             {
                 string error;
-                if (Scripts.ScriptRuntime.FireEvent("nightly_services_late", out error)) fired++;
+                if (Scripts.ScriptRuntime.FireEvent("going_sleep_early", out error)) fired++;
                 else { errors++; lastError = error; }
             }
 

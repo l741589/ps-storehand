@@ -1,11 +1,10 @@
 using System;
 using System.Collections.Generic;
 using Storehand.Core.Lang;
-using Storehand.Core.Lang;
 
 namespace Storehand.Core.Tests
 {
-    /// <summary>Load-time validation tests for SCRIPT_SPEC v0.39 (v0.39).</summary>
+    /// <summary>Load-time validation tests for SCRIPT_SPEC v0.41 events and existing compiler rules.</summary>
     internal static class CompilerTests
     {
         public static IEnumerable<TestCase> Cases()
@@ -24,12 +23,18 @@ namespace Storehand.Core.Tests
                     ctx.False(RootNames.TryResolve("trashcan", out name), "废弃根");
                     ctx.False(RootNames.Redact("backpack_slot").Contains("_slot"), "隐藏");
                 }),
-                Case("C2-01", "test 事件任意时机都只绑定一个 test 钩子",
-                    "before test do\n take from back\nend\nafter test do\n take from back\nend\non test do\n take from back\nend",
+
+                Case("C2-01", "test 的中英文名与三种时机都只绑定 test 钩子",
+                    "before test do\n take from back\nend\n" +
+                    "after test do\n take from back\nend\n" +
+                    "on test do\n take from back\nend\n" +
+                    "before 测试 do\n take from back\nend\n" +
+                    "after 测试 do\n take from back\nend\n" +
+                    "on 测试 do\n take from back\nend",
                     (ctx, result) =>
                 {
                     ctx.True(result.Success, "无错误");
-                    ctx.Equal(3, result.Blocks.Count, "块数");
+                    ctx.Equal(6, result.Blocks.Count, "块数");
                     for (int i = 0; i < result.Blocks.Count; i++)
                     {
                         Block block = result.Blocks[i];
@@ -38,28 +43,36 @@ namespace Storehand.Core.Tests
                     }
                 }),
 
-                Case("C2-02", "未知事件报错并列出候选",
-                    "on no_such_event do\n take from back\nend", (ctx, result) =>
+                Case("C2-02", "未知事件报错并只列出公开事件",
+                    "after no_such_event do\n take from back\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
                     ctx.True(HasCode(result, "compile.unknown_event"), "提示未知事件");
+                    string message = MessageOf(result, "compile.unknown_event");
+                    foreach (string name in new[] { "open_store", "close_store", "travel", "return", "sleep", "test" })
+                        ctx.Contains(message, name, "候选含公开事件 " + name);
+                    ctx.NotContains(message, "shutter_opened", "候选不含已移除事件");
                 }),
 
-                Case("C2-03", "事件没有该时机时列出可用时机",
-                    "before new_game_started do\n take from back\nend", (ctx, result) =>
+                Case("C2-03", "公开事件不接受 on，只接受 before/after",
+                    "on open_store do\n take from back\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
                     ctx.True(HasCode(result, "compile.timing_unsupported"), "提示时机不支持");
+                    string message = MessageOf(result, "compile.timing_unsupported");
+                    ctx.Contains(message, "Available: before / after", "可用时机只列 before / after");
                 }),
 
-                Case("C2-04", "钩子全名只能配 on",
+                Case("C2-04", "白名单原生钩子名只能配 on",
                     "on shutter_closed_late do\n take from front\nend\nbefore shutter_closed_late do\n take from front\nend",
                     (ctx, result) =>
                 {
                     ctx.False(result.Success, "整体有错误");
                     ctx.True(result.Blocks[0].IsValid, "第一个块有效");
                     ctx.False(result.Blocks[1].IsValid, "第二个块无效");
-                    ctx.Equal("OnShutterClosedLate", result.Blocks[0].Hooks.Hooks[0], "全名钩子");
+                    ctx.Equal(1, result.Blocks[0].Hooks.Count, "只绑定一个钩子");
+                    ctx.Equal("OnShutterClosedLate", result.Blocks[0].Hooks.Hooks[0], "原生钩子");
+                    ctx.True(HasCode(result, "compile.hook_requires_on"), "提示原生钩子只能配 on");
                 }),
 
                 Case("C2-05", "根容器不能写栏",
@@ -116,7 +129,8 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-12", "完整脚本无错误",
-                    "after shutter_closed when day >= 10 do\n take 5 max by value contraband from front where value >= 200 to hidden cell 2 3\nend\non waking_up do\n within back do\n take 5 per from #BACKPACK_TAG with free >= 4\n put to showcase\n end\nend",
+                    "after close_store when day >= 10 do\n take 5 max by value contraband from front where value >= 200 to hidden cell 2 3\nend\n" +
+                    "after sleep do\n within back do\n take 5 per from #BACKPACK_TAG with free >= 4\n put to showcase\n end\nend",
                     (ctx, result) =>
                 {
                     ctx.True(result.Success, "无错误");
@@ -124,14 +138,14 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-13", "坏块损坏自身但不影响好块",
-                    "after shutter_closed do\n take 1 from inv\nend\nafter shutter_closed do\n totally bogus tokens\nend", (ctx, result) =>
+                    "after close_store do\n take 1 from inv\nend\nafter close_store do\n totally bogus tokens\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "整体有错误");
                     ctx.Equal(1, result.ValidBlocks().Count, "有效块数");
                 }),
 
                 Case("C2-14", "test 事件的物品选择器可保留中文名",
-                    "-- lang: zh\n\non test do\n    take 食物 from showcase to 柜台\nend\n", (ctx, result) =>
+                    "-- lang: zh\n\nafter test do\n    take 食物 from showcase to 柜台\nend\n", (ctx, result) =>
                 {
                     ctx.True(result.Success, "无错误");
                     ctx.Equal(1, result.ValidBlocks().Count, "一个有效块");
@@ -140,64 +154,206 @@ namespace Storehand.Core.Tests
                     ctx.Equal("食物", take.Source.What.Items[0].Text, "选择器文本");
                 }),
 
-                Case("C2-15", "附录 A 全部事件的时机与精确钩子", "on test do\n forget\nend", (ctx, result) =>
+                Case("C2-15", "五个公开事件的中英文名与 before/after 精确绑定", "on test do\n forget\nend", (ctx, result) =>
                 {
                     ctx.True(result.Success, "测试块可编译");
                     var compiler = new Compiler();
-                    var names = new HashSet<string>();
-                    string[] words = { "init", "very_before", "before", "on", "after", "very_after" };
-                    string[] suffixes = { "init", "very_early", "early", "normal", "late", "very_late" };
-                    CompileResult Bind(string trigger) => compiler.Compile(trigger + " do\n forget\nend", "events.pssh");
-                    ctx.Equal(16, compiler.Events.Definitions.Count, "15 组游戏事件和 test");
-                    foreach (var def in compiler.Events.Definitions)
+                    ctx.Equal(6, compiler.Events.Definitions.Count, "5 个公开事件和 test");
+                    ctx.SameSet(new[] { "open_store", "close_store", "travel", "return", "sleep", "test" },
+                        compiler.Events.BaseNames(), "公开事件名单");
+
+                    var cases = new[]
                     {
-                        var all = new HashSet<string>();
-                        for (int slot = 0; slot < words.Length; slot++)
+                        new[] { "open_store", "开店", "OnShutterOpenedEarly", "OnShutterOpenedLate" },
+                        new[] { "close_store", "关店", "OnShutterClosedEarly", "OnShutterClosedLate" },
+                        new[] { "travel", "出发", "OnAfterhourArriveEarly", "OnAfterhourArriveLate" },
+                        new[] { "return", "返回", "OnAfterhourLeaveEarly", "OnAfterhourLeaveLate" },
+                        new[] { "sleep", "睡觉", "OnGoingSleepEarly", "OnWakingUpLate" }
+                    };
+                    foreach (string[] row in cases)
+                    {
+                        foreach (string name in new[] { row[0], row[1] })
                         {
-                            string hook = def.HookAt((HookSlot)slot);
-                            if (string.IsNullOrEmpty(hook)) continue;
-                            all.Add(hook);
-                            if (def.BaseName == "test") continue;
-                            ctx.True(names.Add(hook), hook);
-                            string alias = def.BaseName + "_" + suffixes[slot];
-                            bool single = slot == (int)HookSlot.Normal && !hook.EndsWith("Normal", StringComparison.Ordinal);
-                            foreach (string exact in single ? new[] { hook } : new[] { hook, alias })
+                            CompileResult before = compiler.Compile("before " + name + " do\n forget\nend", "events.pssh");
+                            ctx.True(before.Success && before.Blocks[0].Hooks.Count == 1 &&
+                                     before.Blocks[0].Hooks.Contains(row[2]), "before " + name);
+                            CompileResult after = compiler.Compile("after " + name + " do\n forget\nend", "events.pssh");
+                            ctx.True(after.Success && after.Blocks[0].Hooks.Count == 1 &&
+                                     after.Blocks[0].Hooks.Contains(row[3]), "after " + name);
+                            foreach (string timing in new[] { "very_before", "very_after", "init", "on" })
                             {
-                                var bound = Bind("on " + exact);
-                                ctx.True(bound.Success && bound.Blocks[0].Hooks.Count == 1 &&
-                                         bound.Blocks[0].Hooks.Contains(hook), exact);
-                                ctx.False(Bind("before " + exact).Success, exact);
+                                CompileResult bad = compiler.Compile(timing + " " + name + " do\n forget\nend", "events.pssh");
+                                ctx.False(bad.Success, timing + " " + name + " 必须失败");
                             }
-                        }
-                        for (int slot = 0; slot < words.Length; slot++)
-                        {
-                            string trigger = words[slot] + " " + def.BaseName;
-                            var bound = Bind(trigger);
-                            string target = def.HookAt((HookSlot)slot);
-                            if (words[slot] == "on" || def.BaseName == "test")
-                            {
-                                ctx.True(bound.Success && bound.Blocks[0].Hooks.Count == all.Count &&
-                                         all.SetEquals(bound.Blocks[0].Hooks.Hooks), trigger);
-                            }
-                            else if (string.IsNullOrEmpty(target))
-                                ctx.True(HasCode(bound, "compile.timing_unsupported"), trigger);
-                            else
-                                ctx.True(bound.Success && bound.Blocks[0].Hooks.Count == 1 &&
-                                         bound.Blocks[0].Hooks.Contains(target), trigger);
                         }
                     }
-                    ctx.Equal(32, names.Count, "原生钩子数");
+                }),
+
+                Case("C2-16", "on 只接受十个白名单原生钩子名与 test", "on test do\n forget\nend", (ctx, result) =>
+                {
+                    ctx.True(result.Success, "on test 可编译");
+                    var compiler = new Compiler();
+                    var expected = new[,]
+                    {
+                        { "shutter_opened_early", "OnShutterOpenedEarly" },
+                        { "shutter_opened_late", "OnShutterOpenedLate" },
+                        { "shutter_closed_early", "OnShutterClosedEarly" },
+                        { "shutter_closed_late", "OnShutterClosedLate" },
+                        { "afterhour_arrive_early", "OnAfterhourArriveEarly" },
+                        { "afterhour_arrive_late", "OnAfterhourArriveLate" },
+                        { "afterhour_leave_early", "OnAfterhourLeaveEarly" },
+                        { "afterhour_leave_late", "OnAfterhourLeaveLate" },
+                        { "going_sleep_early", "OnGoingSleepEarly" },
+                        { "waking_up_late", "OnWakingUpLate" }
+                    };
+                    var seen = new HashSet<string>();
+                    for (int i = 0; i < expected.GetLength(0); i++)
+                    {
+                        string script = expected[i, 0];
+                        string native = expected[i, 1];
+                        CompileResult bound = compiler.Compile("on " + script + " do\n forget\nend", "events.pssh");
+                        ctx.True(bound.Success && bound.Blocks[0].Hooks.Count == 1 &&
+                                 bound.Blocks[0].Hooks.Contains(native), "on " + script + " → " + native);
+                        ctx.True(seen.Add(native), "原生钩子不重复 " + native);
+                        ctx.False(compiler.Compile("before " + script + " do\n forget\nend", "events.pssh").Success,
+                            "before " + script + " 必须失败");
+                        ctx.False(compiler.Compile("after " + script + " do\n forget\nend", "events.pssh").Success,
+                            "after " + script + " 必须失败");
+                    }
+                    ctx.Equal(10, seen.Count, "白名单原生钩子数");
+
+                    foreach (string invalid in new[]
+                    {
+                        "OnShutterClosedLate", "nightly_services_late", "waking_up_early",
+                        "going_sleep_late", "leaving_store_early", "customer_generate_late"
+                    })
+                    {
+                        CompileResult bad = compiler.Compile("on " + invalid + " do\n forget\nend", "events.pssh");
+                        ctx.False(bad.Success, "非白名单 " + invalid + " 必须失败");
+                    }
+                }),
+
+                Case("C2-17", "废弃公开名给迁移提示，已删除事件不再支持", "on test do\n forget\nend", (ctx, result) =>
+                {
+                    var compiler = new Compiler();
+                    var renamed = new Dictionary<string, string>
+                    {
+                        { "shutter_opened", "open_store" }, { "shutter_closed", "close_store" },
+                        { "afterhour_arrive", "travel" }, { "afterhour_leave", "return" },
+                        { "going_sleep", "sleep" }, { "waking_up", "sleep" },
+                        { "returning_store", "return" }
+                    };
+                    foreach (var pair in renamed)
+                    {
+                        CompileResult old = compiler.Compile("after " + pair.Key + " do\n forget\nend", "legacy.pssh");
+                        ctx.False(old.Success, pair.Key + " 必须失败");
+                        ctx.True(HasCode(old, "compile.event_renamed"), pair.Key + " 给更名提示");
+                        ctx.Contains(MessageOf(old, "compile.event_renamed"), pair.Value, "提示新名 " + pair.Value);
+                    }
+                    foreach (string removed in new[]
+                    {
+                        "game_loaded", "new_game_started", "leaving_store", "nightly_services",
+                        "customer_generate", "inventor_place_item", "afterhour_event_started",
+                        "afterhour_event_ended"
+                    })
+                    {
+                        CompileResult old = compiler.Compile("after " + removed + " do\n forget\nend", "legacy.pssh");
+                        ctx.False(old.Success, removed + " 必须失败");
+                        ctx.True(HasCode(old, "compile.event_removed"), removed + " 标记为已移除");
+                    }
+                }),
+
+                Case("C2-18", "废弃时机词报专用错误且后续块仍可编译",
+                    "very_before sleep do\n forget\nend\nvery_after sleep do\n forget\nend\n" +
+                    "init test do\n forget\nend\nafter sleep do\n forget\nend", (ctx, result) =>
+                {
+                    ctx.False(result.Success, "含废弃时机词时整体失败");
+                    ctx.Equal(3, CountCode(result, "parse.timing_deprecated"), "三个废弃时机词各报一次");
+                    ctx.Equal(4, result.Blocks.Count, "四个块均被解析");
+                    for (int i = 0; i < 3; i++) ctx.False(result.Blocks[i].IsValid, "废弃词所在块无效");
+                    ctx.True(result.Blocks[3].IsValid, "后续好块仍有效");
+                    ctx.Equal(1, result.ValidBlocks().Count, "仅最后一个块可执行");
+                }),
+
+                Case("C2-19", "when 中解析为事件字段 event.location", "on test do\n forget\nend", (ctx, result) =>
+                {
+                    var compiler = new Compiler();
+                    CompileResult field = compiler.Compile(
+                        "after travel when event.location = \"dr_jackson\" do\n forget\nend", "fields.pssh");
+                    ctx.True(field.Success, "旅行事件字段条件可编译");
+                    var cmp = (CondCompare)field.Blocks[0].Trigger.When;
+                    ctx.True(cmp.Path.IsEventField, "是事件字段");
+                    ctx.Equal("location", cmp.Path.Name, "字段名称");
+                    ctx.Equal(CompareOp.Equal, cmp.Op, "等号");
+                    ctx.Equal("dr_jackson", cmp.Value.Text, "地点值");
+                }),
+
+                Case("C2-20", "事件别名来自共享配置，按文件层叠且可完整重载", "on test do\n forget\nend", (ctx, result) =>
+                {
+                    ctx.True(result.Success, "默认配置已加载，on test 可编译");
+                    var warnings = new List<string>();
+                    try
+                    {
+                        AliasConfig.Load(new[]
+                        {
+                            "root.counter=checkout\nevent.open_store=open_shop\nevent.test=smoke\n",
+                            "event.open_store=open_market\nevent.close_store=open_shop\nevent.close_store=bad-alias\n"
+                        }, warnings.Add);
+                        var compiler = new Compiler();
+                        CompileResult before = compiler.Compile("before open_shop do\n forget\nend", "aliases.pssh");
+                        ctx.True(before.Success && before.Blocks[0].Hooks.Contains("OnShutterOpenedEarly"),
+                            "基础文件别名可用");
+                        ctx.True(RootNames.TryResolve("checkout", out string root) && root == "counter",
+                            "同一配置里的 root 别名同时生效");
+                        CompileResult after = compiler.Compile("after open_market do\n forget\nend", "aliases.pssh");
+                        ctx.True(after.Success && after.Blocks[0].Hooks.Contains("OnShutterOpenedLate"),
+                            "后续本地化文件可叠加别名");
+                        CompileResult smoke = compiler.Compile("after smoke do\n forget\nend", "aliases.pssh");
+                        ctx.True(smoke.Success && smoke.Blocks[0].Hooks.Count == 1 &&
+                                 smoke.Blocks[0].Hooks.Contains("test"), "test 别名同样来自配置");
+                        ctx.False(compiler.Compile("after 关店 do\n forget\nend", "aliases.pssh").Success,
+                            "配置中不含当前内置中文时，中文名不生效（证明未硬编码）");
+                        bool conflict = false;
+                        foreach (string warning in warnings)
+                            if (warning.Contains("Event alias conflict") && warning.Contains("open_shop")) conflict = true;
+                        ctx.True(conflict, "同一别名指向不同事件时告警并跳过");
+                    }
+                    finally
+                    {
+                        AliasConfig.Load(new[]
+                        {
+                            System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "aliases.properties"))
+                        }, warnings.Add);
+                    }
+                    ctx.True(new Compiler().Compile("after 关店 do\n forget\nend", "aliases.pssh").Success,
+                        "重新加载随附配置后中文别名恢复");
                 })
             };
         }
 
-        private static bool HasCode(CompileResult result, string code)
+        private static string MessageOf(CompileResult result, string code)
         {
             for (int i = 0; i < result.Diagnostics.Count; i++)
             {
-                if (string.Equals(result.Diagnostics[i].Code, code, StringComparison.Ordinal)) return true;
+                if (string.Equals(result.Diagnostics[i].Code, code, StringComparison.Ordinal))
+                    return result.Diagnostics[i].Message;
             }
-            return false;
+            return string.Empty;
+        }
+
+        private static int CountCode(CompileResult result, string code)
+        {
+            int count = 0;
+            for (int i = 0; i < result.Diagnostics.Count; i++)
+            {
+                if (string.Equals(result.Diagnostics[i].Code, code, StringComparison.Ordinal)) count++;
+            }
+            return count;
+        }
+
+        private static bool HasCode(CompileResult result, string code)
+        {
+            return CountCode(result, code) > 0;
         }
 
         private static TestCase Case(string id, string description, string source, Action<Ctx, CompileResult> body)

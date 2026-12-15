@@ -69,3 +69,22 @@ end
 在当前槽位第 122 天打烊后，用临时开发构建在内存里替换已加载的规则，每组一条只含 `forget` 的 `on` 规则。记录 StorehandMod 收到的原生钩子、根、块数和 BlockExecutor 返回的 Skipped。两轮均临时把当晚外出次数从 1 调到 3，调用游戏 Travel 和 ReturnNow。第二轮先 OpenUI 并设置 selectedBackpack。第一轮另调用 EndNight、BeginDay、晨间 UI、OpenShutter、EndAndClose，推进至第 123 天。未直接调用 FireOn 模拟事件。
 
 本地筛选日志在 `test-results/outdoor-events-save4-d122/`，第一轮为 `trace.txt`，第二轮为 `trace2.txt`。复测前应备份当前主档、全部对应历史文件、索引及脚本快照。日程方法会触发自动存档及历史轮换。
+
+## v0.41 事件契约决议（2026-12-15）
+
+以上是 v0.40 实现的实测记录。后续按这些结论把脚本事件收敛为下列契约，完整规范见 [SCRIPT_SPEC.md](SCRIPT_SPEC.md) §8.4、§8.5 和附录 A；v0.41 实现与 Core 测试已同步迁移，本文保留原实测基线。
+
+| 英文名 | 中文名 | `before` → ModHook | `after` → ModHook |
+|---|---|---|---|
+| `open_store` | `开店` | OnShutterOpenedEarly | OnShutterOpenedLate |
+| `close_store` | `关店` | OnShutterClosedEarly | OnShutterClosedLate |
+| `travel` | `出发` | OnAfterhourArriveEarly | OnAfterhourArriveLate |
+| `return` | `返回` | OnAfterhourLeaveEarly | OnAfterhourLeaveLate |
+| `sleep` | `睡觉` | OnGoingSleepEarly | OnWakingUpLate |
+
+- 只有这 5 个公开语义事件；每个只接受 `before` / `after`。英文名是标准名，中文别名与根别名共用本地化配置加载，代码不内置中文事件名。`before sleep` 是睡觉前，`after sleep` 是完成起床及晨间报告后；不再公开 `going_sleep Late`、`waking_up Early`。
+- `on` 只接上表背后的 10 个具体原生钩子（使用 `shutter_opened_early`、`afterhour_arrive_late` 这类脚本名）和 `test`；不再接公开事件基名，也不接未入白名单的原生钩子。`before` / `after` 不接原生名。
+- `test` / `测试` 的 `before test`、`after test`、`on test` 完全等价，一次测试只触发一次。`init`、`very_before`、`very_after` 废弃。
+- `travel` / `return` 的四个原生钩子统一向脚本提供只读 `event.location`（内部地点 ID）；`event.locationId`、物品列表和客户管理器均不暴露。实现必须在派发时传入当次参数快照。
+- 接受的边界风险：`before open_store` 实际已是 OPEN；`before travel` 发生在正常打开地图之后，不能保证前台仍完整。两项均在事件说明中明示，不再为它们另设时机词。
+- `shutter_opened`、`shutter_closed`、`afterhour_arrive`、`afterhour_leave` 迁移为前四个语义事件。`game_loaded`、`new_game_started`、`leaving_store`、`returning_store`、`nightly_services`、`customer_generate`、`inventor_place_item`、`afterhour_event_started`、`afterhour_event_ended` 不再支持；其中 `leaving_store` / `returning_store` 的界面与清理时机不再作为旅行边界，其他事件按规范列入迁移说明。

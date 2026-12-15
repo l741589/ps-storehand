@@ -18,8 +18,8 @@ namespace Storehand.Core.Tests
                     ctx.Equal(5, file.Blocks.Count, "块数");
                     ctx.True(file.Diagnostics.Count == 0, "无诊断");
                     Block first = file.Blocks[0];
-                    ctx.Equal(TimingWord.Before, first.Trigger.Timing, "① before");
-                    ctx.Equal("waking_up", first.Trigger.Events[0].Name, "① 事件");
+                    ctx.Equal(TimingWord.After, first.Trigger.Timing, "① after");
+                    ctx.Equal("sleep", first.Trigger.Events[0].Name, "① 事件");
                     ctx.Equal(2, first.Statements.Count, "① 语句数");
                     var take = (Take)first.Statements[0];
                     ctx.Equal(5, take.Count.HasValue ? take.Count.Value : -1, "① 数量");
@@ -29,7 +29,7 @@ namespace Storehand.Core.Tests
                     ctx.True(take.To == null, "① 默认写暂存");
                 }),
 
-                Case("L02", "最小块", "before waking_up do\n take from hidden\n put to showcase\nend", (ctx, file) =>
+                Case("L02", "最小块", "after sleep do\n take from hidden\n put to showcase\nend", (ctx, file) =>
                 {
                     ctx.Equal(1, file.Blocks.Count, "块数");
                     var take = (Take)file.Blocks[0].Statements[0];
@@ -40,7 +40,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L03", "take 全子句：数量/排序/选择器/from/where/to/overflow",
-                    "after shutter_closed do\n take 5 max by value contraband from front where value >= 200 to hidden overflow stop\nend",
+                    "after close_store do\n take 5 max by value contraband from front where value >= 200 to hidden overflow stop\nend",
                     (ctx, file) =>
                 {
                     var take = (Take)file.Blocks[0].Statements[0];
@@ -160,7 +160,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L12", "多事件/中文事件/钩子全名",
-                    "before waking_up, going_sleep do\n take from back\nend\nafter 关店 do\n take from front\nend\non shutter_closed_late do\n take from front\nend", (ctx, file) =>
+                    "before open_store, 关店 do\n take from back\nend\nafter 关店 do\n take from front\nend\non shutter_closed_late do\n take from front\nend", (ctx, file) =>
                 {
                     ctx.Equal(3, file.Blocks.Count, "块数");
                     ctx.Equal(2, file.Blocks[0].Trigger.Events.Count, "多事件");
@@ -219,7 +219,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L18", "单行块与 CRLF",
-                    "on shutter_closed do take from front put to hidden end\r\n", (ctx, file) =>
+                    "after close_store do take from front put to hidden end\r\n", (ctx, file) =>
                 {
                     ctx.Equal(1, file.Blocks.Count, "块数");
                     ctx.Equal(2, file.Blocks[0].Statements.Count, "语句数");
@@ -229,11 +229,11 @@ namespace Storehand.Core.Tests
         }
 
         private const string SpecExample =
-            "-- ①\nbefore waking_up do\n    take 5 per from back where not broken\n    put to showcase\nend\n" +
-            "-- ②\nafter shutter_closed do\n    take from fridge chill\n    put to back\nend\n" +
-            "-- ③\nafter shutter_closed when day >= 10 do\n    take max by value contraband from front where value >= 200\n    put to hidden\nend\n" +
-            "-- ④\nafter returning_store do\n    take from #BACKPACK_TAG\n    put to back\nend\n" +
-            "-- ⑤\nafter shutter_closed when day >= 10 and cash < 5000 do\n    take * where value <= 50 from front\n    put to trash\nend";
+            "-- ①\nafter sleep do\n    take 5 per from back where not broken\n    put to showcase\nend\n" +
+            "-- ②\nafter close_store do\n    take from fridge chill\n    put to back\nend\n" +
+            "-- ③\nafter close_store when day >= 10 do\n    take max by value contraband from front where value >= 200\n    put to hidden\nend\n" +
+            "-- ④\nafter return do\n    take from #BACKPACK_TAG\n    put to back\nend\n" +
+            "-- ⑤\nafter open_store when day >= 10 and cash < 5000 do\n    take * where value <= 50 from front\n    put to trashbin\nend";
 
         private static TestCase Case(string id, string description, string source, Action<Ctx, ScriptFile> body)
         {

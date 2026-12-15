@@ -96,6 +96,7 @@ ps-storage-task/
 | [docs/GAME_ENUM_MAP.md](docs/GAME_ENUM_MAP.md) | 游戏根容器、枚举、别名与场景对象对照 | 写/改根与选择器时核对 |
 | [docs/CUSTOM_UI_API.md](docs/CUSTOM_UI_API.md) | 游戏 CustomUI 组件族结构参考（1.0.1.5） | 改游戏 UI 集成时读 |
 | [docs/PLAN.md](docs/PLAN.md) | 早期实施计划 v0.1（2026-12-11 移入 docs） | 游戏 API 核实结论 §1/§4.1、解析器选型 §7、风险 §10 仍有参考价值；§5/§6/§9 已被取代 |
+| [docs/OUTDOOR_EVENT_PROBE.md](docs/OUTDOOR_EVENT_PROBE.md) | 外出根与事件实测 | 三处库存、地图回调顺序、读档时序及事件字段差异 |
 | [docs/ROOT_REGISTRY_PLAN.md](docs/ROOT_REGISTRY_PLAN.md) | 根容器注册表 / 场景可达性改造设计 | 配套 [ROOT_REGISTRY_P0_PROBE.md](docs/ROOT_REGISTRY_P0_PROBE.md)、[ROOT_REGISTRY_IMPLEMENTATION_PROMPT.md](docs/ROOT_REGISTRY_IMPLEMENTATION_PROMPT.md) |
 | [docs/ROOT_TREE_SAVE6_D121.md](docs/ROOT_TREE_SAVE6_D121.md) | 旧版按 itemId 折叠的根/物品树概览 | **已废弃**，仅作结构参考；精确导出用 `tools/roottree` |
 | [docs/SCRIPT_SESSION_PROMPT.md](docs/SCRIPT_SESSION_PROMPT.md) | 最初语言设计会话的提示词 | **已归档**，历史保留 |

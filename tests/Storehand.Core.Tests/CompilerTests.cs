@@ -138,6 +138,55 @@ namespace Storehand.Core.Tests
                     var take = (Take)result.ValidBlocks()[0].Statements[0];
                     ctx.True(take.Source.What != null && take.Source.What.Items.Length == 1, "解析出选择器");
                     ctx.Equal("食物", take.Source.What.Items[0].Text, "选择器文本");
+                }),
+
+                Case("C2-15", "附录 A 全部事件的时机与精确钩子", "on test do\n forget\nend", (ctx, result) =>
+                {
+                    ctx.True(result.Success, "测试块可编译");
+                    var compiler = new Compiler();
+                    var names = new HashSet<string>();
+                    string[] words = { "init", "very_before", "before", "on", "after", "very_after" };
+                    string[] suffixes = { "init", "very_early", "early", "normal", "late", "very_late" };
+                    CompileResult Bind(string trigger) => compiler.Compile(trigger + " do\n forget\nend", "events.pssh");
+                    ctx.Equal(16, compiler.Events.Definitions.Count, "15 组游戏事件和 test");
+                    foreach (var def in compiler.Events.Definitions)
+                    {
+                        var all = new HashSet<string>();
+                        for (int slot = 0; slot < words.Length; slot++)
+                        {
+                            string hook = def.HookAt((HookSlot)slot);
+                            if (string.IsNullOrEmpty(hook)) continue;
+                            all.Add(hook);
+                            if (def.BaseName == "test") continue;
+                            ctx.True(names.Add(hook), hook);
+                            string alias = def.BaseName + "_" + suffixes[slot];
+                            bool single = slot == (int)HookSlot.Normal && !hook.EndsWith("Normal", StringComparison.Ordinal);
+                            foreach (string exact in single ? new[] { hook } : new[] { hook, alias })
+                            {
+                                var bound = Bind("on " + exact);
+                                ctx.True(bound.Success && bound.Blocks[0].Hooks.Count == 1 &&
+                                         bound.Blocks[0].Hooks.Contains(hook), exact);
+                                ctx.False(Bind("before " + exact).Success, exact);
+                            }
+                        }
+                        for (int slot = 0; slot < words.Length; slot++)
+                        {
+                            string trigger = words[slot] + " " + def.BaseName;
+                            var bound = Bind(trigger);
+                            string target = def.HookAt((HookSlot)slot);
+                            if (words[slot] == "on" || def.BaseName == "test")
+                            {
+                                ctx.True(bound.Success && bound.Blocks[0].Hooks.Count == all.Count &&
+                                         all.SetEquals(bound.Blocks[0].Hooks.Hooks), trigger);
+                            }
+                            else if (string.IsNullOrEmpty(target))
+                                ctx.True(HasCode(bound, "compile.timing_unsupported"), trigger);
+                            else
+                                ctx.True(bound.Success && bound.Blocks[0].Hooks.Count == 1 &&
+                                         bound.Blocks[0].Hooks.Contains(target), trigger);
+                        }
+                    }
+                    ctx.Equal(32, names.Count, "原生钩子数");
                 })
             };
         }

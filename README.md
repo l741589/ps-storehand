@@ -88,9 +88,11 @@ ps-storage-task/
 
 | 文档 | 内容 | 使用建议 |
 |---|---|---|
-| [docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md) | 脚本语言说明书 **v0.41**：语法、语义、事件、地址、选择器、执行模型 | **语言唯一事实来源**；改脚本/语言实现前必读 |
+| [docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md) | 脚本语言说明书 **v0.41** | 现行语言基线及新版沿用的契约 |
+| [docs/SELECTOR_DESIGN.md](docs/SELECTOR_DESIGN.md) | 下一版统一选择器、递归搜索与搬运顺序 | 新版实现与验收依据，尚未实现 |
+| [docs/EVENT_FRAME_PROBE.md](docs/EVENT_FRAME_PROBE.md) | 原生回调与设备夜间结算顺序 | 特定版本程序集的静态分析 |
 | [docs/PROVIDER_SPEC.md](docs/PROVIDER_SPEC.md) | 字段 provider 规范 v0.2：内置字段与扩展方式 | 改条件字段/provider 时读 |
-| [docs/DEV_TEST_PLAN.md](docs/DEV_TEST_PLAN.md) | 开发分块、测试门禁、实机 harness 设计 | 改代码前确认测试边界；其中 v0.30 迁移进度属历史章节 |
+| [docs/DEV_TEST_PLAN.md](docs/DEV_TEST_PLAN.md) | 测试方法、夹具、历史用例与实测记录 | 按需查阅，旧门禁和测试结果不适用于新版验收 |
 | [docs/SCRIPT_MANAGER_DESIGN.md](docs/SCRIPT_MANAGER_DESIGN.md) | 脚本管理器 v1.8：UI、运行时目录、zip 快照、保存拦截 | 改菜单/脚本存储时读 |
 | [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) | v0.40 根寻址增量验收及 v0.39 实机验收报告与环境/复现命令 | 需要历史验收基线时读；v0.41 事件尚未实机重验 |
 | [docs/GAME_ENUM_MAP.md](docs/GAME_ENUM_MAP.md) | 游戏根容器、枚举、别名与场景对象对照 | 写/改根与选择器时核对 |
@@ -102,7 +104,7 @@ ps-storage-task/
 | [docs/SCRIPT_SESSION_PROMPT.md](docs/SCRIPT_SESSION_PROMPT.md) | 最初语言设计会话的提示词 | **已归档**，历史保留 |
 | [tools/Dump/README.md](tools/Dump/README.md) / [tools/roottree/README.md](tools/roottree/README.md) | 反编译工具与 roottree 工具的独立说明 | 需要核实游戏 API 或导出实际存档树时读 |
 
-> 文档有新旧状态标记。遇到冲突时：语言以 `SCRIPT_SPEC.md` 为准，脚本管理/存储以 `SCRIPT_MANAGER_DESIGN.md` 为准，
+> 现行语言以 `SCRIPT_SPEC.md` 为准，下一版选择器以 `SELECTOR_DESIGN.md` 为准，脚本管理与存储以 `SCRIPT_MANAGER_DESIGN.md` 为准。
 > 当前验收以 `ACCEPTANCE.md` 和实机结果为准；`docs/PLAN.md` 中的旧语法、旧阶段计划不要当作现状。
 
 ---
@@ -159,7 +161,7 @@ tools\cycle.cmd -DevBuild -Suite all -NoLaunch
 1. **先查事实，再改代码。** 游戏 API（类型、字段、方法、IL 调用链、hook 名）必须用 `tools/Dump` 或 `tools/IlScan`
    对当前 `Assembly-CSharp.dll` 核实，不要凭记忆编造。长期保留的结论应摘录进 `docs/`，不要提交整份 dump。
    需要重新反编译工具时见 [tools/Dump/README.md](tools/Dump/README.md)。
-2. **语言行为以 `docs/SCRIPT_SPEC.md` 为准。** 改语法/语义/事件/地址时同步更新规范与测试。
+2. **按目标版本选择规范。** 维护现行语言读 `docs/SCRIPT_SPEC.md`，实现新版选择器先读 `docs/SELECTOR_DESIGN.md`。实现变更时同步更新语言规范与测试。
 3. **保持 Core 纯净。** 不要在 `Storehand.Core` 引入 `UnityEngine`、`Assembly-CSharp` 类型或游戏侧接口实现；
    游戏依赖放 `Storehand.Game`。测试优先放进 `tests/Storehand.Core.Tests`，用纯 .NET 毫秒级验证。
 4. **C# 8 / netstandard2.0 / NoStdLib。** 引用来自游戏 Mono 程序集；Game 侧注意 `Assembly-CSharp` 在全局命名空间

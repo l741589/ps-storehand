@@ -1,18 +1,22 @@
 # Storehand — Probably Stolen 事件脚本引擎 · 实施计划 v0.1
 
-> ## ⚠ 文档状态（2026-12-11）
+> **有效范围（2026-12-18）｜历史方案，按需查阅**
+>
+> 可查 §1、§4.1 的旧版游戏 API 线索、§7 的解析器选型理由和 §10 的风险清单。涉及当前游戏行为时按安装版本复核。
+> §5–6 的语法、§9 的排期、附录 B 的实施顺序已失效。下文的目录、命令、架构和“待验证”要求仅记录当时方案，不作为当前实现或验收前置条件。
+> 实现统一选择器直接读 [SELECTOR_DESIGN.md](SELECTOR_DESIGN.md)，核对事件执行时序读 [EVENT_FRAME_PROBE.md](EVENT_FRAME_PROBE.md)。
 >
 > **MOD 名已定：Storehand（店伙计）**；命令前缀 `pssh`，脚本扩展名 `.pssh`，
 > 目录 `Mods/Storehand/`，程序集 `Storehand.dll` + `Storehand.Core.dll`。
 >
-> 语言已重写并定稿到 **v0.30**，本文的 §5（筛选条件）与 §6（脚本样例）**已过时**：
+> 相关专题文档
 >
 > - 语言本体：[SCRIPT_SPEC.md](SCRIPT_SPEC.md)（`take/put/forget/pour`、地址与选择器、事件时机词）
 > - 字段扩展：[PROVIDER_SPEC.md](PROVIDER_SPEC.md)
-> - 开发与测试：[DEV_TEST_PLAN.md](DEV_TEST_PLAN.md)（**本文 §9 阶段计划被它取代**）
+> - 测试方法与历史记录：[DEV_TEST_PLAN.md](DEV_TEST_PLAN.md)
 > - 界面设计：[SCRIPT_MANAGER_DESIGN.md](SCRIPT_MANAGER_DESIGN.md)（脚本管理器设计稿）
 >
-> 本文保留的价值：游戏 API 核实结论（§1、§4.1）、解析器选型理由（§7）、风险清单（§10）。
+## 原始方案背景（历史记录）
 
 > 目标：在《深空当铺 / Probably Stolen》1.0.1.5 上做一个 MOD，用**外部脚本文件**描述
 > 「什么时候（事件）→ 满足什么条件 → 把哪些物品，从哪些容器，搬到哪些容器的哪些槽位」，
@@ -66,7 +70,7 @@
 
 ### v1 目标
 1. 从磁盘加载 `*.pscript`，语法错误要能定位到行/列。
-2. 事件触发 → 条件求值 → 批量搬运，全部在主线程、有预算上限。
+2. 事件触发 → 条件求值 → 批量搬运，全部在主线程的回调内同步完成。
 3. 物品 / 容器 / 机器三类选择器，可组合。
 4. 命令行菜单：列出脚本、热重载、干跑（dry-run）、查看匹配、手动执行。
 5. 失败可解释：每条规则给出「命中 N 个、成功 M 个、失败原因」。
@@ -90,7 +94,7 @@
                              │ 反射订阅 / 原生 API（无补丁）
               ┌──────────────▼───────────────────────────────────┐
               │ EventBridge  →  TriggerIndex(event → rules)      │
-              │ Executor（主线程队列 + 预算 + 重入保护）          │
+              │ Executor（主线程同步执行 + 重入保护）          │
               │   ├ Selector：items / containers / machines       │
               │   ├ Action：move（TryAcceptAll / Expel / slot）   │
               │   └ Trace / DryRun / 统计                          │
@@ -113,7 +117,7 @@ ps-storage-task/
     ModEntry.cs            // IMod 实现
     Events/EventBridge.cs  // 反射订阅 ModHook 私有委托
     Events/TriggerIndex.cs
-    Runtime/Executor.cs    // 队列、预算、重入、trace
+    Runtime/Executor.cs    // 队列、同步执行、重入、trace
     Runtime/Budget.cs
     Selectors/ItemSelector.cs
     Selectors/ContainerSelector.cs
@@ -323,7 +327,7 @@ end
 | 目标满 | `overflow skip`（默认，留队列）/ `stop`（中止本块）|
 | 落位 | `slot auto`（原生寻位）/ `keep` / `index n` / `at x y` |
 | 校验 | 每件搬运前复核：存活、仍在来源、`MayRemove`、目标有空 |
-| 预算 | 每帧 50 次，**跨帧续跑**（不丢弃、不中止）|
+| 执行时序 | 事件回调内同步完成，逐件复核，返回前清理暂存 |
 | 重入 | 块执行不递归触发其它块 |
 | 确定性 | 默认 `uid asc`；块顺序 = 文件名 → 块序 |
 
@@ -353,7 +357,7 @@ end
 ### 7.2 为什么自研更划算
 
 1. **难点不在解析。** 这套语言只有「规则块 + 谓词 + 一个动作」，文法不到 30 条产生式；
-   真正的工作量在**选择器语义**（图遍历、标签、估值）和**执行安全**（预算、重入、部分失败）。
+   真正的工作量在**选择器语义**（图遍历、标签、估值）和**执行安全**（回调耗时、重入、部分失败）。
    换成 Lua 并不能省掉这部分，反而要多写一层 C#↔Lua 绑定。
 2. **需求 5 明确不要变量与流程控制。** 这正是通用脚本语言的核心价值；为一个不需要
    循环/变量的场景引入 Lua，是拿风险换用不上的能力。
@@ -413,9 +417,9 @@ end
 | **M1 骨架** | `IMod` 生命周期、manifest、能力声明（`files`）、日志、IMGUI 控制台、`I` 开关 | MOD 能加载/卸载；控制台能开；`pssh help` 有输出；卸载后无残留订阅 | 1–2 天 |
 | **M2 选择器（只读）** | 图遍历、物品/容器/机器选择器、`pssh find` | 面对 1400+ 物品的存档，`pssh find tag=CONTRABAND_ITEM_TAG` 结果与 `query_items` 一致；耗时 < 100ms | 2–3 天 |
 | **M3 事件桥** | 反射订阅 44 个钩子、TriggerIndex、trace、重载安全 | 游戏内开关店/睡觉触发日志；热重载 MOD 10 次不重复触发 | 1–2 天 |
-| **M4 执行器** | 快照、`move`、槽位策略、数量、overflow、预算、重入、dry-run | 手动 `pssh run` 能把前台物品搬进背包/暗格；`pssh test` 与实际结果一致；失败有原因 | 2–3 天 |
+| **M4 执行器** | 快照、`move`、槽位策略、数量、overflow、同步执行、重入、dry-run | 手动 `pssh run` 能把前台物品搬进背包/暗格；`pssh test` 与实际结果一致；失败有原因 | 2–3 天 |
 | **M5 DSL** | Lexer/Parser/Compiler、诊断、`pssh reload`、示例脚本 | 语法错误定位到行列；5 个示例脚本全部跑通；单测覆盖主要文法 | 2–4 天 |
-| **M6 硬化** | 预算调优、错误去重、本地化、README、边界用例 | 连续挂机 3 个游戏日无异常；异常脚本不会导致存档损坏 | 2–3 天 |
+| **M6 硬化** | 回调耗时调优、错误去重、本地化、README、边界用例 | 连续挂机 3 个游戏日无异常；异常脚本不会导致存档损坏 | 2–3 天 |
 | 合计 | | | **10–17 人日**（去掉 Harmony 支线后略降） |
 
 > M2 与 M5 可以并行（前者依赖游戏，后者纯 .NET）。M4 之前不要写 DSL，

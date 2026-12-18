@@ -19,6 +19,7 @@ namespace Storehand.Game
         private DateTime _lastRequestWrite = DateTime.MinValue;
         private DateTime _lastGraphRequestWrite = DateTime.MinValue;
         private bool _menuAutoTried;
+        private bool _loadChecked;
 #endif
 
         private void Awake()
@@ -134,6 +135,27 @@ namespace Storehand.Game
                 if (Time.realtimeSinceStartup < _nextProbe) return;
                 _nextProbe = Time.realtimeSinceStartup + 1f;
 
+#if STOREHAND_DEV_BUILD
+                // Explicit one-shot development request. Never autoload on ordinary startup.
+                if (!_loadChecked && !WorldReady() && Time.realtimeSinceStartup > 10f &&
+                    MainMenuUIController.Instance != null)
+                {
+                    _loadChecked = true;
+                    var marker = System.IO.Path.Combine(Paths.ResolveReportDir(), "load-slot.once");
+                    if (System.IO.File.Exists(marker) && int.TryParse(System.IO.File.ReadAllText(marker), out int slot))
+                    {
+                        string file = "save_" + slot + ".es3";
+                        if (System.IO.File.Exists(System.IO.Path.Combine(Application.persistentDataPath, file)))
+                        {
+                            System.IO.File.Delete(marker);
+                            NewGameData.Instance.saveSlot = slot;
+                            NewGameData.Instance.saveFile = file;
+                            ShLog.Info("selftest loading " + file);
+                            MainMenuUIController.Instance.StartNewGameClick();
+                        }
+                    }
+                }
+#endif
                 if (!WorldReady()) return;
 
                 _s0Done = true;

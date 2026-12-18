@@ -160,6 +160,11 @@ namespace Storehand.Core.Lang
                         AdvanceChar();
                         AddToken(MakeToken(TokenKind.Colon, ":", start, line, column));
                         break;
+                    case '[':
+                    case ']':
+                        AdvanceChar();
+                        AddToken(MakeToken(c == '[' ? TokenKind.LBracket : TokenKind.RBracket, c.ToString(), start, line, column));
+                        break;
                     case '(':
                         AdvanceChar();
                         AddToken(MakeToken(TokenKind.LParen, "(", start, line, column));

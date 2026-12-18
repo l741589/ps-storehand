@@ -17,8 +17,20 @@ namespace Storehand.Select
         internal static bool CanTake(GameItem item) =>
             Selector.Owned(item) && item.parentInventory != null && item.MayRemove() && item.MaxNumRemove() > 0;
 
+        private static bool ContainsTarget(GameItem item, GameInventory inv)
+        {
+            var seen = new HashSet<GameInventory>();
+            while (inv != null && seen.Add(inv))
+            {
+                var owner = inv.parent as GameItem;
+                if (owner == item) return true;
+                inv = owner?.parentInventory;
+            }
+            return inv != null;
+        }
+
         internal static bool CanPut(GameItem item, GameInventory target) =>
-            item != null && target != null && target != item.parentInventory && !target.IsInsertLocked() &&
+            item != null && target != null && target != item.parentInventory && !ContainsTarget(item, target) && !target.IsInsertLocked() &&
             target.MayHaveValidInventorySlot(item);
 
         // Search while the item still has its original parent. A machine can rank
@@ -69,9 +81,9 @@ namespace Storehand.Select
             if (target == null) { reason = "目标为空"; return false; }
             GameInventory source = item.parentInventory;
             if (source == null) { reason = "物品没有来源容器"; return false; }
-            if (ReferenceEquals(source, target)) { reason = "目标就是来源"; return false; }
+            bool reposition = ReferenceEquals(source, target);
             if (!CanTake(item) || item.MaxNumRemove() < item.unitCount) { reason = "物品不可移除"; return false; }
-            if (!(target is GameGridInventory) || !CanPut(item, target)) { reason = "目标不可放入"; return false; }
+            if (!(target is GameGridInventory) || (reposition ? target.IsInsertLocked() : !CanPut(item, target))) { reason = "目标不可放入"; return false; }
 
             GridShape original = item.modifiedShape ?? item.shape;
             var builder = new GridShapeBuilder(original).SetPosition(x, y);
@@ -79,7 +91,9 @@ namespace Storehand.Select
             if (flip) builder.SetFlipped(true);
             GridShape positioned = builder.shape;
 
-            if (!target.CheckShapePlacement(item, positioned, null))
+            // The native overlap predicate calls ignoredItems.Contains for each other item.
+            // It excludes the moving item itself, so even repositioning can be checked before expulsion.
+            if (!target.CheckShapePlacement(item, positioned, new List<GameItem>()))
             {
                 reason = "目标格已被占用";
                 return false;

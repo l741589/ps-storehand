@@ -95,7 +95,7 @@ namespace Storehand.Game
                     back.TryFindOneValidInventorySlot(item)?.inventory != back) continue;
                 string key = "`" + item.uniqueId + "`";
                 var compiler = new Compiler();
-                var move = compiler.Compile("on test do\n take " + key + " from cassette_player storage to back\nend", "machine.pssh");
+                var move = compiler.Compile("on test do\n take " + key + " from cassette_player::storage to back\nend", "machine.pssh");
                 var put = compiler.Compile("on test do\n take " + key + " from back\n put to cassette_player\nend", "machine.pssh");
                 if (!move.Success || !put.Success) { Add(suite, No("RM3", "compile")); return; }
                 var executor = new BlockExecutor(selector, mover, ProviderRuntime.Registry);

@@ -11,11 +11,25 @@ namespace Storehand.Core.Tests
         {
             return new[]
             {
+                Case("P04", "拒绝暂存路径下钻", "on test do take A B from memory end",
+                    (ctx, r) => ctx.True(HasCode(r, "parse.memory_path"), "平面暂存")),
+                Case("P05", "未知伪类", "on test do take A:emty end",
+                    (ctx, r) => ctx.True(HasCode(r, "parse.unknown_pseudo"), "伪类拼写")),
+                Case("P06", "递归验证嵌套字段", "on test do take A:has(> B[fre>0]) end", (ctx, r) =>
+                {
+                    var compiler = new Compiler { KnownSelectorField = key => key == "free" };
+                    var checkedScript = compiler.Compile("on test do take A:has(> B[fre>0]) end");
+                    ctx.True(HasCode(checkedScript, "compile.selector_field"), "未知字段");
+                }),
+                Case("P07", "禁止路径中途重置根", "on test do take A :root B end",
+                    (ctx, r) => ctx.False(r.Success, "根位置")),
+                Case("P08", "拒绝前置数量", "on test do take A:has(>= 3 B) end",
+                    (ctx, r) => ctx.False(r.Success, "末尾比较")),
                 Case("R01", "机器栏与隐藏槽位",
-                    "on test do\n take from 磁带机 仓库\n put to vending_machine inventory\n take from doc_slot\nend",
-                    (ctx, result) => ctx.True(result.Success, "支持空格栏和槽位")),
+                    "on test do\n take from 磁带机::仓库\n put to vending_machine::inventory\n take from doc_slot\nend",
+                    (ctx, result) => ctx.True(result.Success, "支持双冒号栏和槽位")),
                 Case("R02", "槽位无栏且诊断隐藏内部名",
-                    "on test do\n take from backpack_slot 0\nend", (ctx, result) =>
+                    "on test do\n take from backpack_slot::0\nend", (ctx, result) =>
                 {
                     ctx.True(HasCode(result, "compile.root_pane"), "拒绝槽位栏");
                     ctx.True(RootNames.TryResolve("柜台", out string name) && name == "counter", "柜台");
@@ -76,7 +90,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-05", "根容器不能写栏",
-                    "on test do\n take from front 0\nend", (ctx, result) =>
+                    "on test do\n take from front::0\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
                     ctx.True(HasCode(result, "compile.root_pane"), "提示栏错误");
@@ -106,7 +120,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-09", "cell auto/keep 只能写在目标地址",
-                    "on test do\n take from back cell auto\nend", (ctx, result) =>
+                    "on test do\n take from back:cell(auto)\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
                     ctx.True(HasCode(result, "compile.cell_source_only"), "提示来源 cell");
@@ -129,8 +143,8 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-12", "完整脚本无错误",
-                    "after close_store when day >= 10 do\n take 5 max by value contraband from front where value >= 200 to hidden cell 2 3\nend\n" +
-                    "after sleep do\n within back do\n take 5 per from #BACKPACK_TAG with free >= 4\n put to showcase\n end\nend",
+                    "after close_store when day >= 10 do\n take 5 max by value contraband from front where value >= 200 to hidden:cell(2 3)\nend\n" +
+                    "after sleep do\n within back do\n take 5 per from #BACKPACK_TAG[free >= 4]\n put to showcase\n end\nend",
                     (ctx, result) =>
                 {
                     ctx.True(result.Success, "无错误");

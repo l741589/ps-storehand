@@ -19,6 +19,7 @@ namespace Storehand.Select
         {
             Id,
             Display,
+            Category,
             Type,
             Tag,
             Flag
@@ -83,7 +84,7 @@ namespace Storehand.Select
 
         internal static bool Owned(GameItem item) => item != null && item.IsTag("IS_OWNED_TAG");
 
-        private List<GameInventory> Root(string name, string pane = null)
+        internal List<GameInventory> Root(string name, string pane = null)
         {
             var result = new List<GameInventory>();
             if (!Active) return result;
@@ -113,28 +114,16 @@ namespace Storehand.Select
             return result;
         }
 
-        private List<GameInventory> Backpacks()
+        internal GameItem EquippedBag()
         {
-            var result = new List<GameInventory>();
-            var roots = Root("backpack_slot");
-            AddUnique(roots, BaseRoots());
-            var seen = new HashSet<GameInventory>();
-            foreach (var inventory in roots) FindBags(inventory, seen, result, 0);
-            return result;
+            foreach (var slot in Root("backpack_slot"))
+                if (slot.childItems != null)
+                    foreach (var item in slot.childItems)
+                        if (Owned(item) && item.IsTag("BACKPACK_TAG")) return item;
+            return null;
         }
 
-        private static void FindBags(GameInventory inventory, HashSet<GameInventory> seen,
-                                     List<GameInventory> result, int depth)
-        {
-            if (inventory == null || depth > 32 || !seen.Add(inventory) || inventory.childItems == null) return;
-            foreach (var item in inventory.childItems)
-            {
-                if (!Owned(item) || item.contentWindow == null) continue;
-                var children = PanesOf(item, null);
-                if (item.IsTag("BACKPACK_TAG")) AddUnique(result, children);
-                foreach (var child in children) FindBags(child, seen, result, depth + 1);
-            }
-        }
+        private List<GameInventory> Backpacks() => PanesOf(EquippedBag(), null);
 
         // ---------------------------------------------------------- resolve
 
@@ -205,7 +194,14 @@ namespace Storehand.Select
         internal static List<GameInventory> PanesOf(GameItem item, string pane)
         {
             var result = new List<GameInventory>();
-            if (item == null || item.contentWindow == null) return result;
+            if (item == null) return result;
+            if (item.contentWindow == null)
+            {
+                if (item.children != null && pane == null)
+                    foreach (var childNode in item.children)
+                        if (childNode is GameInventory space && !result.Contains(space)) result.Add(space);
+                return result;
+            }
             var child = item.contentWindow.childElement;
             if (child is MachineryPanelRow row)
             {
@@ -414,6 +410,7 @@ namespace Storehand.Select
                     return string.Equals(item.identifier, text, StringComparison.Ordinal);
                 case BareKind.Display:
                     return DisplayMatches(item, text);
+                case BareKind.Category: return MatchesCategory(item, text);
                 case BareKind.Type:
                     return item.IsGameItemType(text) || HasType(item, text);
                 case BareKind.Tag:
@@ -461,12 +458,13 @@ namespace Storehand.Select
             }
             if (_bareKinds.TryGetValue(text, out kind)) return true;
 
-            List<GameItem> items = AllLiveItemsGraph();
+            List<GameItem> items = AllLiveItemsGraph(int.MaxValue, int.MaxValue);
             kind = BareKind.Id;
             foreach (GameItem item in items) if (item.identifier == text) { _bareKinds[text] = kind; return true; }
             kind = BareKind.Display;
             foreach (GameItem item in items) if (DisplayName(item) == text) { _bareKinds[text] = kind; return true; }
             if (AliasIndex.Instance.AnyMatch(text)) { kind = BareKind.Display; _bareKinds[text] = kind; return true; }
+            if (CategoryAliases.ContainsKey(text)) { _bareKinds[text] = kind = BareKind.Category; return true; }
             kind = BareKind.Type;
             foreach (GameItem item in items) if (item.IsGameItemType(text) || HasType(item, text)) { _bareKinds[text] = kind; return true; }
             kind = BareKind.Tag;
@@ -618,7 +616,7 @@ namespace Storehand.Select
 
         // ------------------------------------------------------------ sorting
 
-        private static int Compare(GameItem a, GameItem b, SortSpec sort)
+        internal static int Compare(GameItem a, GameItem b, SortSpec sort, bool tie = true)
         {
             int result;
             switch (sort.Key)
@@ -643,7 +641,7 @@ namespace Storehand.Select
                     break;
             }
             if (sort.Descending) result = -result;
-            return result != 0 ? result : a.uniqueId.CompareTo(b.uniqueId);
+            return result != 0 || !tie ? result : a.uniqueId.CompareTo(b.uniqueId);
         }
 
         // ------------------------------------------------------------ helpers

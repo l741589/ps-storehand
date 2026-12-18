@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Storehand.Core.Lang;
 using Storehand.Game;
+using Storehand.Core.Fields;
 
 namespace Storehand.Scripts
 {
@@ -36,7 +37,11 @@ namespace Storehand.Scripts
 
             try
             {
-                var compiler = new Compiler();
+                var compiler = new Compiler
+                {
+                    KnownSelectorField = key => ProviderRuntime.Registry.Has(FieldScope.Item, key) ||
+                                                ProviderRuntime.Registry.Has(FieldScope.Container, key)
+                };
                 List<string> names = ScriptStore.ListScriptNames();
                 for (int i = 0; i < names.Count; i++)
                 {

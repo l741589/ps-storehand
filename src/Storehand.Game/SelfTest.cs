@@ -774,9 +774,50 @@ namespace Storehand.Game
                     ? Ok("M06", fullOwner.identifier + " 已满，拒绝: " + reason)
                     : No("M06", "满容器仍接受: moved=" + moved + " / " + reason));
             }
-            Add(suite, Skip("M07", "跨帧竞争需要 S4 执行器配合（Core 侧由 E12 覆盖）"));
-
+            // Occupy a previously available target with the first item before moving the second.
+            Add(suite, CheckOccupiedCell(mover, inv, back));
             return suite;
+        }
+
+        private static Check CheckOccupiedCell(Storehand.Select.Mover mover, GameInventory inv, GameInventory back)
+        {
+            var items = new Storehand.Select.Selector().AllLiveItemsGraph(32, 10000);
+            foreach (var target in new[] { inv, back })
+            {
+                if (!(target is GameGridInventory)) continue;
+                GameItem first = null;
+                foreach (var sample in items)
+                {
+                    if (!Storehand.Select.Mover.CanTake(sample) || sample.unitCount != 1 ||
+                        sample.GetItemSize() != 1 || sample.modifiedShape == null ||
+                        !Storehand.Select.Mover.CanPut(sample, target)) continue;
+                    if (first == null)
+                    {
+                        if (sample.parentInventory is GameGridInventory && !sample.parentInventory.IsInsertLocked() &&
+                            target.TryFindOneValidInventorySlot(sample)?.inventory == target) first = sample;
+                        continue;
+                    }
+                    var origin = first.modifiedShape;
+                    var home = first.parentInventory;
+                    var otherHome = sample.parentInventory;
+                    try
+                    {
+                        if (!mover.TryMove(first, target, out _)) { first = null; continue; }
+                        var occupied = first.modifiedShape;
+                        bool rejected = !mover.TryMoveToCell(sample, target, occupied.minX, occupied.minY, 0, false, out var reason);
+                        return rejected && sample.parentInventory == otherHome && first.parentInventory == target
+                            ? Ok("M07", "occupied cell rejected: " + reason) : No("M07", "occupied cell accepted");
+                    }
+                    finally
+                    {
+                        if (first != null && first.parentInventory != home &&
+                            !mover.TryMoveToCell(first, home, origin.minX, origin.minY, 0, false, out _) &&
+                            !mover.TryMove(first, home, out var reason))
+                            throw new InvalidOperationException("M07 restore: " + reason);
+                    }
+                }
+            }
+            return Skip("M07", "缺少可独立搬运的单格物品或目标没有空位");
         }
 
         private static GameItem FindMovableItem(GameInventory inv)
@@ -924,6 +965,53 @@ namespace Storehand.Game
 
         // --------------------------------------------------------------- exec
 
+        private static Check CheckNestedInventory(GameInventory inv, GameInventory back, SuiteResult suite)
+        {
+            foreach (var root in new[] { inv, back })
+            foreach (var outer in root.childItems)
+            {
+                if (!Storehand.Select.Selector.Owned(outer)) continue;
+                foreach (var pane in Storehand.Select.Selector.PanesOf(outer, null))
+                foreach (var inner in pane.childItems)
+                {
+                    if (!Storehand.Select.Mover.CanTake(inner)) continue;
+                    string name = root == inv ? "inv" : "back";
+                    string parent = "`" + outer.uniqueId + "`";
+                    string child = "`" + inner.uniqueId + "`";
+                    var direct = RunInline("on test do take " + name + " > " + child + " end", "direct.pssh");
+                    var deep = RunInline("on test do take " + name + " " + parent +
+                        ":has(> " + child + " >= 1) > " + child + " end", "deep.pssh");
+                    if (direct.Stats.Taken != 0 || deep.Stats.Taken != 1)
+                        return No("X07", direct.Stats.Summary + " / " + deep.Stats.Summary);
+                    var destination = root == inv ? back : inv;
+                    string target = root == inv ? "back" : "inv";
+                    if (inner.unitCount == 1 && destination.TryFindOneValidInventorySlot(inner)?.inventory == destination)
+                    {
+                        try
+                        {
+                            var moved = RunInline("on test do take " + name + " " + parent + " " + child +
+                                " to " + target + " end", "nested-out.pssh");
+                            if (moved.Stats.Moved != 1 || inner.parentInventory != destination)
+                                return No("X08", "nested to root " + moved.Stats.Summary);
+                            var restored = RunInline("on test do take " + target + " > " + child +
+                                " to " + name + " " + parent + " end", "nested-in.pssh");
+                            Add(suite, restored.Stats.Moved == 1 && inner.parentInventory == pane
+                                ? Ok("X08", "nested round trip " + parent + " > " + child)
+                                : No("X08", "restore " + restored.Stats.Summary));
+                        }
+                        finally
+                        {
+                            if (inner.parentInventory != pane && !new Storehand.Select.Mover().TryMove(inner, pane, out var reason))
+                                Add(suite, No("X09", "restore: " + reason));
+                        }
+                    }
+                    else Add(suite, Skip("X08", "no suitable destination"));
+                    return Ok("X07", "nested UID and direct has " + parent + " > " + child);
+                }
+            }
+            return Skip("X07", "no nested movable item");
+        }
+
         private static SuiteResult RunExec()
         {
             EnsureInventoryItems(4);
@@ -940,6 +1028,29 @@ namespace Storehand.Game
                 Add(suite, Skip("X03", "没有库存或后仓"));
                 return suite;
             }
+
+            // Cross-check the path query against a real direct child, without moving it.
+            foreach (var probe in inv.childItems)
+            {
+                if (!Storehand.Select.Mover.CanTake(probe)) continue;
+                string uid = "`" + probe.uniqueId + "`";
+                var query = RunInline("on test do within inv > do take " + uid +
+                    " take :root >> " + uid + " end end", "paths.pssh");
+                Add(suite, query.Stats.Taken == 1 && query.Error == null
+                    ? Ok("X04", "direct + global UID dedup")
+                    : No("X04", query.Error ?? query.Stats.Summary));
+                var empty = RunInline("on test do take " + uid +
+                    " from inv to `__absent_destination__` overflow stop take " + uid + " from inv end", "empty.pssh");
+                Add(suite, empty.Stats.Failed == 1 && empty.Stats.Taken == 0
+                    ? Ok("X05", "empty destination stops block") : No("X05", empty.Stats.Summary));
+                var relative = RunInline("on test do within back > do take " + uid +
+                    " end take " + uid + " from inv > end", "relative.pssh");
+                Add(suite, relative.Stats.Taken == 1 && relative.Error == null
+                    ? Ok("X06", "scope exit") : No("X06", relative.Error ?? relative.Stats.Summary));
+                break;
+            }
+
+            Add(suite, CheckNestedInventory(inv, back, suite));
 
             // X01: take 1 + put to back actually moves one small item
             var before = Uids(inv, 4);
@@ -1412,7 +1523,7 @@ namespace Storehand.Game
         private static GameItem FindNotRemovable()
         {
             var selector = new Storehand.Select.Selector();
-            List<GameItem> items = selector.AllLiveItems();
+            List<GameItem> items = selector.AllLiveItemsGraph(32, 10000);
             for (int i = 0; i < items.Count; i++)
             {
                 GameItem item = items[i];
@@ -2042,7 +2153,7 @@ namespace Storehand.Game
             else
             {
                 int cellUid = cellItem.uniqueId;
-                var cellRun = RunInline("on test do\n take `" + cellUid + "` from inv to back cell 2 0\nend", "i18.pssh");
+                var cellRun = RunInline("on test do\n take `" + cellUid + "` from inv to back:cell(2 0)\nend", "i18.pssh");
                 GameItem cellMoved = FindByUid(back, cellUid);
                 GridShape cellShape = cellMoved != null ? (cellMoved.modifiedShape ?? cellMoved.shape) : null;
                 bool atCell = cellRun.Stats.Moved >= 1 && cellShape != null && cellShape.minX == 2 && cellShape.minY == 0;

@@ -139,10 +139,11 @@ namespace Storehand.Scripts
             string error;
             if (!IsValidName(name, out error)) return false;
             string normalized = NormalizeName(name);
-            _texts[normalized] = text ?? "";
+            text = StripBom(text ?? "");
+            _texts[normalized] = text;
             try
             {
-                WriteRuntimeFile(normalized, text ?? "");
+                WriteRuntimeFile(normalized, text);
                 return true;
             }
             catch (Exception e)
@@ -162,7 +163,7 @@ namespace Storehand.Scripts
             if (!EnsureLoaded()) return false;
             string error;
             if (!IsValidName(name, out error)) return false;
-            _texts[NormalizeName(name)] = text ?? "";
+            _texts[NormalizeName(name)] = StripBom(text ?? "");
             return true;
         }
 

@@ -4,7 +4,7 @@
 玩家用 `.pssh` 脚本描述「在什么游戏事件、满足什么条件时，把哪些物品从哪个容器搬到哪个容器」；
 MOD 负责解析脚本、订阅游戏事件、选择物品/容器并调用游戏原生搬运逻辑。
 
-- 语言规范：**v0.41**（见 [docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md)）
+- 开发版脚本使用[统一选择器](docs/SELECTOR_DESIGN.md)，事件等未变更规则沿用 [v0.41](docs/SCRIPT_SPEC.md)。
 - 模块 ID：`storehand`
 - 脚本扩展名：`.pssh`
 - 脚本管理器默认快捷键：`I`（可在游戏按键设置中改绑）
@@ -89,12 +89,12 @@ ps-storage-task/
 | 文档 | 内容 | 使用建议 |
 |---|---|---|
 | [docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md) | 脚本语言说明书 **v0.41** | 现行语言基线及新版沿用的契约 |
-| [docs/SELECTOR_DESIGN.md](docs/SELECTOR_DESIGN.md) | 下一版统一选择器、递归搜索与搬运顺序 | 新版实现与验收依据，尚未实现 |
+| [docs/SELECTOR_DESIGN.md](docs/SELECTOR_DESIGN.md) | 统一选择器、递归搜索与搬运顺序 | 开发版实现与验收依据，旧脚本迁移见 §12 |
 | [docs/EVENT_FRAME_PROBE.md](docs/EVENT_FRAME_PROBE.md) | 原生回调与设备夜间结算顺序 | 特定版本程序集的静态分析 |
 | [docs/PROVIDER_SPEC.md](docs/PROVIDER_SPEC.md) | 字段 provider 规范 v0.2：内置字段与扩展方式 | 改条件字段/provider 时读 |
 | [docs/DEV_TEST_PLAN.md](docs/DEV_TEST_PLAN.md) | 测试方法、夹具、历史用例与实测记录 | 按需查阅，旧门禁和测试结果不适用于新版验收 |
 | [docs/SCRIPT_MANAGER_DESIGN.md](docs/SCRIPT_MANAGER_DESIGN.md) | 脚本管理器 v1.8：UI、运行时目录、zip 快照、保存拦截 | 改菜单/脚本存储时读 |
-| [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) | v0.40 根寻址增量验收及 v0.39 实机验收报告与环境/复现命令 | 需要历史验收基线时读；v0.41 事件尚未实机重验 |
+| [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) | 统一选择器开发版验收及旧版记录 | 核对实机覆盖范围、跳过项和测试环境 |
 | [docs/GAME_ENUM_MAP.md](docs/GAME_ENUM_MAP.md) | 游戏根容器、枚举、别名与场景对象对照 | 写/改根与选择器时核对 |
 | [docs/CUSTOM_UI_API.md](docs/CUSTOM_UI_API.md) | 游戏 CustomUI 组件族结构参考（1.0.1.5） | 改游戏 UI 集成时读 |
 | [docs/PLAN.md](docs/PLAN.md) | 早期实施计划 v0.1（2026-12-11 移入 docs） | 游戏 API 核实结论 §1/§4.1、解析器选型 §7、风险 §10 仍有参考价值；§5/§6/§9 已被取代 |
@@ -104,7 +104,7 @@ ps-storage-task/
 | [docs/SCRIPT_SESSION_PROMPT.md](docs/SCRIPT_SESSION_PROMPT.md) | 最初语言设计会话的提示词 | **已归档**，历史保留 |
 | [tools/Dump/README.md](tools/Dump/README.md) / [tools/roottree/README.md](tools/roottree/README.md) | 反编译工具与 roottree 工具的独立说明 | 需要核实游戏 API 或导出实际存档树时读 |
 
-> 现行语言以 `SCRIPT_SPEC.md` 为准，下一版选择器以 `SELECTOR_DESIGN.md` 为准，脚本管理与存储以 `SCRIPT_MANAGER_DESIGN.md` 为准。
+> 选择器以 `SELECTOR_DESIGN.md` 为准，其余语言行为沿用 `SCRIPT_SPEC.md`，脚本管理与存储以 `SCRIPT_MANAGER_DESIGN.md` 为准。
 > 当前验收以 `ACCEPTANCE.md` 和实机结果为准；`docs/PLAN.md` 中的旧语法、旧阶段计划不要当作现状。
 
 ---

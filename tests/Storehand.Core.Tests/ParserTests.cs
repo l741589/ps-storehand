@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Storehand.Core.Lang;
-using Storehand.Core.Lang;
 using Storehand.Core.Select;
 
 namespace Storehand.Core.Tests
@@ -92,14 +91,14 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L07", "pour 物品操作数 + faucet/drain",
-                    "on test do\n pour 瓶装水 from back into #BOTTLE_TAG from front with liquid = 0\n pour 瓶装水 from back into drain\n pour faucet into 空瓶 from front\nend", (ctx, file) =>
+                    "on test do\n pour 瓶装水 from back into #BOTTLE_TAG from front where liquid = 0\n pour 瓶装水 from back into drain\n pour faucet into 空瓶 from front\nend", (ctx, file) =>
                 {
                     var p1 = (Pour)file.Blocks[0].Statements[0];
                     ctx.True(p1.From.Ref != null, "p1 源是物品引用");
                     ctx.Equal("back", p1.From.Ref.From[0].Name.Text, "p1 源地址");
                     ctx.Equal("BOTTLE_TAG", p1.To.Ref.What.Items[0].Modifiers[0].Value, "p1 目标标签");
                     ctx.Equal("front", p1.To.Ref.From[0].Name.Text, "p1 目标地址");
-                    ctx.NotNull(p1.To.Ref.From[0].With, "p1 目标 with");
+                    ctx.NotNull(p1.To.Ref.Where, "p1 目标 where");
 
                     var p2 = (Pour)file.Blocks[0].Statements[1];
                     ctx.True(p2.To.Drain, "p2 to drain");
@@ -123,7 +122,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L09", "cell：auto/keep/坐标+rot+flip",
-                    "on test do\n put to hidden cell 2 3 rot 90 flip\n put to back cell auto\n take from back cell 0 0\nend", (ctx, file) =>
+                    "on test do\n put to hidden:cell(2 3 rot 90 flip)\n put to back:cell(auto)\n take from back:cell(0 0)\nend", (ctx, file) =>
                 {
                     var p1 = (Put)file.Blocks[0].Statements[0];
                     ctx.Equal(CellKind.At, p1.To[0].Cell.Kind, "kind At");
@@ -138,25 +137,25 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L10", "has：地址内含物修饰",
-                    "on test do\n take from front has >= 3 contraband\n take from #BACKPACK_TAG has 违禁品\nend", (ctx, file) =>
+                    "on test do\n take from front:has(> contraband >= 3)\n take from #BACKPACK_TAG:has(违禁品)\nend", (ctx, file) =>
                 {
                     var t1 = (Take)file.Blocks[0].Statements[0];
-                    ctx.NotNull(t1.Source.From[0].Has, "has 第1个");
-                    ctx.True(t1.Source.From[0].Has.HasComparison, "有比较");
-                    ctx.Equal(3L, t1.Source.From[0].Has.Count, "数量");
-                    ctx.Equal("contraband", t1.Source.From[0].Has.What.Items[0].Text, "选择器");
+                    ctx.NotNull(t1.Source.From[0].Name.Has, "has 第1个");
+                    ctx.True(t1.Source.From[0].Name.Has.HasComparison, "有比较");
+                    ctx.Equal(3L, t1.Source.From[0].Name.Has.Count, "数量");
+                    ctx.Equal("contraband", t1.Source.From[0].Name.Has.What.Items[0].Text, "选择器");
                     var t2 = (Take)file.Blocks[0].Statements[1];
-                    ctx.False(t2.Source.From[0].Has.HasComparison, "省略比较符");
-                    ctx.Equal("违禁品", t2.Source.From[0].Has.What.Items[0].Text, "中文选择器");
+                    ctx.False(t2.Source.From[0].Name.Has.HasComparison, "省略比较符");
+                    ctx.Equal("违禁品", t2.Source.From[0].Name.Has.What.Items[0].Text, "中文选择器");
                 }),
 
-                Case("L11", "with 只约束紧挨的地址",
-                    "on test do\n take from back with free >= 2, back_counter\nend", (ctx, file) =>
+                Case("L11", "属性只约束紧挨的地址",
+                    "on test do\n take from back[free >= 2], back_counter\nend", (ctx, file) =>
                 {
                     var take = (Take)file.Blocks[0].Statements[0];
                     ctx.Equal(2, take.Source.From.Length, "地址数");
-                    ctx.NotNull(take.Source.From[0].With, "第一个有 with");
-                    ctx.Null(take.Source.From[1].With, "第二个没有");
+                    ctx.NotNull(take.Source.From[0].Name.Filter, "第一个有条件");
+                    ctx.Null(take.Source.From[1].Name.Filter, "第二个没有");
                 }),
 
                 Case("L12", "多事件/中文事件/钩子全名",
@@ -218,6 +217,34 @@ namespace Storehand.Core.Tests
                     ctx.Equal("trashbin", t2.Source.From[0].Name.Text, "trashbin");
                 }),
 
+                Case("P01", "复合范围和条件边界",
+                    "on test do within back >, front >> where free>0 do take >> A#T B[value>1,not broken] to :root C::chill:cell(1 2) where free>2 end end", (ctx,file) =>
+                {
+                    ctx.Equal(0,file.Diagnostics.Count,"诊断");
+                    var w = (Within)file.Blocks[0].Statements[0];
+                    ctx.Equal(Relation.Direct,w.Scope[0].Name.Tail,"首分支");
+                    ctx.Equal(Relation.Deep,w.Scope[1].Name.Tail,"次分支");
+                    var t = (Take)w.Body[0];
+                    ctx.True(t.Source.What.Items[0].Next.Filter is CondAnd,"属性条件");
+                    ctx.True(t.To[0].Name.Global,"全局根");
+                    ctx.Equal("chill",t.To[0].Name.Next.Pane,"栏");
+                    ctx.NotNull(t.To[0].With,"目标条件");
+                }),
+                Case("P02", "has 的三类大于号",
+                    "on test do take A:has(> B[value>50] > 3) end", (ctx,file) =>
+                {
+                    ctx.Equal(0,file.Diagnostics.Count,"诊断");
+                    var h = ((Take)file.Blocks[0].Statements[0]).Source.What.Items[0].Has;
+                    ctx.Equal(3L,h.Count,"数量");
+                    ctx.Equal(Relation.Direct,h.What.Items[0].Link,"子级");
+                }),
+                Case("P03", "修饰与后代",
+                    "on test do take A#T, A #T end", (ctx,file) =>
+                {
+                    var names = ((Take)file.Blocks[0].Statements[0]).Source.What.Items;
+                    ctx.Equal(1,names[0].Modifiers.Length,"紧贴");
+                    ctx.Equal(1,names[1].Next.Modifiers.Length,"后代");
+                }),
                 Case("L18", "单行块与 CRLF",
                     "after close_store do take from front put to hidden end\r\n", (ctx, file) =>
                 {
@@ -230,7 +257,7 @@ namespace Storehand.Core.Tests
 
         private const string SpecExample =
             "-- ①\nafter sleep do\n    take 5 per from back where not broken\n    put to showcase\nend\n" +
-            "-- ②\nafter close_store do\n    take from fridge chill\n    put to back\nend\n" +
+            "-- ②\nafter close_store do\n    take from fridge::chill\n    put to back\nend\n" +
             "-- ③\nafter close_store when day >= 10 do\n    take max by value contraband from front where value >= 200\n    put to hidden\nend\n" +
             "-- ④\nafter return do\n    take from #BACKPACK_TAG\n    put to back\nend\n" +
             "-- ⑤\nafter open_store when day >= 10 and cash < 5000 do\n    take * where value <= 50 from front\n    put to trashbin\nend";

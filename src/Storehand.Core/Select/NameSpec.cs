@@ -1,4 +1,5 @@
 using System;
+using Storehand.Core.Lang;
 
 namespace Storehand.Core.Select
 {
@@ -30,8 +31,18 @@ namespace Storehand.Core.Select
     }
 
     /// <summary>One core word plus its modifiers: `fridge#FRIDGE_TAG`, `"儿童背包"`, `*`, `` `2865` ``.</summary>
+    public enum Relation { Inherit, Direct, Deep }
+
     public sealed class NameSpec
     {
+        public Relation Link, Tail;
+        public NameSpec Next, BeforePane;
+        public string Pane;
+        public Cond Filter;
+        public HasSpec Has;
+        public SelectorSpec Exclude;
+        public bool EmptyOnly, FullOnly, Global;
+        public CellSpec? At, Cell;
         public NameKind Kind;
         public string Text;
         public bool IsUid;

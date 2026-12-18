@@ -52,6 +52,7 @@ namespace Storehand.Core.Lang
     public sealed class Compiler
     {
         private readonly EventTable _events;
+        public Func<string, bool> KnownSelectorField { get; set; }
 
         public Compiler()
             : this(CreateDefaultTable())
@@ -187,8 +188,7 @@ namespace Storehand.Core.Lang
             if (take != null)
             {
                 bool ok = true;
-                ok &= ValidateAddrs(take.Source.From, false, false, statement, diagnostics);
-                ok &= ValidateCond(take.Source.Where, statement, diagnostics);
+                ok &= ValidateItemRef(take.Source, statement, diagnostics);
                 if (take.To != null)
                 {
                     ok &= ValidateAddrs(take.To, true, false, statement, diagnostics);
@@ -200,6 +200,7 @@ namespace Storehand.Core.Lang
             if (put != null)
             {
                 return ValidateAddrs(put.To, true, true, statement, diagnostics)
+                       & ValidateSelector(put.What, statement, diagnostics)
                        & ValidateCond(put.Where, statement, diagnostics);
             }
 
@@ -242,6 +243,7 @@ namespace Storehand.Core.Lang
         {
             if (itemRef == null) return true;
             bool ok = ValidateAddrs(itemRef.From, false, false, statement, diagnostics);
+            ok &= ValidateSelector(itemRef.What, statement, diagnostics);
             ok &= ValidateCond(itemRef.Where, statement, diagnostics);
             return ok;
         }
@@ -291,13 +293,18 @@ namespace Storehand.Core.Lang
             {
                 NameSpec left = a.What.Items[0];
                 NameSpec right = b.What.Items[0];
-                if (left.Kind == NameKind.Backtick && right.Kind == NameKind.Backtick &&
+                if (left.Next == null && right.Next == null && left.Kind == NameKind.Backtick && right.Kind == NameKind.Backtick &&
                     string.Equals(left.Text, right.Text, StringComparison.Ordinal))
                 {
                     return true;
                 }
             }
-            return SameSingleAddress(a, b);
+            if (a.What == null || b.What == null || a.What.Items.Length != 1 || b.What.Items.Length != 1) return false;
+            var x = a.What.Items[0];
+            var y = b.What.Items[0];
+            return x.Next == null && y.Next == null && x.Kind == y.Kind && x.Text == y.Text &&
+                x.Kind != NameKind.Any && x.Modifiers.Length == 0 && y.Modifiers.Length == 0 &&
+                x.Filter == null && y.Filter == null && SameSingleAddress(a, b);
         }
 
         private static bool SameSingleAddress(ItemRef a, ItemRef b)
@@ -305,7 +312,7 @@ namespace Storehand.Core.Lang
             if (a.From.Length != 1 || b.From.Length != 1) return false;
             Addr left = a.From[0];
             Addr right = b.From[0];
-            if (left.Memory || right.Memory) return false;
+            if (left.Memory || right.Memory || left.Name?.Next != null || right.Name?.Next != null) return false;
             return string.Equals(left.Text, right.Text, StringComparison.Ordinal)
                    && left.Pane == right.Pane;
         }
@@ -340,6 +347,7 @@ namespace Storehand.Core.Lang
             }
 
             bool ok = ValidateCond(addr.With, statement, diagnostics);
+            ok &= ValidatePath(addr.Name, statement, diagnostics);
             if (addr.CellSpecified && (addr.Cell.Kind == CellKind.Auto || addr.Cell.Kind == CellKind.Keep) && !isTarget)
             {
                 diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column,
@@ -349,10 +357,10 @@ namespace Storehand.Core.Lang
             if (addr.Name != null && addr.Name.Kind == NameKind.Bare)
             {
                 string canonical;
-                if (RootNames.TryResolve(addr.Name.Text, out canonical))
+                if (addr.Name.Link == Relation.Inherit && RootNames.TryResolve(addr.Name.Text, out canonical))
                 {
                     addr.Name.Text = canonical;
-                    if (addr.Pane != null && !RootNames.Machine(canonical))
+                    if (addr.Name.Next == null && addr.Pane != null && !RootNames.Machine(canonical) && canonical != "backpack")
                     {
                         diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column,
                             "compile.root_pane", RootNames.Redact(canonical)));
@@ -368,7 +376,7 @@ namespace Storehand.Core.Lang
                         diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column, "compile.drain_special"));
                         ok = false;
                     }
-                    if (string.Equals(canonical, "default", StringComparison.Ordinal) && isTarget)
+                    if (string.Equals(canonical, "default", StringComparison.Ordinal) && isTarget && addr.Name.Next == null)
                     {
                         diagnostics.Add(Diagnostic.Error("脚本", addr.Line, addr.Column, "compile.default_source_only"));
                         ok = false;
@@ -378,11 +386,38 @@ namespace Storehand.Core.Lang
             return ok;
         }
 
+        private bool ValidateSelector(SelectorSpec spec, Statement statement, List<Diagnostic> diagnostics)
+        {
+            bool ok = true;
+            if (spec != null)
+                foreach (var path in spec.Items) ok &= ValidatePath(path, statement, diagnostics);
+            return ok;
+        }
+
+        private bool ValidatePath(NameSpec path, Statement statement, List<Diagnostic> diagnostics)
+        {
+            bool ok = true;
+            for (var n = path; n != null; n = n.Next)
+            {
+                ok &= ValidateCond(n.Filter, statement, diagnostics);
+                ok &= ValidateSelector(n.Has?.What, statement, diagnostics);
+                ok &= ValidateSelector(n.Exclude, statement, diagnostics);
+                if (n.BeforePane != null) ok &= ValidatePath(n.BeforePane, statement, diagnostics);
+            }
+            return ok;
+        }
+
         private bool ValidateCond(Cond cond, Statement statement, List<Diagnostic> diagnostics)
         {
-            // Field existence is checked by the provider registry at runtime (see
-            // PROVIDER_SPEC); arity/type checks are a later stage.
-            return true;
+            if (cond == null || KnownSelectorField == null) return true;
+            if (cond is CondAnd both) return ValidateCond(both.Left, statement, diagnostics) & ValidateCond(both.Right, statement, diagnostics);
+            if (cond is CondOr either) return ValidateCond(either.Left, statement, diagnostics) & ValidateCond(either.Right, statement, diagnostics);
+            if (cond is CondNot neg) return ValidateCond(neg.Inner, statement, diagnostics);
+            var field = (cond as CondCompare)?.Path ?? (cond as CondLike)?.Path ??
+                (cond as CondRegexp)?.Path ?? (cond as CondIn)?.Path;
+            if (field == null || field.IsEventField || KnownSelectorField(field.Name)) return true;
+            diagnostics.Add(Diagnostic.Error("脚本", field.Line, field.Column, "compile.selector_field", field.Name));
+            return false;
         }
     }
 }

@@ -29,19 +29,21 @@ namespace Storehand.Game
             public readonly GameItem Container;
             public readonly int Depth;
             public readonly GameEvent Event;
+            public readonly GameInventory Inventory;
 
             public EvalContext(FieldScope scope, GameItem item, GameItem container, int depth)
                 : this(scope, item, container, depth, null)
             {
             }
 
-            public EvalContext(FieldScope scope, GameItem item, GameItem container, int depth, GameEvent evt)
+            public EvalContext(FieldScope scope, GameItem item, GameItem container, int depth, GameEvent evt, GameInventory inventory = null)
             {
                 Scope = scope;
                 Item = item;
                 Container = container;
                 Depth = depth;
                 Event = evt;
+                Inventory = inventory;
             }
         }
 
@@ -162,6 +164,20 @@ namespace Storehand.Game
                 }
             }
 
+            if (ctx.Inventory != null)
+            {
+                switch (path.Name)
+                {
+                    case "free": value = FieldValue.Int(ContainerFieldProvider.FreeSpace(ctx.Inventory)); return true;
+                    case "locked": value = FieldValue.Bool(ctx.Inventory.IsInsertLocked()); return true;
+                    case "kind": value = FieldValue.String(ctx.Inventory is GameGridInventory ? "grid" : "slot"); return true;
+                }
+            }
+            if (path.Name == "depth" && ctx.Scope != FieldScope.World)
+            {
+                value = FieldValue.Int(ctx.Depth);
+                return true;
+            }
             FieldContext fctx = ctx.Scope == FieldScope.Container
                 ? FieldContext.ForContainer(ctx.Container, ctx.Depth)
                 : FieldContext.ForItem(ctx.Item, ctx.Depth);

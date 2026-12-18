@@ -379,7 +379,7 @@ namespace Storehand.Providers
             return window.childElement as GameInventory;
         }
 
-        private static int FreeSpace(GameInventory inventory)
+        internal static int FreeSpace(GameInventory inventory)
         {
             GameGridInventory grid = inventory as GameGridInventory;
             if (grid != null)

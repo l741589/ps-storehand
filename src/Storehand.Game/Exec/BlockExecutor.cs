@@ -12,14 +12,11 @@ namespace Storehand.Game
 {
     /// <summary>
     /// Executes SCRIPT_SPEC v0.41 blocks: `take` fills the `memory` staging list (or moves
-    /// directly with `to`), `put` drains memory, `within` supplies default sources, verbs act
+    /// directly with `to`), `put` drains memory, `within` scopes both sides, verbs act
     /// on items and `pour` handles liquid containers plus the faucet/drain special words.
     /// </summary>
-    internal sealed class BlockExecutor
+    internal sealed partial class BlockExecutor
     {
-        private const int MaxOperations = 500;
-        private static readonly Addr DefaultAddr = new Addr { Name = NameSpec.Bare("default") };
-
         private readonly Selector _selector;
         private readonly Mover _mover;
         private readonly FieldRegistry _fields;
@@ -43,10 +40,10 @@ namespace Storehand.Game
         private sealed class Context
         {
             public readonly List<GameItem> Memory = new List<GameItem>();
-            public readonly List<Addr[]> Scopes = new List<Addr[]>();
+            public readonly List<List<Hit>> Scopes = new List<List<Hit>>();
             public readonly GameEvent Event;
             public bool Aborted;
-            public int Ops;
+
 
             public Context(GameEvent evt)
             {
@@ -89,16 +86,15 @@ namespace Storehand.Game
 
         private void RunStatements(IReadOnlyList<Statement> statements, Context context, RunResult result, int depth)
         {
-            if (depth > 16 || context.Aborted) return;
+            if (context.Aborted) return;
             for (int i = 0; i < statements.Count; i++)
             {
-                if (context.Aborted || context.Ops >= MaxOperations) break;
+                if (context.Aborted) break;
                 Statement statement = statements[i];
                 if (context.Memory.Count > 0)
                 {
                     // Recheck references after earlier statements may have changed their container.
-                    var reachable = new HashSet<GameItem>(_selector.AllLiveItemsGraph(32, 10000));
-                    context.Memory.RemoveAll(item => !reachable.Contains(item));
+                    context.Memory.RemoveAll(item => item == null || item.parentInventory == null);
                 }
                 var take = statement as Take;
                 if (take != null) { RunTake(take, context, result); continue; }
@@ -115,12 +111,13 @@ namespace Storehand.Game
                 var within = statement as Within;
                 if (within != null)
                 {
-                    if (_selector.ResolveAddresses(within.Scope, null).Count == 0)
+                    var spaces = Expand(within.Scope, Scope(context), context);
+                    if (spaces.Count == 0)
                     {
                         result.Stats.SkippedStatements++;
                         continue;
                     }
-                    context.Scopes.Add(within.Scope);
+                    context.Scopes.Add(spaces);
                     RunStatements(within.Body, context, result, depth + 1);
                     context.Scopes.RemoveAt(context.Scopes.Count - 1);
                     continue;
@@ -138,22 +135,24 @@ namespace Storehand.Game
 
         private void RunTake(Take take, Context context, RunResult result)
         {
-            Addr[] sources = take.Source.From.Length > 0
-                ? take.Source.From
-                : (context.Scopes.Count > 0 ? context.Scopes[context.Scopes.Count - 1] : new[] { DefaultAddr });
-
+            var sources = take.Source.FromMemory ? new[] { new Addr { Memory = true } } : take.Source.From;
             List<GameItem> candidates;
-            if (take.Per && take.Count.HasValue)
+            if (take.Per && take.Count.HasValue && !take.Source.FromMemory)
             {
-                candidates = new List<GameItem>();
-                for (int i = 0; i < sources.Length; i++)
+                var scope = Scope(context);
+                if (sources.Length > 0) scope = Expand(sources, scope, context);
+                var selected = new HashSet<GameItem>();
+                foreach (var source in scope)
                 {
-                    List<GameItem> one = Collect(sources[i], take.Source.What, take.Source.Where, context);
+                    List<GameItem> one = SelectItems(new List<Hit> { source }, take.Source.What, take.Source.Where, context);
                     one.RemoveAll(item => !Mover.CanTake(item));
                     Sort(one, take.Sort);
                     int limit = Math.Min(take.Count.Value, one.Count);
-                    for (int k = 0; k < limit; k++) AddUnique(candidates, one[k]);
+                    for (int k = 0; k < limit; k++) selected.Add(one[k]);
                 }
+                candidates = SelectItems(scope, take.Source.What, take.Source.Where, context);
+                candidates.RemoveAll(item => !selected.Contains(item));
+                Sort(candidates, take.Sort);
             }
             else
             {
@@ -172,7 +171,7 @@ namespace Storehand.Game
                 return;
             }
 
-            if (take.To == null)
+            if (take.To == null || take.To[0].Memory)
             {
                 for (int i = 0; i < candidates.Count; i++)
                 {
@@ -181,11 +180,12 @@ namespace Storehand.Game
                 return;
             }
 
+            var destinations = Destinations(take.To, context);
             for (int i = 0; i < candidates.Count; i++)
             {
                 GameItem item = candidates[i];
-                context.Ops++;
-                var status = MoveOne(item, take.To, result, context);
+
+                var status = MoveOne(item, destinations, result);
                 if (status == MoveStatus.Moved) RemoveFromMemory(context, item);
                 if (status == MoveStatus.Full)
                 {
@@ -200,16 +200,9 @@ namespace Storehand.Game
 
         private void RunPut(Put put, Context context, RunResult result)
         {
-            List<GameItem> candidates = new List<GameItem>();
-            for (int i = 0; i < context.Memory.Count; i++)
-            {
-                GameItem item = context.Memory[i];
-                if (!Mover.CanTake(item)) continue;
-                if (put.What != null && put.What.Items.Length > 0 && !_selector.MatchesAny(item, put.What.Items)) continue;
-                if (put.Where != null && !_conds.EvalItem(put.Where, item, context.Event)) continue;
-                candidates.Add(item);
-            }
-
+            var candidates = Collect(new[] { new Addr { Memory = true } }, put.What, put.Where, context);
+            candidates.RemoveAll(i => !Mover.CanTake(i));
+            var destinations = Destinations(put.To, context);
             Sort(candidates, put.Sort);
             if (put.Count.HasValue && candidates.Count > put.Count.Value)
             {
@@ -219,8 +212,8 @@ namespace Storehand.Game
             for (int i = 0; i < candidates.Count; i++)
             {
                 GameItem item = candidates[i];
-                context.Ops++;
-                var status = MoveOne(item, put.To, result, context);
+
+                var status = MoveOne(item, destinations, result);
                 if (status == MoveStatus.Moved)
                 {
                     RemoveFromMemory(context, item);
@@ -235,22 +228,38 @@ namespace Storehand.Game
 
         private enum MoveStatus { Moved, Skipped, Full }
 
-        private MoveStatus MoveOne(GameItem item, Addr[] addresses, RunResult result, Context context)
+        private sealed class Destination
         {
-            bool attempted = false;
+            public List<GameInventory> Spaces;
+            public GameItem Machine;
+            public CellSpec Cell;
+        }
+
+        private List<Destination> Destinations(Addr[] addresses, Context context)
+        {
+            var result = new List<Destination>();
+            var scope = Scope(context);
             foreach (var addr in addresses)
+            foreach (var hit in Expand(new[] { addr }, scope, context))
+                result.Add(new Destination { Spaces = hit.Spaces, Cell = addr.Cell,
+                    Machine = addr.Name.Next == null && addr.Name.Kind == NameKind.Bare &&
+                        addr.Pane == null && RootNames.Machine(addr.Name.Text) ? hit.Item : null });
+            return result;
+        }
+
+        private MoveStatus MoveOne(GameItem item, List<Destination> destinations, RunResult result)
+        {
+            if (!Mover.CanTake(item)) return MoveStatus.Skipped;
+            foreach (var destination in destinations)
             {
-                if (!Mover.CanTake(item)) break;
-                var targets = _selector.ResolveAddresses(new[] { addr }, null);
-                targets.RemoveAll(inv => (addr.With != null && !_conds.EvalContainer(addr.With, inv, context.Event)) ||
-                    (addr.Has != null && !MatchesHas(inv, addr.Has)) || !Mover.CanPut(item, inv));
-                if (targets.Count == 0) continue;
-                var cell = addr.Cell;
-                var machine = addr.Name?.Kind == NameKind.Bare && string.IsNullOrEmpty(addr.Pane) &&
-                    RootNames.Machine(addr.Name.Text) ? _selector.Fixture(addr.Name.Text) : null;
+                var targets = destination.Spaces;
+                var cell = destination.Cell;
+                var machine = destination.Machine;
+                if (cell.Kind == CellKind.Keep && item.modifiedShape != null)
+                    cell = new CellSpec(CellKind.At, item.modifiedShape.minX, item.modifiedShape.minY, 0, false);
                 if (machine != null)
                 {
-                    attempted = true;
+                    if (targets.Contains(item.parentInventory) && cell.Kind == CellKind.Auto) return MoveStatus.Moved;
                     if (cell.Kind != CellKind.At)
                     {
                         if (!_mover.TryRoute(item, machine, targets, out _)) continue;
@@ -263,7 +272,20 @@ namespace Storehand.Game
                 }
                 foreach (var target in targets)
                 {
-                    attempted = true;
+                    if (target is GameSlotInventory && cell.Kind == CellKind.At)
+                    {
+                        if (cell.X != 0 || cell.Y != 0 || cell.Rot != 0 || cell.Flip) continue;
+                        if (target == item.parentInventory) return MoveStatus.Moved;
+                        if (!_mover.TryMove(item, target, out _)) continue;
+                        result.Stats.Moved++;
+                        return MoveStatus.Moved;
+                    }
+                    var shape = item.modifiedShape;
+                    if (target == item.parentInventory && (cell.Kind != CellKind.At ||
+                        (shape?.minX == cell.X && shape.minY == cell.Y &&
+                        (cell.Rot == 0 || shape.orientation == cell.Rot / 90) && (!cell.Flip || shape.flipped))))
+                        return MoveStatus.Moved;
+                    if (target != item.parentInventory && !Mover.CanPut(item, target)) continue;
                     bool moved = cell.Kind == CellKind.At
                         ? _mover.TryMoveToCell(item, target, cell.X, cell.Y, cell.Rot, cell.Flip, out _)
                         : _mover.TryMove(item, target, out _);
@@ -272,66 +294,14 @@ namespace Storehand.Game
                     return MoveStatus.Moved;
                 }
             }
-            if (!attempted)
-            {
-                result.Stats.SkippedStatements++;
-                return MoveStatus.Skipped;
-            }
             result.Stats.Failed++;
             return MoveStatus.Full;
         }
 
         // ------------------------------------------------------------- select
 
-        private List<GameItem> Collect(Addr[] addresses, SelectorSpec what, Cond where, Context context)
+        private static bool CountFits(int count, HasSpec has)
         {
-            var result = new List<GameItem>();
-            for (int i = 0; i < addresses.Length; i++)
-            {
-                List<GameItem> one = Collect(addresses[i], what, where, context);
-                for (int k = 0; k < one.Count; k++) AddUnique(result, one[k]);
-            }
-            return result;
-        }
-
-        private List<GameItem> Collect(Addr addr, SelectorSpec what, Cond where, Context context)
-        {
-            var result = new List<GameItem>();
-            if (addr == null) return result;
-            if (addr.Memory)
-            {
-                foreach (var item in context.Memory)
-                    if ((what == null || _selector.MatchesAny(item, what.Items)) &&
-                        (where == null || _conds.EvalItem(where, item, context.Event))) AddUnique(result, item);
-                return result;
-            }
-            var unresolved = new List<string>();
-            List<GameInventory> inventories = _selector.ResolveAddresses(new[] { addr }, unresolved);
-            for (int i = 0; i < inventories.Count; i++)
-            {
-                GameInventory inventory = inventories[i];
-                if (inventory == null || inventory.childItems == null) continue;
-                if (addr.With != null && !_conds.EvalContainer(addr.With, inventory, context.Event)) continue;
-                if (addr.Has != null && !MatchesHas(inventory, addr.Has)) continue;
-                for (int k = 0; k < inventory.childItems.Count; k++)
-                {
-                    GameItem item = inventory.childItems[k];
-                    if (!Selector.Owned(item)) continue;
-                    if (addr.Cell.Kind == CellKind.At &&
-                        (item.modifiedShape == null || !item.modifiedShape.Intersects(addr.Cell.X, addr.Cell.Y))) continue;
-                    if (what != null && what.Items.Length > 0 && !_selector.MatchesAny(item, what.Items)) continue;
-                    if (where != null && !_conds.EvalItem(where, item, context.Event)) continue;
-                    AddUnique(result, item);
-                }
-            }
-            return result;
-        }
-
-        private bool MatchesHas(GameInventory inventory, HasSpec has)
-        {
-            int count = has.What != null && has.What.Items.Length > 0
-                ? _selector.CountMatches(inventory, has.What.Items)
-                : (inventory.childItems == null ? 0 : inventory.childItems.Count);
             if (!has.HasComparison) return count >= 1;
             switch (has.Op)
             {
@@ -347,8 +317,14 @@ namespace Storehand.Game
 
         private void Sort(List<GameItem> items, SortKeySpec sort)
         {
+            if (sort == null || !sort.Specified) return;
             SortSpec spec = MapSort(sort);
-            _selector.SortItems(items, spec);
+            var order = new Dictionary<GameItem, int>();
+            for (int i = 0; i < items.Count; i++) order[items[i]] = i;
+            items.Sort((a,b) => {
+                int c = Selector.Compare(a,b,spec,false);
+                return c != 0 ? c : order[a].CompareTo(order[b]);
+            });
         }
 
         private static SortSpec MapSort(SortKeySpec sort)
@@ -374,10 +350,10 @@ namespace Storehand.Game
         private void RunVerb(Verb verb, Context context, RunResult result)
         {
             List<GameItem> items = ResolveItems(verb.Target, context);
-            for (int i = 0; i < items.Count && context.Ops < MaxOperations; i++)
+            for (int i = 0; i < items.Count; i++)
             {
                 GameItem item = items[i];
-                context.Ops++;
+
                 switch (verb.VerbKind)
                 {
                     case VerbKind.Activate:
@@ -400,10 +376,10 @@ namespace Storehand.Game
         private void RunPin(Pin pin, Context context, RunResult result)
         {
             List<GameItem> items = ResolveItems(pin.Target, context);
-            for (int i = 0; i < items.Count && context.Ops < MaxOperations; i++)
+            for (int i = 0; i < items.Count; i++)
             {
                 GameItem item = items[i];
-                context.Ops++;
+
                 if (!ItemPinHelper.MayPin(item)) { result.Stats.SkippedStatements++; continue; }
                 ItemPinHelper.SetPinned(item, pin.State);
             }
@@ -413,7 +389,7 @@ namespace Storehand.Game
         {
             List<GameItem> sources = ResolveItems(use.Source, context);
             List<GameItem> targets = ResolveItems(use.Target, context);
-            for (int i = 0; i < sources.Count && context.Ops < MaxOperations; i++)
+            for (int i = 0; i < sources.Count; i++)
             {
                 GameItem source = sources[i];
                 GameItem target = null;
@@ -421,7 +397,7 @@ namespace Storehand.Game
                 {
                     if (targets[k] != null && source.CanTarget(targets[k])) { target = targets[k]; break; }
                 }
-                context.Ops++;
+
                 if (target == null || !source.MayTarget(target))
                 {
                     result.Stats.SkippedStatements++;
@@ -429,6 +405,8 @@ namespace Storehand.Game
                     continue;
                 }
                 source.Target(target);
+                if (use.Source.FromMemory) RemoveFromMemoryIfGone(context, source);
+                if (use.Target.FromMemory) RemoveFromMemoryIfGone(context, target);
             }
         }
 
@@ -444,57 +422,29 @@ namespace Storehand.Game
                 result.Stats.SkippedStatements++;
                 return;
             }
-            if (pour.From.Faucet && pour.To.Ref != null)
+            var sources = ResolveItems(pour.From.Ref, context);
+            var targets = ResolveItems(pour.To.Ref, context);
+            int before = result.Stats.Moved;
+            if (pour.From.Faucet)
             {
-                GameItem target = FirstLiquidItem(pour.To.Ref, context);
-                if (target == null) { result.Stats.SkippedStatements++; ShLog.Info("[exec] faucet 目标不存在"); return; }
-                context.Ops++;
-                long filled = LiquidOps.FillFromFaucet(target);
-                if (filled > 0) result.Stats.Moved++; else result.Stats.SkippedStatements++;
-                return;
+                foreach (var target in targets)
+                    if (LiquidOps.FillFromFaucet(target) > 0) result.Stats.Moved++;
             }
-
-            if (pour.To.Drain && pour.From.Ref != null)
+            else foreach (var source in sources)
             {
-                GameItem source = FirstLiquidItem(pour.From.Ref, context);
-                if (source == null) { result.Stats.SkippedStatements++; ShLog.Info("[exec] drain 源不存在"); return; }
-                context.Ops++;
-                long drained = LiquidOps.Drain(source);
-                if (drained > 0) result.Stats.Moved++; else result.Stats.SkippedStatements++;
-                return;
+                if (pour.To.Drain)
+                {
+                    if (LiquidOps.Drain(source) > 0) result.Stats.Moved++;
+                }
+                else foreach (var target in targets)
+                {
+                    if (LiquidOps.Total(source) <= 0) break;
+                    if (source != target && LiquidOps.Pour(source, target) > 0) result.Stats.Moved++;
+                }
+                if (pour.From.Ref.FromMemory) RemoveFromMemoryIfGone(context, source);
             }
-
-            GameItem from = pour.From.Ref == null ? null : FirstLiquidItem(pour.From.Ref, context);
-            GameItem to = pour.To.Ref == null ? null : FirstLiquidItem(pour.To.Ref, context);
-            if (from == null || to == null)
-            {
-                result.Stats.SkippedStatements++;
-                ShLog.Info("[exec] pour 源或目标不存在");
-                return;
-            }
-            if (from == to)
-            {
-                result.Stats.SkippedStatements++;
-                ShLog.Info("[exec] pour 源和目标相同，跳过");
-                return;
-            }
-            context.Ops++;
-            long amount = LiquidOps.Pour(from, to);
-            if (amount > 0) result.Stats.Moved++; else result.Stats.SkippedStatements++;
-            if (pour.From.Ref.FromMemory) RemoveFromMemoryIfGone(context, from);
+            if (result.Stats.Moved == before) result.Stats.SkippedStatements++;
         }
-
-        private GameItem FirstLiquidItem(ItemRef itemRef, Context context)
-        {
-            List<GameItem> items = ResolveItems(itemRef, context);
-            for (int i = 0; i < items.Count; i++)
-            {
-                GameItem item = items[i];
-                if (item != null && LiquidOps.Total(item) > 0) return item;
-            }
-            return items.Count > 0 ? items[0] : null;
-        }
-
 
         // ------------------------------------------------------------- memory
 
@@ -527,34 +477,15 @@ namespace Storehand.Game
             {
                 return;
             }
-            if (Selector.InventoryOf(item) == null) RemoveFromMemory(context, item);
+            if (item.parentInventory == null) RemoveFromMemory(context, item);
         }
 
         private List<GameItem> ResolveItems(ItemRef itemRef, Context context)
         {
             if (itemRef == null) return new List<GameItem>();
             Addr[] sources = itemRef.FromMemory ? new[] { new Addr { Memory = true } } :
-                itemRef.From.Length > 0 ? itemRef.From : context.Scopes.Count > 0 ?
-                context.Scopes[context.Scopes.Count - 1] : new[] { DefaultAddr };
-            List<GameItem> found = Collect(sources, itemRef.What, itemRef.Where, context);
-            if (!itemRef.FromMemory && context.Scopes.Count == 0 && found.Count == 0 && itemRef.From.Length == 0 && itemRef.What != null && itemRef.What.Items.Length == 1
-                && itemRef.What.Items[0].Kind == NameKind.Backtick)
-            {
-                // Restrict nested UID lookup to the current reachable graph.
-                var all = new List<GameItem>();
-                List<GameItem> pool = _selector.AllLiveItemsGraph();
-                for (int i = 0; i < pool.Count; i++)
-                {
-                    GameItem item = pool[i];
-                    if (item == null) continue;
-                    if (!_selector.MatchesAny(item, itemRef.What.Items)) continue;
-                    if (itemRef.Where != null && !_conds.EvalItem(itemRef.Where, item, context.Event)) continue;
-                    AddUnique(all, item);
-                }
-                if (all.Count > 0) ShLog.Info("[exec] 按 uid/id 兜底解析: " + itemRef.What.Items[0].Text);
-                found = all;
-            }
-            return found;
+                itemRef.From;
+            return Collect(sources, itemRef.What, itemRef.Where, context);
         }
 
         private static void AddUnique(List<GameItem> list, GameItem item)

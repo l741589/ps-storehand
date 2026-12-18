@@ -17,6 +17,7 @@ namespace Storehand.Core.Lang
         Dot,
         Comma,
         Colon,
+        LBracket, RBracket,
         LParen,
         RParen,
         Equal,

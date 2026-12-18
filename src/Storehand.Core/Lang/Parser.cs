@@ -271,7 +271,7 @@ namespace Storehand.Core.Lang
                 }
                 else
                 {
-                    take.To = ParseAddrList();
+                    take.To = ParseAddrList(false, true);
                 }
                 if (IsKeyword("overflow"))
                 {
@@ -297,7 +297,11 @@ namespace Storehand.Core.Lang
             }
 
             if (IsKeyword("max") || IsKeyword("min")) put.Sort = ParseSort();
-            if (CanStartSelectorItem()) put.What = ParseSelector();
+            if (CanStartSelectorItem())
+            {
+                put.What = ParseSelector();
+                RequireFlat(put.What);
+            }
             if (IsKeyword("where"))
             {
                 Advance();
@@ -305,7 +309,7 @@ namespace Storehand.Core.Lang
             }
 
             ExpectKeyword("to", "parse.put_needs_to");
-            put.To = ParseAddrList();
+            put.To = ParseAddrList(false, true);
             if (IsKeyword("overflow"))
             {
                 Advance();
@@ -355,7 +359,7 @@ namespace Storehand.Core.Lang
             Token start = Current;
             Advance();
             var within = new Within { Line = start.Line, Column = start.Column };
-            within.Scope = ParseAddrList();
+            within.Scope = ParseAddrList(true, true);
             ExpectKeyword("do", "parse.within_needs_do");
             _doDepth++;
             while (!AtEnd && !IsKeyword("end"))
@@ -429,6 +433,14 @@ namespace Storehand.Core.Lang
 
         // ------------------------------------------------------------- itemRef
 
+        private void RequireFlat(SelectorSpec spec)
+        {
+            if (spec == null) return;
+            foreach (var n in spec.Items)
+                if (n.Next != null || n.Global || n.Link != Relation.Inherit)
+                    throw Fail(Current, "parse.memory_path");
+        }
+
         private ItemRef ParseItemRef()
         {
             var itemRef = new ItemRef { Line = Current.Line, Column = Current.Column };
@@ -447,6 +459,7 @@ namespace Storehand.Core.Lang
                     Addr memory = TryParseMemoryAddr();
                     if (memory != null)
                     {
+                        RequireFlat(itemRef.What);
                         itemRef.FromMemory = true;
                     }
                     else
@@ -502,14 +515,20 @@ namespace Storehand.Core.Lang
 
         // ------------------------------------------------------------ addresses
 
-        private Addr[] ParseAddrList()
+        private Addr[] ParseAddrList(bool scope = true, bool filter = false)
         {
             var addrs = new List<Addr>();
-            addrs.Add(ParseAddr());
+            addrs.Add(ParseAddr(scope));
             while (Current.Kind == TokenKind.Comma)
             {
                 Advance();
-                addrs.Add(ParseAddr());
+                addrs.Add(ParseAddr(scope));
+            }
+            if (filter && IsKeyword("where"))
+            {
+                Advance();
+                var cond = ParseCond();
+                foreach (var addr in addrs) addr.With = cond;
             }
             return addrs.ToArray();
         }
@@ -526,110 +545,24 @@ namespace Storehand.Core.Lang
             return null;
         }
 
-        private Addr ParseAddr()
+        private Addr ParseAddr(bool scope)
         {
             var addr = new Addr { Line = Current.Line, Column = Current.Column };
-            Addr memory = TryParseMemoryAddr();
-            if (memory != null) return memory;
-
-            NameSpec core = null;
-            if (CanStartAddressCore())
-            {
-                core = ParseNameCore();
-            }
-
-            var mods = new List<Modifier>();
-            while (Current.Kind == TokenKind.Hash || Current.Kind == TokenKind.At || Current.Kind == TokenKind.Dot)
-            {
-                mods.Add(ParseModifier());
-            }
-
-            if (core == null && mods.Count == 0)
-            {
-                throw Fail(Current, "parse.address_required");
-            }
-
-            if (core == null) core = NameSpec.AnyName();
-            if (mods.Count > 0) core.With(mods.ToArray());
-            addr.Name = core;
-
-            if (core.Kind != NameKind.Any && CanStartPane())
-            {
-                Token pane = Current;
-                addr.Pane = pane.Text;
-                Advance();
-            }
-
-            while (true)
-            {
-                if (IsKeyword("with"))
-                {
-                    Advance();
-                    addr.With = ParseCond();
-                    continue;
-                }
-                if (IsKeyword("has"))
-                {
-                    addr.Has = ParseHas();
-                    continue;
-                }
-                if (IsKeyword("cell"))
-                {
-                    addr.Cell = ParseCell();
-                    addr.CellSpecified = true;
-                    continue;
-                }
-                break;
-            }
+            addr.Name = ParsePathNode(scope);
+            var last = addr.Name;
+            while (last.Next != null) last = last.Next;
+            for (var n = addr.Name; n != last; n = n.Next)
+                if (n.Cell.HasValue && n.Cell.Value.Kind != CellKind.At)
+                    throw Fail(Current, "parse.cell_required");
+            addr.Pane = last.Pane;
+            addr.CellSpecified = last.Cell.HasValue;
+            addr.Cell = last.Cell ?? CellSpec.Auto;
             return addr;
-        }
-
-        private bool CanStartAddressCore()
-        {
-            Token token = Current;
-            if (token.Kind == TokenKind.String || token.Kind == TokenKind.Backtick || token.Kind == TokenKind.Star) return true;
-            if (token.Kind == TokenKind.Identifier && !IsReservedWord(token.Text)) return true;
-            return false;
-        }
-
-        private bool CanStartPane()
-        {
-            Token token = Current;
-            if (token.Kind == TokenKind.Integer) return true;
-            if (token.Kind != TokenKind.Identifier) return false;
-            return !IsReservedWord(token.Text) && !IsClauseWord(token.Text);
-        }
-
-        private HasSpec ParseHas()
-        {
-            Token has = Current;
-            Advance();
-            var spec = new HasSpec();
-            Storehand.Core.Lang.CompareOp op;
-            if (TryCompareOp(Current, out op))
-            {
-                spec.Op = op;
-                Advance();
-                if (Current.Kind != TokenKind.Integer)
-                {
-                    throw Fail(Current, "parse.has_count_required");
-                }
-                spec.Count = Current.IntegerValue;
-                spec.HasComparison = true;
-                Advance();
-            }
-            if (CanStartSelectorItem()) spec.What = ParseSelector();
-            if (!spec.HasComparison && spec.What == null)
-            {
-                throw Fail(has, "parse.has_argument_required");
-            }
-            return spec;
         }
 
         private CellSpec ParseCell()
         {
             Token cell = Current;
-            Advance();
             if (IsKeyword("auto")) { Advance(); return CellSpec.Auto; }
             if (IsKeyword("keep")) { Advance(); return CellSpec.Keep; }
             if (Current.Kind != TokenKind.Integer)
@@ -667,31 +600,126 @@ namespace Storehand.Core.Lang
         {
             var spec = new SelectorSpec { Line = Current.Line, Column = Current.Column };
             var items = new List<NameSpec>();
-            items.Add(ParseSelItem());
+            items.Add(ParsePathNode(false));
             while (Current.Kind == TokenKind.Comma)
             {
                 Advance();
-                items.Add(ParseSelItem());
+                items.Add(ParsePathNode(false));
             }
+            foreach (var item in items)
+                for (var n = item; n != null; n = n.Next)
+                    if (n.Cell.HasValue && (n.Cell.Value.Kind != CellKind.At || n.Cell.Value.Flip || n.Cell.Value.Rot != 0))
+                        throw Fail(Current, "parse.cell_required");
             spec.Items = items.ToArray();
             return spec;
         }
 
+        private Relation ReadRelation()
+        {
+            if (Current.Kind != TokenKind.Greater) return Relation.Inherit;
+            Token first = Advance();
+            if (Current.Kind != TokenKind.Greater || first.End != Current.Start) return Relation.Direct;
+            Advance();
+            return Relation.Deep;
+        }
+
+        private NameSpec ParsePathNode(bool scope)
+        {
+            Relation link = ReadRelation();
+            NameSpec head = ParseSelItem(), node = head;
+            if (head.Global && link != Relation.Inherit) throw Fail(Current, "parse.selector_required");
+            head.Link = link;
+            while (CanStartSelectorItem())
+            {
+                if (Current.Kind == TokenKind.Greater && Peek(1).Kind == TokenKind.Integer) break;
+                link = ReadRelation();
+                if (!CanStartSelectorItem() && scope && link != Relation.Inherit)
+                {
+                    head.Tail = link;
+                    break;
+                }
+                node.Next = ParseSelItem();
+                node = node.Next;
+                if (node.Global) throw Fail(Current, "parse.selector_required");
+                node.Link = link == Relation.Inherit ? Relation.Deep : link;
+            }
+            return head;
+        }
+
         private NameSpec ParseSelItem()
         {
-            NameSpec core = null;
-            if (CanStartSelectorCore()) core = ParseNameCore();
-
+            int begin = _position;
+            var core = CanStartSelectorCore() ? ParseNameCore() : NameSpec.AnyName();
             var mods = new List<Modifier>();
-            while (Current.Kind == TokenKind.Hash || Current.Kind == TokenKind.At || Current.Kind == TokenKind.Dot)
+            while (begin == _position || _tokens[_position-1].End == Current.Start)
             {
-                mods.Add(ParseModifier());
+                if (Current.Kind == TokenKind.Hash || Current.Kind == TokenKind.At || Current.Kind == TokenKind.Dot)
+                    mods.Add(ParseModifier());
+                else if (Current.Kind == TokenKind.LBracket)
+                {
+                    Advance();
+                    core.Filter = ParseCond();
+                    Expect(TokenKind.RBracket, "parse.selector_required");
+                }
+                else if (Current.Kind == TokenKind.Colon)
+                {
+                    Advance();
+                    if (Current.Kind == TokenKind.Colon)
+                    {
+                        Advance();
+                        if (Current.Kind != TokenKind.Identifier && Current.Kind != TokenKind.Integer)
+                            throw Fail(Current, "parse.selector_required");
+                        if (core.Pane != null) throw Fail(Current, "parse.selector_required");
+                        core.BeforePane = new NameSpec { Filter = core.Filter, Has = core.Has, Exclude = core.Exclude,
+                            EmptyOnly = core.EmptyOnly, FullOnly = core.FullOnly };
+                        core.Filter = null;
+                        core.Has = null;
+                        core.Exclude = null;
+                        core.EmptyOnly = core.FullOnly = false;
+                        core.Pane = Advance().Text;
+                        continue;
+                    }
+                    var pseudo = Expect(TokenKind.Identifier, "parse.selector_required");
+                    string kind = pseudo.Text.ToLowerInvariant();
+                    switch (kind)
+                    {
+                        case "root":
+                            if (_position != begin + 2) throw Fail(pseudo, "parse.selector_required");
+                            core.Global = true;
+                            break;
+                        case "empty": core.EmptyOnly = true; break;
+                        case "full": core.FullOnly = true; break;
+                        case "has": case "not": case "at": case "cell":
+                            Expect(TokenKind.LParen, "parse.selector_required");
+                            if (kind == "has")
+                            {
+                                var has = new HasSpec { What = ParseSelector() };
+                                if (TryCompareOp(Current, out var op))
+                                {
+                                    Advance();
+                                    has.HasComparison = true;
+                                    has.Op = op;
+                                    has.Count = Expect(TokenKind.Integer, "parse.has_count_required").IntegerValue;
+                                }
+                                core.Has = has;
+                            }
+                            else if (kind == "not") core.Exclude = ParseSelector();
+                            else if (kind == "at")
+                            {
+                                if (Current.Kind != TokenKind.Integer) throw Fail(Current, "parse.cell_xy_required");
+                                int x = (int)Advance().IntegerValue;
+                                int y = (int)Expect(TokenKind.Integer, "parse.cell_xy_required").IntegerValue;
+                                core.At = new CellSpec(CellKind.At, x, y, 0, false);
+                            }
+                            else core.Cell = ParseCell();
+                            Expect(TokenKind.RParen, "parse.selector_required");
+                            break;
+                        default: throw Fail(pseudo, "parse.unknown_pseudo", pseudo.Text);
+                    }
+                }
+                else break;
             }
-            if (core == null && mods.Count == 0)
-            {
-                throw Fail(Current, "parse.selector_required");
-            }
-            if (core == null) core = NameSpec.AnyName();
+            if (begin == _position) throw Fail(Current, "parse.selector_required");
             if (mods.Count > 0) core.With(mods.ToArray());
             return core;
         }
@@ -701,7 +729,8 @@ namespace Storehand.Core.Lang
             Token token = Current;
             if (token.Kind == TokenKind.String || token.Kind == TokenKind.Backtick ||
                 token.Kind == TokenKind.Star || token.Kind == TokenKind.Hash ||
-                token.Kind == TokenKind.At || token.Kind == TokenKind.Dot) return true;
+                token.Kind == TokenKind.At || token.Kind == TokenKind.Dot ||
+                token.Kind == TokenKind.Greater || token.Kind == TokenKind.Colon || token.Kind == TokenKind.LBracket) return true;
             if (token.Kind != TokenKind.Identifier) return false;
             if (IsReservedWord(token.Text)) return false;
             if (IsClauseWord(token.Text)) return false;
@@ -778,7 +807,7 @@ namespace Storehand.Core.Lang
         private Cond ParseAnd()
         {
             Cond left = ParseNot();
-            while (IsKeyword("and"))
+            while (IsKeyword("and") || Current.Kind == TokenKind.Comma)
             {
                 Token op = Advance();
                 Cond right = ParseNot();

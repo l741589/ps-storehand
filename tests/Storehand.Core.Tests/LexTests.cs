@@ -107,12 +107,12 @@ namespace Storehand.Core.Tests
 
             // ---------------------------------------------------------------- P03 紧贴切割
 
-            const string tightSource = "fridge#FRIDGE_TAG *.食物";
+            const string tightSource = "fridge#FRIDGE_TAG *@食物";
 
             cases.Add(new TestCase
             {
                 Id = "P03",
-                Description = "词法：#/@/. 直接切断标识符（不需要空格）",
+                Description = "词法：#/@ 直接切断标识符（不需要空格）",
                 Input = tightSource,
                 Body = ctx =>
                 {
@@ -123,10 +123,10 @@ namespace Storehand.Core.Tests
                     TokenKind[] expectedKinds =
                     {
                         TokenKind.Identifier, TokenKind.Hash, TokenKind.Identifier,
-                        TokenKind.Star, TokenKind.Dot, TokenKind.Identifier,
+                        TokenKind.Star, TokenKind.At, TokenKind.Identifier,
                         TokenKind.EndOfFile
                     };
-                    string[] expectedTexts = { "fridge", "#", "FRIDGE_TAG", "*", ".", "食物", "" };
+                    string[] expectedTexts = { "fridge", "#", "FRIDGE_TAG", "*", "@", "食物", "" };
                     for (int i = 0; i < expectedKinds.Length; i++)
                     {
                         ctx.Equal(expectedKinds[i], lex.Tokens[i].Kind, "第 " + i + " 个 token 类型");
@@ -134,7 +134,7 @@ namespace Storehand.Core.Tests
                     }
 
                     ctx.Equal(0, lex.Tokens[1].Start - lex.Tokens[0].End, "# 紧贴 fridge");
-                    ctx.Equal(0, lex.Tokens[4].Start - lex.Tokens[3].End, ". 紧贴 *");
+                    ctx.Equal(0, lex.Tokens[4].Start - lex.Tokens[3].End, "@ 紧贴 *");
                 }
             });
 

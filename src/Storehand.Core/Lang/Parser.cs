@@ -770,6 +770,7 @@ namespace Storehand.Core.Lang
         private Modifier ParseModifier()
         {
             Token symbol = Current;
+            if (symbol.Kind == TokenKind.Dot) throw Fail(symbol, "parse.category_removed");
             Advance();
             Token value = Current;
             if (value.Kind != TokenKind.Identifier && value.Kind != TokenKind.String)
@@ -777,12 +778,7 @@ namespace Storehand.Core.Lang
                 throw Fail(value, "parse.modifier_name_required", symbol.Text);
             }
             Advance();
-            switch (symbol.Kind)
-            {
-                case TokenKind.Hash: return new Modifier(ModifierKind.Tag, value.Text);
-                case TokenKind.At: return new Modifier(ModifierKind.Type, value.Text);
-                default: return new Modifier(ModifierKind.Category, value.Text);
-            }
+            return new Modifier(symbol.Kind == TokenKind.Hash ? ModifierKind.Tag : ModifierKind.Type, value.Text);
         }
 
         // ----------------------------------------------------------- conditions

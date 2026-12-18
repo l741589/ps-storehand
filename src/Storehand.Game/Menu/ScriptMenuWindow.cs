@@ -86,8 +86,7 @@ namespace Storehand.Menu
         private const float DialogButtonSpacing = 8f;
         private const float DialogButtonWidth = 120f;
         private const float DialogPrimaryButtonWidth = 140f;
-        private const float MessageBodyWidth = 580f;
-        private const float MessageBodyHeight = 150f;
+        private const float MessageViewportHeight = 150f;
 
         // Interaction/typography constants.
         private const float EscapeCheckInterval = 0.1f;
@@ -707,17 +706,76 @@ namespace Storehand.Menu
                 MessageDialogWidth, MessageDialogHeight);
             if (b == null) return;
             b.OnClose(CloseDialog);
-            b.AddLabel(message, "body");
-            b.Last.SetPreferredSize(MessageBodyWidth, MessageBodyHeight);
+            b.BeginScroll(MessageViewportHeight);
+            var body = b.AddLabel("", "body").Last;
+            TMP_Text text = body.text;
+            // Diagnostics can contain literal script fragments, including TMP tags.
+            text.richText = false;
+            text.enableAutoSizing = false;
+            text.enableWordWrapping = true;
+            text.alignment = TextAlignmentOptions.TopLeft;
+            text.overflowMode = TextOverflowModes.Overflow;
+            text.text = message;
+            body.SetFlexible(1f, 0f);
+            var layout = EnsureLayout(body.root);
+            layout.minWidth = 0f;
+            layout.preferredWidth = 0f;
+            b.End();
             b.AddSpace(DialogContentSpacing);
             b.AddFlexibleSpace();
             b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
+            CustomUIElement copyButton = null;
+            b.AddButton(MenuText.CopyErrors, () =>
+            {
+                try
+                {
+                    GUIUtility.systemCopyBuffer = message;
+                    copyButton.SetText(MenuText.ErrorsCopied);
+                }
+                catch (Exception e)
+                {
+                    ShLog.Warn("Copy diagnostics: " + e.Message);
+                    copyButton.SetText(MenuText.CopyFailed);
+                }
+            }, "copyErrors");
+            copyButton = b.Last;
+            copyButton.SetFixedWidth(180f);
             b.AddButton(MenuText.Ok, CloseDialog, "ok");
             b.Last.SetFixedWidth(DialogPrimaryButtonWidth);
             b.End();
             _dialog = b.Show();
             _dialog.BringToFront();
+
+            // Measure after layout so the scroll bar and frame padding are excluded.
+            Canvas.ForceUpdateCanvases();
+            var scroll = text.GetComponentInParent<ScrollRect>();
+            if (scroll != null)
+            {
+                scroll.horizontal = false;
+                scroll.vertical = true;
+                scroll.movementType = ScrollRect.MovementType.Clamped;
+                var viewport = scroll.viewport != null ? scroll.viewport : scroll.GetComponent<RectTransform>();
+                if (viewport.GetComponent<Mask>() == null && viewport.GetComponent<RectMask2D>() == null)
+                    viewport.gameObject.AddComponent<RectMask2D>();
+            }
+            // A long message can make the scrollbar appear and narrow the viewport.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (scroll != null && scroll.content != null)
+                {
+                    var group = scroll.content.GetComponent<VerticalLayoutGroup>();
+                    int padding = group != null ? group.padding.horizontal : 0;
+                    float available = scroll.viewport != null ? scroll.viewport.rect.width : scroll.content.rect.width;
+                    layout.preferredWidth = Mathf.Max(1f, available - padding);
+                    Canvas.ForceUpdateCanvases();
+                }
+                float width = Mathf.Max(1f, text.rectTransform.rect.width);
+                float height = text.GetPreferredValues(message, width, Mathf.Infinity).y;
+                PinHeight(body, Mathf.Ceil(height) + 4f);
+                Canvas.ForceUpdateCanvases();
+            }
+            if (scroll != null) scroll.verticalNormalizedPosition = 1f;
         }
 
         private void SetDialogError(string message)

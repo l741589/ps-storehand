@@ -245,6 +245,23 @@ namespace Storehand.Core.Tests
                     ctx.Equal(1,names[0].Modifiers.Length,"紧贴");
                     ctx.Equal(1,names[1].Next.Modifiers.Length,"后代");
                 }),
+                Case("P-LOC", "本地化修饰词与带空格的类型名",
+                    "on test do take @医疗品#赃物, *@'Household Good' end", (ctx, file) =>
+                {
+                    ctx.Equal(0, file.Diagnostics.Count, "诊断");
+                    var items = ((Take)file.Blocks[0].Statements[0]).Source.What.Items;
+                    ctx.Equal(ModifierKind.Type, items[0].Modifiers[0].Kind, "类型");
+                    ctx.Equal("医疗品", items[0].Modifiers[0].Value, "中文类型");
+                    ctx.Equal(ModifierKind.Tag, items[0].Modifiers[1].Kind, "标签");
+                    ctx.Equal("赃物", items[0].Modifiers[1].Value, "中文标签");
+                    ctx.Equal("Household Good", items[1].Modifiers[0].Value, "英文类型");
+                }),
+                Case("P-DOT", "已删除分类选择器", "on test do take .食物 end", (ctx, file) =>
+                {
+                    ctx.Equal("parse.category_removed", file.Diagnostics[0].Code, "迁移提示");
+                    var attached = Parser.Parse("on test do take *.FOOD end", "old.pssh");
+                    ctx.Equal("parse.category_removed", attached.Diagnostics[0].Code, "紧贴核心词");
+                }),
                 Case("L18", "单行块与 CRLF",
                     "after close_store do take from front put to hidden end\r\n", (ctx, file) =>
                 {

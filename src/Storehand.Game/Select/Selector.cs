@@ -19,7 +19,6 @@ namespace Storehand.Select
         {
             Id,
             Display,
-            Category,
             Type,
             Tag,
             Flag
@@ -330,54 +329,20 @@ namespace Storehand.Select
             return MatchesCore(item, spec);
         }
 
-        private bool MatchesModifier(GameItem item, Modifier modifier)
+        private static bool MatchesModifier(GameItem item, Modifier modifier)
         {
-            switch (modifier.Kind)
-            {
-                case ModifierKind.Tag:
-                    return item.IsTag(modifier.Value);
-                case ModifierKind.Type:
-                    return item.IsGameItemType(modifier.Value) || HasType(item, modifier.Value);
-                case ModifierKind.Category:
-                    return MatchesCategory(item, modifier.Value);
-                default:
-                    return false;
-            }
+            return modifier.Kind == ModifierKind.Tag
+                ? MatchesTag(item, modifier.Value)
+                : MatchesType(item, modifier.Value);
         }
 
-        /// <summary>
-        /// `.分类` names are localized in the spec; the game does not expose a category
-        /// table, so resolve the documented Chinese examples to the game's type/tag ids.
-        /// A category matches when the item has that type or that tag.
-        /// </summary>
-        private static readonly Dictionary<string, string> CategoryAliases =
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                { "食物", "FOOD" },
-                { "食品", "FOOD" },
-                { "医疗品", "MEDICAL" },
-                { "医疗", "MEDICAL" },
-                { "日用品", "HOUSEHOLD_GOOD" },
-                { "材料", "MATERIAL" },
-                { "武器", "WEAPON" },
-                { "化学品", "SUBSTANCE" },
-                { "奢侈品", "LUXURY_ITEM" },
-                { "水", "WATER" },
-                { "工具", "TOOL" },
-                { "文件", "DOCUMENT" },
-                { "种子", "SEED" }
-            };
+        private static bool MatchesTag(GameItem item, string text) =>
+            item.IsTag(ModifierNames.Tag(text));
 
-        private bool MatchesCategory(GameItem item, string category)
+        private static bool MatchesType(GameItem item, string text)
         {
-            if (item == null || string.IsNullOrEmpty(category)) return false;
-            string key = category;
-            string alias;
-            if (CategoryAliases.TryGetValue(category, out alias)) key = alias;
-            if (item.IsGameItemType(key) || item.IsTag(key)) return true;
-            string upper = key.ToUpperInvariant();
-            return !string.Equals(upper, key, StringComparison.Ordinal)
-                   && (item.IsGameItemType(upper) || item.IsTag(upper));
+            string id = ModifierNames.Type(text);
+            return item.IsGameItemType(id) || HasType(item, id);
         }
 
         private bool MatchesCore(GameItem item, NameSpec spec)
@@ -410,11 +375,10 @@ namespace Storehand.Select
                     return string.Equals(item.identifier, text, StringComparison.Ordinal);
                 case BareKind.Display:
                     return DisplayMatches(item, text);
-                case BareKind.Category: return MatchesCategory(item, text);
                 case BareKind.Type:
-                    return item.IsGameItemType(text) || HasType(item, text);
+                    return MatchesType(item, text);
                 case BareKind.Tag:
-                    return item.IsTag(text);
+                    return MatchesTag(item, text);
                 default:
                     return MatchesFlag(item, text);
             }
@@ -464,11 +428,10 @@ namespace Storehand.Select
             kind = BareKind.Display;
             foreach (GameItem item in items) if (DisplayName(item) == text) { _bareKinds[text] = kind; return true; }
             if (AliasIndex.Instance.AnyMatch(text)) { kind = BareKind.Display; _bareKinds[text] = kind; return true; }
-            if (CategoryAliases.ContainsKey(text)) { _bareKinds[text] = kind = BareKind.Category; return true; }
             kind = BareKind.Type;
-            foreach (GameItem item in items) if (item.IsGameItemType(text) || HasType(item, text)) { _bareKinds[text] = kind; return true; }
+            foreach (GameItem item in items) if (MatchesType(item, text)) { _bareKinds[text] = kind; return true; }
             kind = BareKind.Tag;
-            foreach (GameItem item in items) if (item.IsTag(text)) { _bareKinds[text] = kind; return true; }
+            foreach (GameItem item in items) if (MatchesTag(item, text)) { _bareKinds[text] = kind; return true; }
             kind = BareKind.Flag;
             foreach (GameItem item in items) if (MatchesFlag(item, text)) { _bareKinds[text] = kind; return true; }
 

@@ -14,8 +14,7 @@ namespace Storehand.Core.Select
     public enum ModifierKind
     {
         Tag = 0,
-        Type = 1,
-        Category = 2
+        Type = 1
     }
 
     public readonly struct Modifier

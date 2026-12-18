@@ -42,31 +42,18 @@
 |---|---|---|---|
 | `ModifierKind` | `Tag` | `#TAG` | 物品带此标签（`item.IsTag`） |
 | `ModifierKind` | `Type` | `@TYPE` | 物品属于此游戏类型（`item.IsGameItemType` / `HasType`） |
-| `ModifierKind` | `Category` | `.分类` | 分类修饰词。规范示例：`.食物`、`.医疗品`；游戏没有暴露通用分类表，当前实现把规范里的中文分类映射到类型/标签 ID（见下） |
-| `NameKind` | `Bare` | 裸词 | 按优先级解析：内部 id → 显示名 → 分类 → 类型 → 标签 → 标志词 |
+| `NameKind` | `Bare` | 裸词 | 按优先级解析：内部 id → 显示名 → 类型 → 标签 → 标志词 |
 | `NameKind` | `Quoted` | `"显示名"` | 只看显示名（本地化名 / 玩家改名） |
 | `NameKind` | `Backtick` | `` `uid` `` / `` `id` `` | 纯数字 = 实例 uid，否则内部 id |
 | `NameKind` | `Any` | `*` | 所有物品（省略核心词时等价） |
 
-### 当前分类别名
+### 类型和标签的本地化
 
-`Selector.MatchesCategory` 中把规范文档里的中文分类映射到游戏的类型/标签 ID：
+类型读取游戏 `Mechanic` 表中的 `type_*`，支持当前语言、中文和英文，如 `@麻醉品`、`@烟酒类`、`@"Household Good"`。译名冲突时使用原始 ID。
 
-| 分类 | 映射到 |
-|---|---|
-| 食物、食品 | `FOOD` |
-| 医疗品、医疗 | `MEDICAL` |
-| 日用品 | `HOUSEHOLD_GOOD` |
-| 材料 | `MATERIAL` |
-| 武器 | `WEAPON` |
-| 化学品 | `SUBSTANCE` |
-| 奢侈品 | `LUXURY_ITEM` |
-| 水 | `WATER` |
-| 工具 | `TOOL` |
-| 文件 | `DOCUMENT` |
-| 种子 | `SEED` |
+标签支持 `#赃物`（`#stolen`）、`#违禁品`（`#contraband`）、`#损坏`（`#broken`）、`#自有`（`#owned`）。与类型共用 ID 的标签也可用类型译名，如 `#医疗品` 只检查标签 `MEDICAL`。其余标签直接写 ID。
 
-> 这是当前实现的**兼容映射**，不是游戏的官方分类表；英文分类（如 `.FOOD`）直接按类型/标签匹配。
+旧版 `.分类` 已移除。请改用 `@类型` 或 `#标签`。保留并集可写 `@医疗品, #医疗品`，紧贴写法 `@医疗品#赃物` 要求两者同时满足。
 
 ## 4. 单元格 / 槽位枚举
 

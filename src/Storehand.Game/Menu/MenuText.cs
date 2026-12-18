@@ -63,6 +63,9 @@ namespace Storehand.Menu
         public static string NameLabel { get { return T("脚本名", "Script name"); } }
         public static string Create { get { return T("创建", "Create"); } }
         public static string TestErrorTitle { get { return T("无法测试：当前脚本有错误", "Cannot test: current script has errors"); } }
+        public static string CopyErrors { get { return T("复制错误信息", "Copy errors"); } }
+        public static string ErrorsCopied { get { return T("已复制", "Copied"); } }
+        public static string CopyFailed { get { return T("复制失败，重试", "Retry copy"); } }
         public static string StatusReady { get { return T("就绪", "Ready"); } }
         public static string Deleted { get { return T("已删除", "Deleted"); } }
         public static string Refreshed { get { return T("已刷新", "Refreshed"); } }

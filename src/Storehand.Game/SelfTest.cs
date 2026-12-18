@@ -360,6 +360,31 @@ namespace Storehand.Game
             var suite = new SuiteResult { Name = "selector" };
             var selector = new Storehand.Select.Selector();
 
+            var localized = NameSpec.AnyName().With(new Modifier(ModifierKind.Type, "医疗品"),
+                new Modifier(ModifierKind.Tag, "赃物"));
+            var raw = NameSpec.AnyName().With(new Modifier(ModifierKind.Type, "MEDICAL"),
+                new Modifier(ModifierKind.Tag, "STOLEN_TAG"));
+            int expected = 0, actual = 0;
+            bool same = true;
+            foreach (var item in selector.AllLiveItemsGraph(int.MaxValue, int.MaxValue))
+            {
+                bool byId = selector.Matches(item, raw);
+                bool byName = selector.Matches(item, localized);
+                if (byId) expected++;
+                if (byName) actual++;
+                same &= byId == byName;
+            }
+            bool namesOk = Storehand.Select.ModifierNames.Type("麻醉品") == "NARCOTIC"
+                && Storehand.Select.ModifierNames.Type("烟酒类") == "SUBSTANCE"
+                && Storehand.Select.ModifierNames.Type("Medical") == "MEDICAL"
+                && Storehand.Select.ModifierNames.Type("医疗品") == "MEDICAL"
+                && Storehand.Select.ModifierNames.Tag("医疗品") == "MEDICAL"
+                && Storehand.Select.ModifierNames.Tag("赃物") == "STOLEN_TAG"
+                && Storehand.Select.ModifierNames.Type("赃物") == "赃物";
+            Add(suite, same && namesOk
+                ? Ok("S-LOC", "@医疗品#赃物 与原始 ID 匹配一致，件数=" + actual)
+                : No("S-LOC", "名称解析=" + namesOk + " 中文=" + actual + " ID=" + expected));
+
             // S01 roots
             Add(suite, selector.Active && selector.DefaultRoots().Count > 0
                 ? Ok("S01", "roots=" + selector.Roots.Count)

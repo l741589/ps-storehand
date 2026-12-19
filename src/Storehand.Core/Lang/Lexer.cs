@@ -572,6 +572,14 @@ namespace Storehand.Core.Lang
             _result.Diagnostics.Add(Diagnostic.Error(_path, line, column, code, args));
         }
 
+        public static bool IsIdentifier(string value)
+        {
+            if (string.IsNullOrEmpty(value) || !IsIdentStart(value[0])) return false;
+            for (int i = 1; i < value.Length; i++)
+                if (!IsIdentPart(value[i])) return false;
+            return true;
+        }
+
         private static bool IsIdentStart(char c)
         {
             return c == '_' || char.IsLetter(c);

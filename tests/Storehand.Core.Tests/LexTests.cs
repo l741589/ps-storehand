@@ -13,6 +13,19 @@ namespace Storehand.Core.Tests
         public static List<TestCase> Cases()
         {
             var cases = new List<TestCase>();
+            cases.Add(new TestCase
+            {
+                Id = "ModifierIdentifier",
+                Description = "附加名按标识符规则决定是否需要引号",
+                Input = "医疗品 FOOD_2 First Aid 高-级 2A",
+                Body = ctx =>
+                {
+                    foreach (var name in new[] { "医疗品", "FOOD_2", "Café" })
+                        ctx.Equal(true, Lexer.IsIdentifier(name), name);
+                    foreach (var name in new[] { "First Aid", "高-级", "2A", "a#b", "" })
+                        ctx.Equal(false, Lexer.IsIdentifier(name), name);
+                }
+            });
 
             // ---------------------------------------------------------------- P01 词法
 

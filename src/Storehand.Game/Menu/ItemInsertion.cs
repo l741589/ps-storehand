@@ -103,33 +103,33 @@ namespace Storehand.Menu
             if (b == null) return;
             b.OnClose(CloseDialog);
             var cores = new List<string> { "`" + item.uniqueId + "`", "`" + item.identifier + "`" };
-            var labels = new List<string> { "UID  " + cores[0], (zh ? "内部名  " : "Internal  ") + cores[1] };
             bool renamed = GeneralHelper.HasCustomName(item);
             string name = renamed ? item.GetDisplayName(true) : language.Display("item", item.identifier);
             if (renamed || name != item.identifier)
             {
                 cores.Add(QuoteName(name));
-                labels.Add((renamed ? (zh ? "用户改名  " : "Custom  ") : (zh ? "本地化名  " : "Localized  ")) + name);
             }
+            var labels = new List<string>(cores) { zh ? "（无）" : "(none)" };
+            cores.Add("");
             int core = 0;
             b.AddLabel(zh ? "核心名（单选）" : "Core name", "core_label");
             b.AddDropdown(labels, 0, i => core = i, "core");
             b.AddLabel(zh ? "附加名（多选）" : "Modifiers (optional)", "mods");
             b.BeginScroll(282);
             var parts = new List<string>();
-            void Option(string prefix, string value, bool localized)
+            void Option(string prefix, string value)
             {
                 int index = parts.Count;
                 parts.Add("");
-                string token = prefix + (localized ? QuoteName(value) : value);
-                b.AddToggle((localized ? (zh ? "本地化名  " : "Localized  ") : (zh ? "原名  " : "Original  ")) + token,
+                string token = prefix + (Lexer.IsIdentifier(value) ? value : QuoteName(value));
+                b.AddToggle(token,
                     false, on => parts[index] = on ? token : "", "part" + index);
             }
             void Add(string prefix, string domain, string id)
             {
-                Option(prefix, id, false);
+                Option(prefix, id);
                 string translated = language.Display(domain, id);
-                if (translated != id) Option(prefix, translated, true);
+                if (translated != id) Option(prefix, translated);
             }
             if (item.itemTypes != null)
                 foreach (string type in item.itemTypes) Add("@", "storehand/itemType", type);
@@ -145,6 +145,7 @@ namespace Storehand.Menu
                 CloseDialog();
                 var input = _editor.input;
                 string token = cores[core] + string.Concat(parts);
+                if (token.Length == 0) return;
                 input.text = input.text.Insert(_caret, token);
                 _caret += token.Length;
                 _restoreCaret = true;

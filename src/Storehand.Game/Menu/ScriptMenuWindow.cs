@@ -13,7 +13,7 @@ namespace Storehand.Menu
     /// Script manager built on the game's own CustomUI framework (CustomUIManager /
     /// CustomUIBuilder), so the window uses the native paper/meta style.
     /// </summary>
-    public sealed class ScriptMenuWindow
+    public sealed partial class ScriptMenuWindow
     {
         private const string WindowId = "storehand.script_manager";
         private const string DialogId = "storehand.script_manager.dialog";
@@ -152,6 +152,7 @@ namespace Storehand.Menu
         public void Tick()
         {
             if (!_open) return;
+            if (TickInsertion()) return;
             if (_scrollFixFrames > 0 && _editor != null && _editor.input != null && !_editor.input.isFocused)
             {
                 ScrollEditorToTop();
@@ -405,6 +406,8 @@ namespace Storehand.Menu
             b.End();
 
             b.AddInput("", _draft ?? "", null, "editor", OnEditorChanged);
+            _caret = -1;
+            _restoreCaret = false;
             _editor = b.Last;
             if (_editor != null && _editor.input != null)
             {
@@ -444,6 +447,8 @@ namespace Storehand.Menu
             b.AddSpace(EditorToToolbarSpace);
             b.BeginRow(ToolbarSpacing, TextAnchor.MiddleLeft);
             b.AddButton(MenuText.Test, TestCurrent, "test");
+            SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
+            b.AddButton(MenuText.Chinese ? "插入物品" : "Insert item", BeginInsertion, "insert_item");
             SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
             b.AddFlexibleSpace();
             b.AddButton(ToggleLabel(), ToggleCurrent, "toggle_disabled");
@@ -823,6 +828,11 @@ namespace Storehand.Menu
             if (_dialog == null) return;
             CustomUIWindow dialog = _dialog;
             _dialog = null;
+            if (_inserting)
+            {
+                _inserting = _picking = false;
+                _window?.Show();
+            }
             _nameInput = null;
             try { dialog.Close(); }
             catch (Exception e) { ShLog.Warn("menu dialog close: " + e.Message); }

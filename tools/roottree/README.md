@@ -1,6 +1,6 @@
 # roottree — 根 / 容器 / 标签页 / 物品完整导出
 
-一个**不需要 agent**的命令行工具：连接游戏内的 ModDevBridge MCP，导出当前存档的
+一个**不需要 agent**的命令行工具：连接游戏内的 PS Bridge Lite MCP，导出当前存档的
 根 → 容器 → 标签页（tab）→ 物品完整树。
 
 - 每个**物品实例**一行，不按 itemId 折叠；
@@ -12,31 +12,31 @@
 
 1. `python` 3.8+ 在 PATH 中，或用本目录的 `roottree.cmd`（会自动找 `py -3` / `python` / DSH 自带 Python）。
 2. 游戏已启动；
-3. MOD 管理界面里启用 **用 AI 开发 MOD / ModDevBridge**；
+3. MOD 管理界面里启用 **PS Bridge Lite**；
 4. 已经**载入存档**（桥接 `ready=true`，主菜单不算）；
-5. `ModDevBridgeNext` 的 MCP 端口可访问（默认 `127.0.0.1:18774`）。
+5. `PSBridgeLite` 的 MCP 端口可访问（默认 `127.0.0.1:18775`）。
 
 工具只读，不会存档、不会移动物品。
 
 ## 用法
 
-在仓库根目录或任意目录：
+在线导出请显式指定 `--url`。当前脚本的自动发现仍指向旧桥。以下命令在仓库根目录执行。
 
 ```bat
-tools\roottree\roottree.cmd
+tools\roottree\roottree.cmd --url http://127.0.0.1:18775/mcp
 
-tools\roottree\roottree.cmd --out D:\dump\roottree
-tools\roottree\roottree.cmd --root inv --root doc
-tools\roottree\roottree.cmd --format tree
-tools\roottree\roottree.cmd --with-tags
-tools\roottree\roottree.cmd --url http://127.0.0.1:18774/mcp
+tools\roottree\roottree.cmd --url http://127.0.0.1:18775/mcp --out D:\dump\roottree
+tools\roottree\roottree.cmd --url http://127.0.0.1:18775/mcp --root inv --root doc
+tools\roottree\roottree.cmd --url http://127.0.0.1:18775/mcp --format tree
+tools\roottree\roottree.cmd --url http://127.0.0.1:18775/mcp --with-tags
+
 ```
 
 直接运行 Python：
 
 ```bat
 python tools\roottree\roottree.py --help
-python tools\roottree\roottree.py --out .\out
+python tools\roottree\roottree.py --url http://127.0.0.1:18775/mcp --out .\out
 ```
 
 ## 输出（默认 `./roottree-out`）
@@ -75,7 +75,7 @@ Storehand 的 **dev build** 里有一个只读的 `GraphDump`（玩家构建不�
 5. 生成 `Mods\Storehand\graphdump.json`，然后：
 
 ```bat
-tools\roottree\roottree.cmd --graph-json "D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\graphdump.json" --out .\exact-out
+tools\roottree\roottree.cmd --url http://127.0.0.1:18775/mcp --graph-json "D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Mods\Storehand\graphdump.json" --out .\exact-out
 ```
 
 这个模式按真实的 `GameInventory → MachineryPanelRow → MachineryTabs → MachineryIntake` 层级输出，
@@ -155,9 +155,9 @@ vending_machine, vending_fountain
 
 | 现象 | 处理 |
 |---|---|
-| `无法连接 http://127.0.0.1:18774/mcp` | 游戏没开 / ModDevBridge 没启用；或端口变了，见下 |
+| `无法连接 http://127.0.0.1:18775/mcp` | 游戏没开 / PS Bridge Lite 没启用；或端口变了，见下 |
 | `游戏未就绪（ready=false）` | 先进存档；主菜单不算 |
-| 端口不是 18774 | 读 `%LOCALAPPDATA%\ModDevBridgeNext\.runtime\connection.json` 的 `mcpUrl`，或用 `--url` |
+| 端口不是 18775 | 读 `%LOCALAPPDATA%\PSBridgeLite\.runtime\instances\*.json` ，核对 `diagnosticUrl` 返回的实例 ID 后，将对应的 `mcpUrl` 传给 `--url` |
 | 输出只有空根 | 当前场景确实为空（如打烊时的 front/hidden），或根名不在桥接覆盖范围 |
 | Python 找不到 | 安装 Python 3.8+，或检查本目录 `roottree.cmd` 的 DSH 兜底路径 |
 

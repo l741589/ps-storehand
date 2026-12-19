@@ -121,6 +121,12 @@ ps-storage-task/
 - 构建需要环境变量/属性 `GameManaged` 指向
   `<游戏>\Probably Stolen_Data\Managed`；两个 MOD 工程都从游戏 Managed 目录引用 `mscorlib.dll` / `System*.dll` / `Assembly-CSharp.dll` 等。
 
+### 本地游戏调试
+
+本机使用 [PS Bridge Lite](<D:/Git/dsh/ps-bridge-lite/README.md>)，MCP 地址为 `http://127.0.0.1:18775/mcp`。无需启用工坊原版。先查 `get_game_status` 确认 `edition=lite`，进入存档后核对 `ready`、存档槽和 `worldId`。菜单可用 `query_ui`，模拟点击和拖动仅适用于已加载店内的 `StoreUI` 面板。
+
+[roottree](tools/roottree/README.md) 在线导出需显式指定本地桥地址。Lite 的 `query_probes` 仅查询示例，不能动态执行探针或热重载 MOD。
+
 ### 命令
 
 ```powershell

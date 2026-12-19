@@ -130,6 +130,19 @@ namespace Storehand.Scripts
                         && key.EndsWith("_name", StringComparison.Ordinal))
                         names.Index("item").Add(key.Substring(5, key.Length - 10), entry.LocalizedValue);
                 }
+            foreach (var pair in Properties("storehand", "featureCategory.keys"))
+                names.Index("featureCategory").Add(pair.Key, Text("Mechanic", pair.Value));
+            foreach (var pair in Properties("storehand", "condition.keys"))
+            {
+                int split = pair.Key.IndexOf('.');
+                if (split < 1) continue;
+                string category = pair.Key.Substring(0, split);
+                string id = pair.Key.Substring(split + 1);
+                names.Index("condition/" + category).Add(id, Text("Mechanic", pair.Value));
+                // Water grades use the current locale's display string as their native ID.
+                if (category == "CATEGORY_WATER_PURITY")
+                    names.Index("waterId").Add(id, LocHelper.GetLocalizedMechanic(pair.Value));
+            }
             var featureKeys = Properties("storehand", "itemFeature.keys");
             foreach (var pair in featureKeys.OrderBy(p => p.Key, StringComparer.Ordinal))
             {

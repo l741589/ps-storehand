@@ -1,6 +1,6 @@
 # 脚本语言声明与字段本地化
 
-本文记录当前实现和改造建议。目标规则见 [脚本规范 §5.5](SCRIPT_SPEC.md#L301)，字段扩展接口见 [Provider 规范](PROVIDER_SPEC.md)。第 3、4 节保留改造前的行为记录，实际入口为 ScriptLoader 和 ScriptBinder。
+本文记录当前实现和改造建议。目标规则见 [脚本规范 §5.5](SCRIPT_SPEC.md#55-文件语言声明跨语言分享)，字段扩展接口见 [Provider 规范](PROVIDER_SPEC.md)。第 3、4 节保留改造前的行为记录，实际入口为 ScriptLoader 和 ScriptBinder。
 
 内置字段译名与值词表的实际范围见[游戏译名探测报告](FIELD_I18N_AUDIT.md)。本文示例用来说明绑定流程。
 

@@ -4,9 +4,24 @@ using Storehand.Core.Lang;
 using Storehand.Game;
 using Storehand.Scripts;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using TMPro;
+using System.Linq;
 
 namespace Storehand.Menu
 {
+    internal sealed class InsertPreview : MonoBehaviour, IPointerClickHandler
+    {
+        internal Action<int> Remove;
+        public void OnPointerClick(PointerEventData e)
+        {
+            if (e.button != PointerEventData.InputButton.Right) return;
+            var label = GetComponent<TMP_Text>();
+            int i = TMP_TextUtilities.FindIntersectingCharacter(label, e.position, e.pressEventCamera, true);
+            if (i >= 0) Remove?.Invoke(label.textInfo.characterInfo[i].index);
+        }
+    }
+
     // The hint is destroyed at frame end, after the selection click has been dispatched.
     internal sealed class ItemPickInputGuard : MonoBehaviour
     {
@@ -94,57 +109,252 @@ namespace Storehand.Menu
             "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"")
                 .Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t") + "\"";
 
+        private static string FeatureName(string text) =>
+            Lexer.IsIdentifier(text) && !text.Equals("true", StringComparison.OrdinalIgnoreCase) &&
+            !text.Equals("false", StringComparison.OrdinalIgnoreCase) ? text : QuoteName(text);
+
+        internal static IEnumerable<string> FeatureOptions(GameItem item, IEnumerable<ItemFeature> features,
+            ScriptLanguage language, bool internalNames = false)
+        {
+            if (features == null) yield break;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            bool native = language.Primary == ScriptTranslations.Code(ModHelper.GetCurrentLocale());
+            foreach (var feature in features)
+            {
+                if (!ItemQuery.Visible(item, feature)) continue;
+                var key = feature.category;
+                string category = internalNames ? key : language.Display("featureCategory", key);
+                if (language.Resolve("featureCategory", category) != key) category = key;
+                string value;
+                if (feature.useCondition)
+                {
+                    var condition = feature.GetCurrentItemCondition();
+                    string id = ItemQuery.ConditionId(language, condition);
+                    value = internalNames ? id : language.Display("condition/" + key, id);
+                    if (!internalNames && native && value == id && !string.IsNullOrWhiteSpace(condition.display))
+                        value = condition.display;
+                }
+                else
+                {
+                    // Free-form feature text is only available in the game's locale.
+                    if (internalNames || !native) continue;
+                    value = feature.GetBaseCurrentDisplay();
+                }
+                if (string.IsNullOrWhiteSpace(value)) continue;
+                string expression = "feature." + FeatureName(category) + "=" + FeatureName(value);
+                if (seen.Add(expression)) yield return expression;
+            }
+        }
+
+        internal static string InsertToken(string core, List<string> parts, List<string> filters)
+        {
+            string token = core + string.Concat(parts);
+            string predicates = string.Join(",", filters.FindAll(s => !string.IsNullOrEmpty(s)));
+            return predicates.Length == 0 ? token : token + "[" + predicates + "]";
+        }
+
+        internal static IEnumerable<string> EnabledTagKeys(IEnumerable<KeyValuePair<string, TagState>> tags)
+        {
+            if (tags == null) yield break;
+            foreach (var pair in tags)
+                if (pair.Value != null && pair.Value.valueEnabled) yield return pair.Key;
+        }
+
+        internal sealed class InsertChoice
+        {
+            internal int Page;
+            internal string Token;
+            internal bool Filter;
+            internal bool Selected;
+            internal CustomUIElement Element;
+        }
+
+        internal sealed class InsertSelection
+        {
+            internal readonly List<InsertChoice> Options = new List<InsertChoice>();
+            internal string Core;
+            internal int Count(int page) => Options.Count(o => o.Page == page && o.Selected);
+
+            internal string Render() => InsertToken(Core ?? "",
+                Options.Where(o => o.Selected && !o.Filter).Select(o => o.Token).ToList(),
+                Options.Where(o => o.Selected && o.Filter).Select(o => o.Token).ToList());
+
+            internal void RemoveAt(int position)
+            {
+                int offset = Core?.Length ?? 0;
+                if (position < offset) { Core = null; return; }
+                foreach (var option in Options.Where(o => o.Selected).OrderBy(o => o.Filter))
+                {
+                    if (option.Filter) offset++; // opening bracket or comma
+                    if (position >= offset && position < offset + option.Token.Length)
+                    {
+                        option.Selected = false;
+                        return;
+                    }
+                    offset += option.Token.Length;
+                }
+            }
+        }
+
         private void ShowItemOptions(GameItem item)
         {
-            bool zh = MenuText.Chinese;
             var file = Parser.Parse(_editor.input.text, CurrentName());
-            var language = new ScriptTranslations(ProviderRuntime.Registry).For(file);
-            var b = NewWindow(DialogId + ".item", zh ? "插入物品" : "Insert item", 600, 540);
+            ShowItemOptions(item, new ScriptTranslations(ProviderRuntime.Registry).For(file));
+        }
+
+#if STOREHAND_DEV_BUILD
+        internal bool ProbeOptions(GameItem item, ScriptLanguage language)
+        {
+            Open();
+            try
+            {
+                ShowItemOptions(item, language);
+                var picker = _dialog.Get("language").dropdown;
+                var preview = _dialog.Get("preview").text;
+                var core = _dialog.Get("core").dropdown;
+                var labels = core.options.Select(o => o.text).ToArray();
+                if (picker.value != 1 || picker.options.Count != 4 || !picker.options[0].text.EndsWith("(0)")) return false;
+                foreach (var page in language.Pages())
+                {
+                    string name = page.Display("item", item.identifier);
+                    if (name == item.identifier || !labels.Contains(QuoteName(name))) return false;
+                }
+                core.value = 2;
+                picker.value = 0;
+                var first = _dialog.Get("option0").toggle;
+                first.isOn = true;
+                string selected = preview.text;
+                picker.value = 2;
+                if (first.gameObject.activeInHierarchy || preview.text != selected ||
+                    !picker.options[0].text.EndsWith("(1)") || core.value != 2 ||
+                    !labels.SequenceEqual(core.options.Select(o => o.text))) return false;
+                Canvas.ForceUpdateCanvases();
+                preview.ForceMeshUpdate();
+                var last = preview.textInfo.characterInfo[preview.textInfo.characterCount - 1];
+                var click = new PointerEventData(EventSystem.current)
+                {
+                    position = RectTransformUtility.WorldToScreenPoint(null,
+                        preview.transform.TransformPoint((last.bottomLeft + last.topRight) * 0.5f)),
+                    button = PointerEventData.InputButton.Left
+                };
+                var handler = preview.GetComponent<InsertPreview>();
+                handler.OnPointerClick(click);
+                if (preview.text != selected) return false;
+                click.button = PointerEventData.InputButton.Right;
+                handler.OnPointerClick(click);
+                picker.value = 0;
+                return !first.isOn && preview.text == labels[2] && picker.options.All(o => o.text.EndsWith("(0)"));
+            }
+            finally { AttemptClose(); }
+        }
+#endif
+
+        private void ShowItemOptions(GameItem item, ScriptLanguage language)
+        {
+            bool zh = MenuText.Chinese;
+            var pages = language.Pages().ToList();
+            var names = new List<string> { zh ? "内部名" : "Internal IDs" };
+            names.AddRange(pages.Select(p => p.Primary == "zh" ? "中文" : p.Primary == "en" ? "English" : p.Primary == "ja" ? "日本語" : p.Primary));
+            var b = NewWindow(DialogId + ".item", zh ? "插入物品" : "Insert item", 700, 590);
             if (b == null) return;
             b.OnClose(CloseDialog);
+            var selection = new InsertSelection();
             var cores = new List<string> { "`" + item.uniqueId + "`", "`" + item.identifier + "`" };
-            bool renamed = GeneralHelper.HasCustomName(item);
-            string name = renamed ? item.GetDisplayName(true) : language.Display("item", item.identifier);
-            if (renamed || name != item.identifier)
+            // A custom name overrides all localized names in Selector.DisplayMatches.
+            if (GeneralHelper.HasCustomName(item)) cores.Add(QuoteName(item.GetDisplayName(true)));
+            else
             {
-                cores.Add(QuoteName(name));
+                foreach (var page in pages)
+                {
+                    string name = page.Display("item", item.identifier);
+                    if (name != item.identifier && !cores.Contains(QuoteName(name))) cores.Add(QuoteName(name));
+                }
             }
-            var labels = new List<string>(cores) { zh ? "（无）" : "(none)" };
-            cores.Add("");
-            int core = 0;
-            b.AddLabel(zh ? "核心名（单选）" : "Core name", "core_label");
-            b.AddDropdown(labels, 0, i => core = i, "core");
-            b.AddLabel(zh ? "附加名（多选）" : "Modifiers (optional)", "mods");
-            b.BeginScroll(282);
-            var parts = new List<string>();
-            void Option(string prefix, string value)
-            {
-                int index = parts.Count;
-                parts.Add("");
-                string token = prefix + (Lexer.IsIdentifier(value) ? value : QuoteName(value));
-                b.AddToggle(token,
-                    false, on => parts[index] = on ? token : "", "part" + index);
-            }
-            void Add(string prefix, string domain, string id)
-            {
-                Option(prefix, id);
-                string translated = language.Display(domain, id);
-                if (translated != id) Option(prefix, translated);
-            }
-            if (item.itemTypes != null)
-                foreach (string type in item.itemTypes) Add("@", "storehand/itemType", type);
-            var state = item.modifiedState ?? item.state;
-            if (state?.dict != null)
-                foreach (var pair in state.dict)
-                    if (pair.Value != null && pair.Value.valueEnabled) Add("#", "storehand/itemTag", pair.Key);
+            selection.Core = cores[0];
+            cores.Add(null);
+            int active = 1;
+            string none = zh ? "（无）" : "(none)";
+            const float coreWidth = 425, languageWidth = 195;
+            b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleLeft);
+            b.AddLabel(zh ? "核心名（单选）" : "Core name (single choice)", "coreTitle");
+            b.Last.SetFixedWidth(coreWidth);
+            b.AddLabel(zh ? "附加名语言" : "Modifier language", "languageTitle");
+            b.Last.SetFixedWidth(languageWidth);
             b.End();
+            b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleLeft);
+            b.AddDropdown(cores.Select(c => c ?? none).ToList(), 0, null, "core");
+            var corePicker = b.Last.dropdown;
+            b.Last.SetFixedWidth(coreWidth);
+            b.AddDropdown(names, active, null, "language");
+            var picker = b.Last.dropdown;
+            b.Last.SetFixedWidth(languageWidth);
+            b.End();
+            b.AddLabel(zh ? "附加名（多选）" : "Modifiers (optional)", "mods");
+            b.BeginScroll(240);
+            var state = item.modifiedState ?? item.state;
+            var enabled = EnabledTagKeys(state?.dict).ToList();
+            for (int page = 0; page < names.Count; page++)
+            {
+                var lang = page == 0 ? language : pages[page - 1];
+                void Add(string prefix, string domain, string id)
+                {
+                    string value = page == 0 ? id : lang.Display(domain, id);
+                    if (page != 0 && value == id) return;
+                    selection.Options.Add(new InsertChoice { Page = page,
+                        Token = prefix + (Lexer.IsIdentifier(value) ? value : QuoteName(value)) });
+                }
+                if (item.itemTypes != null)
+                    foreach (string type in item.itemTypes) Add("@", "storehand/itemType", type);
+                foreach (string key in enabled) Add("#", "storehand/itemTag", key);
+                foreach (string expr in FeatureOptions(item, item.itemFeatures, lang, page == 0))
+                    selection.Options.Add(new InsertChoice { Page = page, Filter = true, Token = expr });
+            }
+            int index = 0;
+            foreach (var option in selection.Options)
+            {
+                b.AddToggle(option.Filter ? "[" + option.Token + "]" : option.Token, false, null, "option" + index++);
+                option.Element = b.Last;
+            }
+            b.End();
+            b.AddLabel(zh ? "插入预览（右键点击取消选择）" : "Preview (right-click a term to remove it)", "previewTitle");
+            b.BeginScroll(92);
+            var preview = b.AddLabel("", "preview").Last;
+            preview.text.richText = false;
+            preview.text.raycastTarget = true;
+            preview.text.enableWordWrapping = true;
+            preview.text.enableAutoSizing = false;
+            preview.text.alignment = TextAlignmentOptions.TopLeft;
+            preview.text.overflowMode = TextOverflowModes.Overflow;
+            preview.SetFlexible(1f, 0f);
+            EnsureLayout(preview.root).preferredWidth = 0;
+            b.End();
+
+            void Refresh()
+            {
+                for (int i = 0; i < names.Count; i++)
+                    picker.options[i].text = names[i] + " (" + selection.Count(i) + ")";
+                picker.RefreshShownValue();
+                corePicker.SetValueWithoutNotify(cores.IndexOf(selection.Core));
+                foreach (var o in selection.Options)
+                {
+                    o.Element.root.SetActive(o.Page == active);
+                    o.Element.toggle.SetIsOnWithoutNotify(o.Selected);
+                }
+                preview.text.text = selection.Render();
+            }
+
+            picker.onValueChanged.AddListener(i => { active = i; Refresh(); });
+            corePicker.onValueChanged.AddListener(i => { selection.Core = cores[i]; Refresh(); });
+            foreach (var o in selection.Options)
+                o.Element.toggle.onValueChanged.AddListener(on => { o.Selected = on; Refresh(); });
+            preview.text.gameObject.AddComponent<InsertPreview>().Remove = i => { selection.RemoveAt(i); Refresh(); };
             b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
             b.AddButton(zh ? "插入" : "Insert", () =>
             {
                 CloseDialog();
                 var input = _editor.input;
-                string token = cores[core] + string.Concat(parts);
+                string token = selection.Render();
                 if (token.Length == 0) return;
                 input.text = input.text.Insert(_caret, token);
                 _caret += token.Length;
@@ -158,6 +368,7 @@ namespace Storehand.Menu
             _dialog = b.Show();
             _inserting = true;
             _window.Hide();
+            Refresh();
         }
     }
 }

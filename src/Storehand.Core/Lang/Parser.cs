@@ -862,9 +862,28 @@ namespace Storehand.Core.Lang
                 return new CondRegexp { Path = path, Pattern = pattern.Text, Line = path.Line, Column = path.Column };
             }
 
-            if (IsKeyword("in"))
+            if (IsKeyword("has") || IsKeyword("not") || IsKeyword("in"))
             {
-                Advance();
+                Membership mode = Membership.In;
+                if (IsKeyword("in")) Advance();
+                else
+                {
+                    bool negate = IsKeyword("not");
+                    if (negate) Advance();
+                    if (!IsKeyword("has")) throw Fail(Current, "parse.field_name_required", Current.Describe());
+                    Advance();
+                    if (!negate && (IsKeyword("any") || IsKeyword("all") || IsKeyword("none")) &&
+                        Peek(1).Kind == TokenKind.LParen)
+                    {
+                        mode = IsKeyword("any") ? Membership.Any : IsKeyword("all") ? Membership.All : Membership.None;
+                        Advance();
+                    }
+                    else
+                    {
+                        return new CondIn { Path = path, Mode = negate ? Membership.None : Membership.Any,
+                            Values = new[] { ParseValue("parse.in_value") }, Line = path.Line, Column = path.Column };
+                    }
+                }
                 Expect(TokenKind.LParen, "parse.in_list");
                 var values = new List<ValueLiteral>();
                 if (Current.Kind != TokenKind.RParen)
@@ -878,7 +897,7 @@ namespace Storehand.Core.Lang
                 }
                 if (values.Count == 0) throw Fail(Current, "parse.in_values_required");
                 Expect(TokenKind.RParen, "parse.in_close");
-                return new CondIn { Path = path, Values = values.ToArray(), Line = path.Line, Column = path.Column };
+                return new CondIn { Path = path, Mode = mode, Values = values.ToArray(), Line = path.Line, Column = path.Column };
             }
 
             return new CondCompare
@@ -927,7 +946,21 @@ namespace Storehand.Core.Lang
                 name = scoped.Text;
                 Advance();
             }
-            return new FieldPath { Scope = scope, Name = name, Line = first.Line, Column = first.Column };
+            var path = new FieldPath { Scope = scope, Name = name, Line = first.Line, Column = first.Column };
+            if (Current.Kind == TokenKind.Dot)
+            {
+                Advance();
+                if (Current.Kind != TokenKind.Identifier && Current.Kind != TokenKind.String)
+                    throw Fail(Current, "parse.field_name_required", Current.Describe());
+                path.Key = Current.Text;
+                Advance();
+                if (Current.Kind == TokenKind.Dot)
+                {
+                    Advance();
+                    path.Member = Expect(TokenKind.Identifier, "parse.field_name_required", Current.Describe()).Text;
+                }
+            }
+            return path;
         }
 
         private ValueLiteral ParseValue(string code, params object[] args)
@@ -935,6 +968,14 @@ namespace Storehand.Core.Lang
             Token token = Current;
             switch (token.Kind)
             {
+                case TokenKind.Minus:
+                    Advance();
+                    Token n = Current;
+                    if (n.Kind != TokenKind.Integer && n.Kind != TokenKind.Decimal) throw Fail(n, code, args);
+                    Advance();
+                    return n.Kind == TokenKind.Integer
+                        ? ValueLiteral.Int(-n.IntegerValue, "-" + n.Text, token.Line, token.Column)
+                        : ValueLiteral.Decimal(-n.NumericValue, "-" + n.Text, token.Line, token.Column);
                 case TokenKind.Integer:
                     Advance();
                     return ValueLiteral.Int(token.IntegerValue, token.Text, token.Line, token.Column);

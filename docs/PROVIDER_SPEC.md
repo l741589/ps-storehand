@@ -4,6 +4,8 @@
 > 它与语言语法分离，面向模组作者与实现者。
 >
 > **配套**：`docs/SCRIPT_SPEC.md` 是语言本体（语法、语义、事件、地址）。
+>
+> 内置 provider 返回的 `Set` 分别保存 TYPE 名、已启用 TAG 键和可见 Feature 类别。带键路径和状态比较由条件求值器处理，见[脚本规范 §8.2.1](SCRIPT_SPEC.md#821-typetag-与-feature)。
 > **状态**：草案，随语言规格同步演进。
 
 ---
@@ -15,7 +17,7 @@
 
 **所有字段统一走 provider**，包括本体自带的：`day` / `cash` / `value` / `tag` / `liquid` / `event.location`……内置字段只是"随 MOD 一起注册的内置 provider"，与第三方 provider 走同一条路径、同一套索引、同一套报错。
 
-唯一不走 provider 的是 `has`：它的宾语是**选择器**而不是值，由解析器直接处理（见 `SCRIPT_SPEC.md` §8.3）。
+字段成员判断 `tag has X` 等从 provider 读取键集合。容器路径上的 `:has(…)` 由选择器处理。显式 `tag.X` 和 Feature 状态属性由条件求值器读取。
 
 ## 2. 模型
 
@@ -101,7 +103,7 @@ public interface IFieldProvider {
 | `Float` | 浮点 | 按 `double` |
 | `Bool` | 布尔 | 只能 `=` / `!=` |
 | `String` | 字符串 | 序数比较；可用 `like` / `regexp` |
-| `Set` | 字符串集合 | `=`/`!=` 是**包含**判断，`in` 是"含任一"，`like`/`regexp` 匹配任一元素；**不能比大小** |
+| `Set` | 字符串集合 | 用 `has`、`not has`、`has any/all/none` 判断成员。内置集合字段的具体比较语义见脚本规范 §8.2.1。 |
 | `Object` | 任意对象 | `Equals`，不能比大小 |
 
 类型不匹配或非法比较（如集合比大小）→ **加载期报错**；运行期取不到值 → 谓词 false + 限流日志，不抛异常。

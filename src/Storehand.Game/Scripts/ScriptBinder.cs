@@ -130,8 +130,10 @@ namespace Storehand.Scripts
             if (path == null) return;
             string catalog;
             bool numeric = false;
+            bool membership = cond is CondIn set && set.Mode != Membership.In;
             if (path.IsEventField)
             {
+                if (membership) { InvalidQuery(path); return; }
                 path.Name = language.Resolve("eventField", path.Name);
                 if (path.Name != "location") return;
                 catalog = "location";
@@ -154,6 +156,31 @@ namespace Storehand.Scripts
                 catalog = definition?.ValueCatalog;
                 numeric = definition?.Kind == FieldKind.Int;
                 path.Name = key.Substring(key.IndexOf(':') + 1);
+                bool feature = catalog == "storehand/itemFeature";
+                bool tag = catalog == "storehand/itemTag";
+                if (membership)
+                {
+                    if (definition?.Kind != FieldKind.Set || path.Key != null ||
+                        Array.Exists(((CondIn)cond).Values, v => v.Kind != ValueKind.String && v.Kind != ValueKind.Identifier))
+                    {
+                        InvalidQuery(path);
+                        return;
+                    }
+                    if (feature) catalog = "featureCategory";
+                }
+                else if (feature || (tag && path.Key != null))
+                {
+                    if (!Storehand.Game.ItemQuery.Valid(path, cond)) { InvalidQuery(path); return; }
+                    path.Language = language;
+                    if (path.Key != null)
+                        path.Key = language.Resolve(feature ? "featureCategory" : catalog, path.Key);
+                    return;
+                }
+                else if (path.Key != null || tag || catalog == "storehand/itemType")
+                {
+                    InvalidQuery(path);
+                    return;
+                }
             }
             if (catalog == null) return;
             if (cond is CondCompare compare && (compare.Op == CompareOp.Equal || compare.Op == CompareOp.NotEqual))
@@ -161,6 +188,9 @@ namespace Storehand.Scripts
             if (cond is CondIn list)
                 for (int i = 0; i < list.Values.Length; i++) list.Values[i] = Literal(list.Values[i], catalog, numeric);
         }
+
+        private void InvalidQuery(FieldPath path) =>
+            file.Diagnostics.Add(Diagnostic.Error(file.Path, path.Line, path.Column, "compile.item_query", path.Text));
 
         private ValueLiteral Literal(ValueLiteral v, string catalog, bool numeric)
         {

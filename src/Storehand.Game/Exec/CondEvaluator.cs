@@ -12,7 +12,7 @@ namespace Storehand.Game
     /// runtime executor; kept separate from execution so the interpreter has no dependency on
     /// the old block executor.
     /// </summary>
-    internal sealed class CondEvaluator
+    internal sealed partial class CondEvaluator
     {
         private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
         private readonly FieldRegistry _fields;
@@ -92,6 +92,13 @@ namespace Storehand.Game
 
             var not = cond as CondNot;
             if (not != null) return !Eval(not.Inner, in ctx);
+
+            var path = (cond as CondCompare)?.Path ?? (cond as CondIn)?.Path ??
+                (cond as CondLike)?.Path ?? (cond as CondRegexp)?.Path;
+            if (cond is CondIn membership && membership.Mode != Membership.In)
+                return EvalMembership(membership, in ctx);
+            if (path != null && (path.Key != null || (path.Name == "feature" && path.Language != null)))
+                return EvalQuery(cond, path, ctx.Item ?? ctx.Container);
 
             var cmp = cond as CondCompare;
             if (cmp != null) return EvalCompare(cmp, in ctx);

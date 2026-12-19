@@ -220,12 +220,17 @@ cond       = andExpr {"or" andExpr} ;
 andExpr    = unary {("and" | ",") unary} ;
 unary      = "not" unary | "(" cond ")" | predicate ;
 predicate  = field [op value | ("like" | "regexp") STRING
-                   | "in" "(" value {"," value} ")"] ;
-field      = "event" "." NAME | [NAME ":"] NAME ;
-value      = INT | DECIMAL | VOLUME | PERCENT | STRING | NAME | "true" | "false" ;
+                   | "in" list | ["not"] "has" key
+                   | "has" ("any" | "all" | "none") "(" key {"," key} ")"] ;
+list       = "(" value {"," value} ")" ;
+field      = "event" "." NAME | [NAME ":"] NAME ["." key ["." NAME]] ;
+key        = NAME | STRING ;
+value      = ["-"] (INT | DECIMAL) | VOLUME | PERCENT | STRING | NAME | "true" | "false" ;
 ```
 
-比较谓词先结合，随后依次为 `not`、`and` 或逗号、`or`。裸布尔字段检查其真假。`in` 括号里的逗号分隔值，返回外层条件后逗号恢复 AND。保留十进制数、百分数及不区分大小写的 L、ml、ul 容量单位。字段由提供者声明，模组间同名字段用 `modid:字段` 消歧，不能与 `::栏` 混淆。
+比较谓词先结合，随后依次为 `not`、`and` 或逗号、`or`。裸布尔字段检查其真假。列表括号里的逗号分隔值，返回外层条件后逗号恢复 AND。保留十进制数、百分数及不区分大小写的 L、ml、ul 容量单位。字段由提供者声明，模组间同名字段用 `modid:字段` 消歧，不能与 `::栏` 混淆。
+
+字段成员判断如 `tag has STOLEN_TAG`，容器内容查询仍写作 `:has(…)`。只有 `tag`、`feature` 支持键和属性路径。详见[脚本规范 §8.2.1](SCRIPT_SPEC.md#821-typetag-与-feature)。
 
 ```sql
 take 后台 #BACKPACK_TAG[free>=4, not broken] @食物, 前台 牛奶

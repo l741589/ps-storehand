@@ -162,7 +162,7 @@ namespace Storehand.Providers
                         for (int i = 0; i < item.itemFeatures.Count; i++)
                         {
                             ItemFeature f = item.itemFeatures[i];
-                            if (f != null && f.identifier != null) features.Add(f.identifier);
+                            if (Storehand.Game.ItemQuery.Visible(item, f)) features.Add(f.category);
                         }
                     }
                     value = FieldValue.Set(features);

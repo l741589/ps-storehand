@@ -170,6 +170,10 @@ namespace Storehand.Core.Lang
 
                 switch (c)
                 {
+                    case '-':
+                        AdvanceChar();
+                        AddToken(MakeToken(TokenKind.Minus, "-", start, line, column));
+                        break;
                     case '*':
                         AdvanceChar();
                         AddToken(MakeToken(TokenKind.Star, "*", start, line, column));

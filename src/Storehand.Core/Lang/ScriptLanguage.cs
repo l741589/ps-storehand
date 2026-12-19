@@ -32,6 +32,11 @@ namespace Storehand.Core.Lang
             if (locales.Length == 0) throw new ArgumentException(nameof(ordered));
         }
 
+        public IEnumerable<ScriptLanguage> Pages()
+        {
+            foreach (var locale in locales) yield return new ScriptLanguage(new[] { locale });
+        }
+
         public string Primary => locales[0].Code;
 
         public string Resolve(string domain, string text)
@@ -48,6 +53,15 @@ namespace Storehand.Core.Lang
         }
 
         public string Display(string domain, string id) => locales[0].Index(domain).Display(id);
+        public IEnumerable<string> Labels(string domain, string id)
+        {
+            foreach (var locale in locales)
+            {
+                string label = locale.Index(domain).Display(id);
+                if (label != id) yield return label;
+            }
+        }
+
         public bool Uses(string code) => Array.Exists(locales, l => l.Code == code);
     }
 }

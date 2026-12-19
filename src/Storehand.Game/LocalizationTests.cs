@@ -5,6 +5,7 @@ using System.Linq;
 using Storehand.Core.Fields;
 using Storehand.Core.Lang;
 using Storehand.Providers;
+using Storehand.Menu;
 using Storehand.Scripts;
 using Storehand.Select;
 
@@ -55,9 +56,9 @@ namespace Storehand.Game
                 }
                 void Verify(string id, bool ok, string detail) => Add(suite, ok ? Ok(id, detail) : No(id, detail));
 
-                var zh = Compile("zh", "max by 物品价值 @医疗品#赃物 where 类型 = '医疗品' and 赃物 from 后台");
+                var zh = Compile("zh", "max by 物品价值 @医疗品#赃物 where 类型 has '医疗品' and 赃物 from 后台");
                 var localized = TakeFrom(zh);
-                var en = Compile("en", "max by value @Medical#stolen where type = 'Medical' and stolen from back");
+                var en = Compile("en", "max by value @Medical#stolen where type has 'Medical' and stolen from back");
                 var english = TakeFrom(en);
                 Verify("L01", localized.Sort.Path == "value" && localized.Source.From[0].Name.Text == "back" &&
                     !Compile("en", "* where 是机器").Success && !Compile("zh", "max by tag *").Success &&
@@ -77,6 +78,94 @@ namespace Storehand.Game
                     equal &= !selector.Matches(item, localized.Source.What.Items[0]);
                 }
                 Verify("L02", equal, "zh/en selectors and conditions vs IDs, matches=" + count);
+                Cond Query(string expr) => TakeFrom(Compile("zh", "* where " + expr)).Source.Where;
+                var tag = new TagState("TEST");
+                bool TestTag(string expr)
+                {
+                    Cond test = Query("tag.TEST" + expr);
+                    return CondEvaluator.MatchValues(test, ItemQuery.TagValues(tag, (test as CondCompare)?.Path.Member));
+                }
+                tag.Enable();
+                Verify("Q01", TestTag(" = 0") && TestTag(" = false") && TestTag(" = ''") &&
+                    !TestTag(" = true"), "all defaults");
+                tag.SetString("EMPTY");
+                Verify("Q02", !TestTag(" = 0") && !TestTag(" < 1") && !TestTag(" = false") &&
+                    TestTag(".valueInt = 0") && TestTag(" like 'EM%'") && TestTag(" regexp 'EM.*'"), "cross-type defaults");
+                tag.SetInt(5).SetBool(true);
+                Verify("Q03", TestTag(" = 5") && TestTag(" = true") && TestTag(" = EMPTY") &&
+                    !TestTag(" = '5'") && !TestTag(" = 1") && !TestTag(" != 5") && TestTag(" != 4") &&
+                    TestTag(" in (4,5)") && !TestTag(" < 3"), "multi-value comparisons");
+                tag.Disable();
+                Verify("Q04", !TestTag(" != 4") && TestTag(".valueEnabled = false"), "disabled");
+                var sample = items.First();
+                var bad = new[] { "tag = A", "type in (A,B)", "type.X = 1", "tag.X.bad = 1",
+                    "feature.X.realCondition = X", "feature.X.display > 0", "value has X" };
+                Verify("Q05", bad.All(x => !Compile("zh", "* where " + x).Success), "invalid query rejection");
+                var fixture = new ItemFeature("CATEGORY_GENUINE_INJECTOR");
+                fixture.SetConditions(ItemConditionList.CreateGenuineInjector(), ItemConditionList.CreateExpiredInjector());
+                bool Feature(string expr)
+                {
+                    var c = (CondCompare)Query("feature" + expr);
+                    return CondEvaluator.MatchValues(c, ItemQuery.FeatureValues(sample, c.Path, new[] { fixture }));
+                }
+                Verify("Q06", Feature(".免疫宁真伪 = 正品") && !Feature(" = 已过期") &&
+                    Feature(".CATEGORY_GENUINE_INJECTOR = genuineInjector"), "public condition only");
+                Verify("Q19", ScriptMenuWindow.FeatureOptions(sample, new[] { fixture }, zh.Blocks[0].Language)
+                    .SequenceEqual(new[] { "feature.免疫宁真伪=正品" }), "do not insert the hidden state");
+                // Prevent the native exposure callback from transforming an actual item.
+                fixture.realCondition.onActivateActionId = null;
+                fixture.SetExposed(true);
+                Verify("Q07", Feature(" = 已过期") && !Feature(" = 正品") &&
+                    !Feature(".免疫宁真伪.modValueDisplay = -75") &&
+                    Feature(".免疫宁真伪.modValueDisplay = -50"), "exposed condition");
+                fixture = ItemFeatureList.ShabbyFeature();
+                Verify("Q08", Feature(".破旧.modValue = -75") && Feature(".CATEGORY_SHABBY = 破旧") &&
+                    !Feature(" = 破旧") && !LabelerHelper.IsEditableLabelFeature(fixture), "shabby: explicit category only");
+                fixture = new ItemFeature("CATEGORY_WATER_PURITY");
+                fixture.SetConditions(ItemConditionList.CreatePureWater(), ItemConditionList.CreatePureWater());
+                var water = (CondCompare)TakeFrom(Compile("en", "* where feature.CATEGORY_WATER_PURITY = 'Pure Water'")).Source.Where;
+                Verify("Q10", Feature(".水质纯度 = 纯水") &&
+                    CondEvaluator.MatchValues(water, ItemQuery.FeatureValues(sample, water.Path, new[] { fixture })),
+                    "water in zh/en");
+                var menuFeatures = new[] { fixture, ItemFeatureList.ShabbyFeature(), fixture };
+                var ids = ScriptMenuWindow.FeatureOptions(sample, menuFeatures, zh.Blocks[0].Language, true).ToList();
+                Verify("Q20", ids.SequenceEqual(new[] { "feature.CATEGORY_WATER_PURITY=mech_condition_pure_water",
+                    "feature.CATEGORY_SHABBY=shabby" }) && Compile("zh", ScriptMenuWindow.InsertToken("", new List<string>(), ids)).Success,
+                    string.Join(",", ids));
+                var options = ScriptMenuWindow.FeatureOptions(sample, menuFeatures, zh.Blocks[0].Language).ToList();
+                var combined = ScriptMenuWindow.InsertToken("", new List<string>(), options);
+                Verify("Q15", combined == "[feature.水质纯度=纯水,feature.破旧=破旧]" &&
+                    TakeFrom(Compile("zh", combined)).Source.What.Items[0].Filter is CondAnd, "combined: " + combined);
+                var englishOptions = ScriptMenuWindow.FeatureOptions(sample, new[] { fixture }, water.Path.Language).ToList();
+                var single = ScriptMenuWindow.InsertToken("`123`", new List<string> { "@WATER", "#CONTAINER_TAG" }, englishOptions);
+                Verify("Q16", single.StartsWith("`123`@WATER#CONTAINER_TAG[feature.") &&
+                    single.EndsWith("=\"Pure Water\"]") && Compile("en", single).Success, "single: " + single);
+                var keys = new Dictionary<string, TagState> { { "off", tag }, { "on", new TagState("on").Enable() } };
+                Verify("Q17", ScriptMenuWindow.EnabledTagKeys(keys).SequenceEqual(new[] { "on" }) &&
+                    ScriptMenuWindow.InsertToken("", new List<string>(), new List<string> { "" }) == "", "enabled only, empty selection");
+                fixture.isDisabled = true;
+                Verify("Q18", !ScriptMenuWindow.FeatureOptions(sample, new[] { fixture }, water.Path.Language).Any(),
+                    "no disabled feature");
+                Verify("Q11", !Feature(".水质纯度 = 纯水"), "disabled feature");
+                var missing = Query("tag.MISSING_TEST_TAG != 0");
+                var category = Query("feature has 破旧");
+                Verify("Q12", items.All(i => !evaluator.EvalItem(missing, i) &&
+                    evaluator.EvalItem(category, i) == (i.itemFeatures?.Any(f => f != null &&
+                        f.category == "CATEGORY_SHABBY" && !f.isDisabled && (f.IsExposed() || !f.GetPublicHidden())) ?? false)),
+                    "live category and missing tag");
+                var sets = Query("tag has all (CONTAINER_TAG) and tag has any (CONTAINER_TAG,TEST) " +
+                    "and tag not has TEST and type has none (TEST,UNKNOWN) and tag.CONTAINER_TAG.valueEnabled = true");
+                Verify("Q09", items.Any(i => i.IsTag("CONTAINER_TAG")) &&
+                    items.All(i => evaluator.EvalItem(sets, i) == i.IsTag("CONTAINER_TAG")), "live tags and sets");
+                var numeric = new TagState("TEST");
+                numeric.Enable().SetLong(9007199254740993L).SetDouble(0.125).SetFloat(-1.5f);
+                bool Numeric(string comparison) => CondEvaluator.MatchValues(Query("tag.TEST " + comparison),
+                    ItemQuery.TagValues(numeric, null));
+                Verify("Q13", Numeric("= 9007199254740993") && !Numeric("= 9007199254740992") &&
+                    Numeric("= 0.125") && Numeric("= -1.5"), "integer precision and signed decimals");
+                var compound = Query("tag.CONTAINER_TAG.valueEnabled and tag has none (NO_TAG) and type not has NO_TYPE");
+                Verify("Q14", items.All(i => evaluator.EvalItem(compound, i) == i.IsTag("CONTAINER_TAG")),
+                    "bare bool member and negative membership");
                 var levels = TakeFrom(Compile("zh", "* where 违禁品等级 in ('高级违禁品', '高危级违禁品')"));
                 var raw = TakeFrom(Compile("en", "* where contraband_level in (3, 4)"));
                 Verify("L03", items.All(i => evaluator.EvalItem(levels.Source.Where, i) == evaluator.EvalItem(raw.Source.Where, i))
@@ -135,6 +224,11 @@ namespace Storehand.Game
                 int named = items.Count(i => selector.Matches(i, localName));
                 Verify("L14", named == items.Count(i => i.identifier == "pink_injector" && !GeneralHelper.HasCustomName(i)) &&
                     cn.Resolve("item", "奥克西莫注射器") == "pink_injector", "localized item names=" + named);
+                var multi = Compile("zh, en, ja", "*").Blocks[0].Language;
+                var menuSample = items.First(i => i.itemTypes?.Count > 0 && !GeneralHelper.HasCustomName(i) &&
+                    multi.Pages().All(p => p.Display("item", i.identifier) != i.identifier));
+                Verify("Q21", new ScriptMenuWindow().ProbeOptions(menuSample, multi),
+                    "zh/en/ja core names, independent modifier counts and preview removal");
             }
             catch (Exception ex) { Add(suite, No("L-ERR", ex.ToString())); }
             return suite;

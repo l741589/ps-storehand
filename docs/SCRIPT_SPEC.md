@@ -1,11 +1,11 @@
 # Storehand 脚本语言说明书（v0.41）
 
-> **有效范围（2026-12-18）｜现行 v0.41 语言基线**
+> **阅读指南**｜本文保留 v0.41 规则和迁移记录。标题标有「已过期」的内容只供对照，请勿直接复制示例。
 >
-> 开发版已接入统一选择器。本文继续定义未变更的事件、字段、动作和错误处理契约。§9.1 已更新为同步执行，版本历史中的跨帧预算已废止。
-> 新版选择器以 [SELECTOR_DESIGN.md](SELECTOR_DESIGN.md) 为准。本文 §4、§6–8、§10 及附录中涉及地址与物品分离、背包聚合根、`with`、作用域和排序的旧规则仅供迁移对照。
+> 写新脚本请先看[统一选择器文法](SELECTOR_DESIGN.md#6-语言边界与完整文法)和[迁移对照表](SELECTOR_DESIGN.md#121-从-v041-迁移)。本篇的事件契约见 §8.4–8.5，执行时序见 §9.1。
+> 「部分已过期」只涉及标题或提示点出的规则。TYPE、TAG、Feature 的字段访问和成员判断见 §8.2.1。
 >
-> **状态**：语法与 §10 决策已定稿。v0.41 事件契约（§8.4、附录 A/F）已同步到 Core 事件表、编译诊断、Game 事件派发与自检夹具；v0.40 实测依据仍见 [OUTDOOR_EVENT_PROBE.md](OUTDOOR_EVENT_PROBE.md)。
+> **事件契约**：v0.41 的 §8.4 和附录 A/F 已同步到 Core 事件表、编译诊断、Game 事件派发与自检夹具。v0.40 实测依据见 [OUTDOOR_EVENT_PROBE.md](OUTDOOR_EVENT_PROBE.md)。
 > **日期**：2026-12-15
 > **上一版**：v0.40（根寻址与外出事件实测）
 
@@ -42,18 +42,24 @@
 
 - **`memory`（暂存）**：块执行期间的虚拟地址，`take` 默认写这里，`put` / `take … from memory` 从这里取，`forget` 清空，块结束自动清空。
 
-四个核心概念：
+### 旧版对象分类（已过期）
+
+现行规则用同一套路径选择物品和容器，见[路径与过滤](SELECTOR_DESIGN.md#2-路径与过滤)。
 
 1. **事件**：游戏生命周期节点（开店、关店、起床、入睡……），带**时机**（早期/标准/晚期）。
 2. **地址**：`front`、`fridge`、`fridge freeze`、`#BACKPACK_TAG`——描述"哪个容器"。
 3. **选择器**：`take` / `put` 后面的"什么"，是 `where` 的简写形式，支持中文名（§6.3）。
 4. **条件**：`where`（物品谓词）；容器条件 `with` 与内含物条件 `has` 都是**地址修饰词**（§6.1）。
 
+### 暂存与直接搬运
+
 **关键心智模型**：`take` 从地址里**挑**东西。不写 `to` 时挑进 `memory`（暂存），写了 `to` 就直接搬；`put` 只做"把 `memory` 里的东西放到地址"这一步。挑和放是分开还是合一，由 `to` 决定——这既是 SFM 的习惯，也是"先试展示柜、放不下再进暗格"这种降级链的实现方式。
 
 ## 4. 语法
 
-### 4.1 一份完整脚本（覆盖五个主要场景）
+### 4.1 一份完整脚本（覆盖五个主要场景）（已过期）
+
+> 示例②的冷藏栏改写为 `fridge::chill`。示例④的 `backpack` 现在只指装备的背包。完整示例见[现行场景推演](SELECTOR_DESIGN.md#9-完整场景推演)。
 
 ```
 -- scripts/日常.pssh
@@ -100,19 +106,21 @@ after sleep do
 end
 ```
 
-未写的数量 / 筛选 / 排序 / 落位全部走默认值（§7）。
+未写的数量、筛选、排序和落位按[现行动作规则](SELECTOR_DESIGN.md#8-动作和执行状态)处理。
 
 ### 4.3 结构规则
 
 - 一个文件可含多个块；块的执行顺序 = 文件名（字典序）→ 文件内出现顺序。
 - 块用 `do` 打开、`end` 关闭。
-- **换行、缩进、空白都不参与语法**：一条语句可以折成任意多行，整个块也可以写成一行。
+- 换行和缩进不划分语句。路径中的空格可以表示后代关系，核心词和 `@`、`#` 修饰词必须紧贴。
 - 语句**不需要终结符**。语法是自界定的：每条语句由首关键字唯一确定，子句由子句关键字界定，块由 `end` 收尾（§4.5）。所以不使用分号。
 - `--` 到行尾是注释；字符串里的 `--` 不算注释。
 - 字符串用双引号或单引号，两者含义相同；支持 `\"` `\\` `\n`。
 - 块不命名、没有优先级；日志与报错用 `文件名:行号` 定位。
 
-### 4.4 文法（EBNF）
+### 4.4 文法（EBNF）（已过期）
+
+> 完整替代文法见[统一选择器 §6](SELECTOR_DESIGN.md#6-语言边界与完整文法)。
 
 ```ebnf
 file       := block*
@@ -200,7 +208,7 @@ take 5 max by value contraband
 | 语句开始 | 首关键字是 `take` / `put` / `forget` / `pour` / `within` / `activate` / `toggle` / `unload` / `pin` / `use` 之一 |
 | 语句结束 | 遇到下一个语句首关键字，或 `end` |
 | `take` 内部 | 数量段 `max`/`min by`；短语 `from` → `where` → `to` → `overflow`（每个最多一次，顺序固定）|
-| `put` 内部 | 子句关键字 `where` / `to` / `overflow`（`cell` 属于地址）|
+| `put` 内部 | 子句关键字 `where` / `to` / `overflow`，落位写作 `:cell(…)` |
 | `pour` 内部 | `into` 分隔两个物品引用 |
 | `within` 内部 | `do` … `end` |
 | 块结束 | `end` |
@@ -285,7 +293,7 @@ end
 | `memory` / `暂存` | 暂存地址 | `默认` / `default` | 可达根集合 |
 | `垃圾桶` / `trashbin` | 升级前后的垃圾桶 | | |
 | `and` / `or` / `not` | 逻辑 | `has` | 容器内含 |
-| `with` | 地址条件 | `within` | 作用域块 |
+| `with`（已过期） | 改用 `[条件]` | `within` | 作用域块 |
 | `activate` / `toggle` / `unload` | 物品动作 | `pin` / `use` | 物品动作 |
 | `into` | `pour` 的物品分隔符 | `on` / `off` | `pin` 状态（`on` 也是触发词）|
 
@@ -332,7 +340,9 @@ end
 
 ## 6. 地址与匹配
 
-### 6.1 地址（容器选择器）
+### 6.1 地址（容器选择器）（已过期）
+
+> 容器与物品共用路径语法。`from #BACKPACK_TAG with free >= 4` 改为 `from #BACKPACK_TAG[free >= 4]`，详见[路径与过滤](SELECTOR_DESIGN.md#2-路径与过滤)。
 
 地址 = 核心词 + 修饰词。核心词选"哪个容器"，修饰词逐层收窄，最终可以精确到**某一格**。
 
@@ -384,6 +394,10 @@ from back with free >= 2, front   -- with 只约束 back
 物品 → 标签页(tab) → 栏(panel, 有 role 名) → 格子(slot)
 ```
 
+#### 空格指定栏（已过期）
+
+> 现行写法用 `::`，如 `fridge::chill`。空格表示路径关系。
+
 语言层把标签页和栏**合并成一个概念：栏**。寻址用栏的名字（`role`）或序号：
 
 - `fridge`：所有栏（`take` 合并，`put` 依次找）
@@ -392,9 +406,9 @@ from back with free >= 2, front   -- with 只约束 back
 
 冰箱的两栏在游戏里是 `chill` / `freeze`（本地化键 `mech_fridge_label_chill` / `mech_fridge_label_freeze`）。栏名可以写内部 role（`chill`），也可以写当前语言的本地化名（`冷藏`）。机器根也用空格指定栏，例如 `磁带机 仓库`、`vending_machine inventory`。其他根带栏是加载期错误。机器根取出时不写栏会合并全部有库存的栏，按用户条件和可取出性筛选。放入时不写栏由游戏为每件物品自动选栏。显式指定栏只访问该栏，缺失或无库存的栏直接跳过。
 
-### 6.3 选择器（`take` / `put` 后面的"什么"）
+### 6.3 选择器的核心词与修饰词
 
-选择器是 `where` 的**简写**，由**核心词 + 修饰词**组成，像 CSS 选择器：核心词决定匹配哪一批，修饰词紧跟其后、层层收窄（AND）。
+路径由节点组成。以下只介绍单个节点的核心词和修饰词，完整路径、过滤器和伪类见[统一选择器 §2](SELECTOR_DESIGN.md#2-路径与过滤)。
 
 ```
 <核心词><修饰词>*  [, <核心词><修饰词>*]*
@@ -462,7 +476,7 @@ take "儿童背包"#BACKPACK_TAG from front      -- 显示名 + 标签，同时�
 
 逗号分隔多项 = **OR**。
 
-**取反不做进选择器**：需要"除了某类"就写进 `where`：
+**取反**：可以用 `:not(…)` 排除选择器，也可以在 `where` 中对条件取反：
 
 ```
 take * from front where not contraband
@@ -489,7 +503,7 @@ take * from front where id like "%backpack%"
 | 主菜单、未识别或尚未加载的场景 | 无可达根，静默跳过 |
 
 - `counter` 按后台、前台顺序展开，只使用当前场景可达的部分。重复库存只计一次。
-- `backpack` 先取随行背包内部，再依次扫描当前可达区域的自有背包，包含嵌套背包并去重。
+- **背包聚合（已过期）**。`backpack` 现在只定位装备的背包。查找所有可达背包用 `:root #BACKPACK_TAG`，见[绝对根与装备背包](SELECTOR_DESIGN.md#3-绝对根与装备背包)。
 - `faucet` 与 `drain` 只在店内供 `pour` 使用。
 - 显式地址、通配符、名称和实例编号均受场景约束。不可达的 `within` 跳过整个作用域。
 - 查询与搬运分开。取出前检查所有权、移除锁和物品移除条件，再截断数量。放入前检查目标接收条件与插入锁，指定格也要检查。已锁定或禁止的候选跳过，其他候选继续尝试。
@@ -504,9 +518,13 @@ put to 垃圾桶                     -- 升级前后都指向正确的那个
 
 ## 7. 语句
 
-**介词分界**：`from` 引入物品的来源地址，`with` 是这个地址自己的条件，`where` 永远修饰物品；`use … on …` 里的 `on` 引入第二个物品引用；`take … to …` 里的 `to` 引入目标地址（简写）；`pour … into …` 里的 `into` 引入目标物品。
+现行动作语法见[统一选择器 §6.2](SELECTOR_DESIGN.md#62-语句)。容器条件写作 `[条件]`，路径末尾可用 `where`。
 
-### 7.1 `take`
+### 7.1 `take`（部分已过期）
+
+#### 旧版来源、排序与落位（已过期）
+
+> 默认按分支、层级、局部行列和 UID 排序，见[选择名次与搬运顺序](SELECTOR_DESIGN.md#5-选择名次与搬运顺序)。落位现写作 `to hidden:cell(2 3)`。
 
 ```
 take [数量 [per]] [max|min by <键>] [选择器]
@@ -527,7 +545,7 @@ take [数量 [per]] [max|min by <键>] [选择器]
 
 执行顺序：**筛选 → 按 `max`/`min` 排序 → 取前 N → 逐件处理**。
 
-**目标决定行为**
+#### 目标决定行为
 
 - `to` 省略（或显式 `to memory`）：只登记进 `memory`，不发生真实搬运；
 - `to <真实地址>`：逐件搬；**放不下的留在原处**，不丢弃；
@@ -535,7 +553,7 @@ take [数量 [per]] [max|min by <键>] [选择器]
 
 ```
 take 5 contraband from front to hidden
-take 5 max by value contraband from front to hidden cell 2 3
+take 5 max by value contraband from front to hidden:cell(2 3)
 take 3 min by size * from back
 take 10 * from back                  -- 只进 memory
 take 5 from memory to front          -- 把暂存里的搬到前台
@@ -552,12 +570,12 @@ put [数量 [per]] [max|min by <键>] [选择器] [where <条件>]
     to <地址>[, <地址>]* [overflow skip|stop]
 ```
 
-`put` 是 `take … from memory to <地址>` 的简写：源固定是 `memory`，所以 `within` 不影响它。
+`put` 的来源固定为 `memory`。目标路径仍受 `within` 限制，使用 `:root` 可从绝对根重新定位。
 
 - 放不下的物品**留在 memory**，下一个 `put` 可以接着试；
 - `overflow stop`：遇到第一件放不下就中止本块。
 
-`memory` 里的顺序就是搬运顺序，`put` 不会重排；需要重排就在 `take` 时用 `max`/`min by`。
+未指定排序时，`put` 保持暂存入队顺序。显式 `max by` 或 `min by` 可重新排序。
 
 ### 7.3 `forget`
 
@@ -568,6 +586,10 @@ forget
 清空 `memory`（丢弃其中物品并记日志）。用于切断"上一批没搬完的剩余"和"下一批"之间的粘连（§7.7）。
 
 ### 7.4 `pour`（液体）
+
+#### 旧版物品引用与 `with` 示例（已过期）
+
+> 现行 `pour` 的两端都可使用路径。容器过滤改写为 `#BOTTLE_TAG[liquid = 0]`。
 
 液体没有独立物品，只是「液体容器」物品上的属性。所以 `pour` 的两个操作数都是**物品引用**，不是地址：
 
@@ -589,6 +611,8 @@ after sleep do
     pour 瓶装水 from memory into #BOTTLE_TAG from front with liquid = 0
 end
 ```
+
+#### 液体转移规则
 
 **为什么用 `into` 而不是 `to`**：`to` 在语言里已经专门引入**地址**（`put to <地址>`、`take … to <地址>`）；`pour` 的操作数是物品，用 `to` 会让人分不清"to 后面是地址还是物品"。`into` 只在 `pour` 里出现，语义就是"倒进……里"。
 
@@ -636,7 +660,9 @@ pour 瓶装水 from back into drain             -- 倒掉
 
 这些动词对应右键菜单里**会改变物品状态或位置**的操作。它们直接作用于物品、**不经过 `memory`**、与 `forget` 无关。
 
-**物品引用**：和 `take` 一样，由"选择器 + 来源"组成，所以每个动词都能跨容器取物。
+#### 旧版物品引用（已过期）
+
+> 现行引用按路径匹配。`* #FRIDGE_TAG` 会查找后代，匹配标签本身用 `*#FRIDGE_TAG`。
 
 ```
 [选择器] [from <地址>[, <地址>]*] [where <条件>]
@@ -650,6 +676,8 @@ pin "儿童背包" from inv on
 use water_test_strip from inv on water_bottle from back
 activate 备用电池 from memory
 ```
+
+#### 动作与游戏接口
 
 | 动词 | 游戏调用 | 说明 |
 |---|---|---|
@@ -669,7 +697,9 @@ activate 备用电池 from memory
 
 > `pin` 的状态**必须显式**写 `on` / `off`。不带状态等于"切换"，而切换依赖当前状态——同一份脚本在不同时刻结果不同，违反确定性。
 
-### 7.6 `within` 作用域块
+### 7.6 `within` 作用域块（已过期）
+
+> 来源和相对目标都受范围约束。参见[范围声明](SELECTOR_DESIGN.md#4-from-与-within-共用范围声明)。
 
 `from` 在每个语句里都写会很啰嗦。`within` 给一组语句指定**默认来源地址**：
 
@@ -723,7 +753,9 @@ end
 
 要断开就在两条 `take` 之间写 `forget`。块结束时 `memory` 会自动清空，所以**跨触发不会泄漏**，坑只在块内。
 
-### 7.8 `cell`：地址里的落位
+### 7.8 `cell`：地址里的落位（已过期）
+
+> 改用 `:cell(2 3 rot 90)`，见[条件与落位](SELECTOR_DESIGN.md#条件与落位)。
 
 落位不是语句子句，而是**地址修饰词**（§6.1）：
 
@@ -743,7 +775,7 @@ end
 
 ### 7.9 确定性
 
-- 物品默认按 `uid asc` 排序；规则的执行顺序 = 文件名 → 块出现顺序。
+- 物品按[选择名次与搬运顺序](SELECTOR_DESIGN.md#5-选择名次与搬运顺序)处理。规则按文件名和块出现顺序执行。
 - 同一事件上挂多个块时，按上述顺序依次执行。
 - 块的执行不会递归触发其它块。
 
@@ -759,11 +791,11 @@ end
 
 `when` 里的世界条件同样走 provider（`World` 作用域），每个触发求值一次。`when` **只接受标准 `cond`**（字段比较 + 逻辑运算），不支持 `has`、也不接受地址——想"有货才搬"直接写 `take`，命中 0 件是正常空跑。
 
-### 8.2 字段（`where` / `with`）
+### 8.2 字段与比较符（当前实现）
 
 所有字段都由 **provider** 提供（内置 + 扩展），解析器只认"字段 + 比较符 + 值"，不再内置任何特例。
 
-**Item 作用域**（`where`，以及 `with` 里的容器物品）
+**Item 作用域**（物品及容器物品）
 
 | 字段 | 语义 | 类型 |
 |---|---|---|
@@ -774,13 +806,13 @@ end
 | `size` | 占格数 | 整数 |
 | `depth` | 从搜索根算起的嵌套深度 | 整数 |
 | `category` | 分类（本地化名 → 类型）| 字符串 |
-| `tag` | 标签集合 | 集合 |
+| `tag` | 启用的标签键及其值 | 成员和属性见 §8.2.1 |
 | `type` | 类型集合 | 集合 |
-| `feature` | 特性集合（`ItemFeature.identifier`）| 集合 |
+| `feature` | 可见特性类别及当前状态 | 成员和属性见 §8.2.1 |
 | `stolen` / `contraband` / `owned` / `is_container` / `is_machine` / `broken` / `powered` | 布尔属性 | 布尔 |
 | `contraband_level` | 违禁等级 0–4 | 整数 |
 
-**Container 作用域**（`with`）
+**Container 作用域**（容器条件）
 
 | 字段 | 语义 | 类型 |
 |---|---|---|
@@ -789,7 +821,7 @@ end
 | `kind` | `grid` / `slot` | 字符串 |
 | `depth` | 嵌套深度 | 整数 |
 
-> `with` 先查 Container 作用域，未命中再回退 Item 作用域（容器本身也是物品），所以 `with tag = CONTAINER_TAG` 也成立。
+> 容器条件中的旧 `with` 写法已过期。字段查找顺序见[名称绑定与字段读取](SELECTOR_DESIGN.md#72-名称绑定与字段读取)。
 
 **Liquid 作用域**
 
@@ -801,15 +833,7 @@ end
 
 成分名支持内部名（`WATER`、`HEAVY_METAL`）与中文本地化名（`水`、`重金属`）。
 
-**集合字段的比较**：`tag` / `type` / `feature` 是集合，按"包含"解释。
-
-| 写法 | 语义 |
-|---|---|
-| `tag = STOLEN_TAG` | 含该标签 |
-| `tag != STOLEN_TAG` | 不含 |
-| `tag in (A, B)` | 含任一 |
-| `tag like "…"` / `tag regexp "…"` | 任一元素匹配 |
-| `tag > X` 等 | **加载期报错**（集合不能比大小）|
+**成员判断**：`tag has STOLEN_TAG`、`type has any (FOOD, MEDICAL)`、`feature has 破旧`。旧的集合包含写法已移除，迁移方式见 §8.2.1。
 
 **字段名冲突**：同名字段被多个 provider 声明时，裸名按注册顺序取第一个（加载期记一条警告）；要指定来源就写 `来源ID:字段`，例如 `mymod:mana`。**带前缀的名字永远优先**（§11.1）。
 
@@ -823,13 +847,84 @@ end
 
 | 写法 | 语义 | 例 |
 |---|---|---|
-| `=` `!=` | 标量相等 / 集合包含 | `value = 200`、`tag = STOLEN_TAG` |
+| `=` `!=` | 值相等或不相等 | `value = 200`、`feature = 正品` |
 | `>` `>=` `<` `<=` | 只能用于数值（集合与布尔会加载期报错）| `value >= 200` |
 | `like "…"` | SQL LIKE：`%` 任意串、`_` 单字符；字面量用 `\%` `\_` 转义 | `name like "%背包"` |
 | `regexp "…"` | .NET 正则，整串匹配；实现必须带超时（附录 E）| `id regexp "^kids_.*$"` |
-| `in (…)` | 标量：等于其中之一；集合：含任一 | `type in (FOOD, MEDICAL)` |
+| `in (…)` | 值匹配任一候选 | `feature in (正品, 纯水)` |
 
-### 8.3 `has`：地址修饰词
+#### 8.2.1 TYPE、TAG 与 Feature
+
+以下示例均为 `where` 后的条件，同样可用于物品路径的方括号过滤。
+
+| 字段 | 逻辑模型 | `has` 检查什么 | 如何取值 |
+|---|---|---|---|
+| `type` | 去重的类型名集合 | 是否具有该类型 | 无附加值 |
+| `tag` | 键 → `TagState` | 该键存在且 `valueEnabled` 为真 | `tag.X` 或 `tag.X.valueInt` |
+| `feature` | 按类别查询的可见特性列表 | 是否有该可见类别 | `feature`、`feature.X` 或 `feature.X.modValue` |
+
+**成员判断**。以下五种写法适用于三者。原生添加 TYPE 时也会启用同名 TAG，但单独启用 TAG 不会添加 TYPE，二者分别查询。
+
+| 写法 | 匹配条件 |
+|---|---|
+| `tag has A` | 包含 A |
+| `tag not has A` | 不包含 A |
+| `tag has any (A, B)` | 至少包含 A、B 中的一个 |
+| `tag has all (A, B)` | 同时包含 A 和 B |
+| `tag has none (A, B)` | A 和 B 都不包含 |
+
+`type = FOOD` 改写为 `type has FOOD`，`tag != A` 改写为 `tag not has A`，`type in (A, B)` 改写为 `type has any (A, B)`。标量的 `in` 语义不变。`feature = 正品` 比较可见状态。容器内容查询仍用路径伪类 `:has(…)`。
+
+**TAG 的有效值**。同一个 TAG 可以同时保存多种值。例如游戏会给低等级违禁品的 `CONTRABAND_LEVEL` 同时写入整数 `1` 和字符串 `CONTRABAND_LEVEL_LOW`。以下两种简写都能匹配：
+
+```ini
+tag.CONTRABAND_LEVEL = 1
+tag.CONTRABAND_LEVEL = CONTRABAND_LEVEL_LOW
+```
+
+1. 若 TAG 不存在或未启用，简写比较一律为假，包括 `!=`。检查未启用或缺失用 `tag not has X`。
+2. 只看六个数据字段。`valueInt`、`valueLong`、`valueFloat`、`valueDouble` 的默认值为零，`valueBool` 为 `false`，`valueString` 的 `null` 和空串统一按 `""` 处理。`identifier`、`identifierName`、`valueEnabled` 不参与。
+3. **先跨全部六个字段排除默认值，再按比较类型筛选。** 只要有一个非默认值，就只保留所有非默认值。若全部为默认值，则保留全部默认值。四种数值可跨类型比较，字符串、布尔值和数值互不转换。
+4. 显式路径直接读取指定字段，不排除默认值。例如 `tag.X.valueInt = 0`、`tag.X.valueBool = false`。可用 `tag.X.valueEnabled = false` 检查存在但停用的记录。缺失记录不补默认值。
+
+| 启用的 TAG 内容（未列字段均为默认值） | 简写可匹配 | 简写不匹配 |
+|---|---|---|
+| 全部默认 | `0`、`false`、`""` | `true` |
+| `valueString = "EMPTY"` | `"EMPTY"` | `0`、`false` |
+| `valueInt = 5`，`valueBool = true` | `5`、`true` | `0`、`1`、`"5"`、`""` |
+
+**比较运算符**。对有值的多值查询，按下表判断。显式单值路径按通常的标量比较处理。
+
+| 运算符 | 语义 |
+|---|---|
+| `= x` | 至少一个类型兼容的值等于 x |
+| `!= x` | 对整个等值匹配取反，不能因其中一个值不等就判真 |
+| `>`、`>=`、`<`、`<=` | 至少一个有效数值满足比较。禁止对集合本身比大小 |
+| `in (x, y)` | 至少一个有效值与任一候选值相等 |
+| `like`、`regexp` | 任一有效字符串按 §8.2 的模式规则匹配 |
+
+例如 TAG 同时有 `1` 和 `"LOW"` 时，`tag.X != 1` 为假。只有字符串 `"EMPTY"` 时，`tag.X < 1` 为假，不使用其他字段的默认零值。
+
+**Feature 与 Condition**。原生 `itemFeatures` 是列表，不假设类别唯一。按 `category` 查询，不能拿 `ItemFeature.identifier` 代替类别。例如破旧的类别为 `CATEGORY_SHABBY`，特性标识为 `shabby`。Condition 作为当前状态访问，不另设顶层 `condition`。
+
+| 写法 | 含义 |
+|---|---|
+| `feature has CATEGORY_SHABBY` | 检查可见类别 |
+| `feature.免疫宁真伪 = 正品` | 指定类别，匹配当前可见状态 |
+| `feature.CATEGORY_GENUINE_INJECTOR = genuineInjector` | 上例的内部名写法 |
+| `feature.水质纯度 = 纯水` | 按水质类别匹配，金属锭纯度属于另一类别 |
+| `feature = 纯水` | 省略类别，在候选特性中任一可见状态匹配即成立 |
+| `feature.CATEGORY_SHABBY.modValue = -75` | 读取当前可见 Condition 的指定属性 |
+
+- **可见性优先**。筛选和插入菜单遵循游戏的显示规则，排除禁用和当前隐藏的内容，例如空液体容器上的水质。使用 Condition 时按 `GetCurrentItemCondition()` 取值，未揭露时取伪装状态，揭露后取真实状态。标签打印机修改伪装状态并重置揭露标记。不得通过内部名、属性或菜单绕过可见性检查。
+- **省略类别**。普通标签打印机遍历所有可编辑特性，没有唯一默认项。以可见且满足 `IsEditableLabelFeature()` 的特性为候选，不按列表顺序取第一项。显式指定类别时不要求打印机可编辑。例如破旧不在打印机可编辑列表中，使用 `feature.破旧 = 破旧` 或 `feature.破旧.modValue = -75`。
+- **本地化**。`feature` 和第三段属性名固定不翻译。类别和状态值均支持内部名与玩家看到的名称，可以混写。按 §5.5 的标头语言规则解析，含空格或特殊字符时加引号。类别使用完整显示名，如“免疫宁真伪”和“香烟真伪”。状态名不带 `[标签]` 和价格后缀。部分原生状态标识本身已本地化（如纯水），不能假设它们跨语言稳定。
+- **属性**。支持的字段为 `identifier`、`display`、`modValue`、`modValueDisplay`、`customValue`、`compareValue`。原始 `modValue` 未必等于屏幕上的百分比，例如过期注射器的 `modValue` 为 0，`modValueDisplay` 为 -50。当前不提供合成的 `modifier` 字段。
+- **没有 Condition 时**，可用 `GetBaseCurrentDisplay()` 取得当前显示文本，不虚构 Condition 属性。该类文本仅在脚本语言包含玩家当前语言时参与匹配。
+
+### 8.3 `has`：地址修饰词（已过期）
+
+> 以下为旧地址语法。现行容器查询用 `#BACKPACK_TAG:has(绷带 >= 3)`，字段成员判断见 §8.2.1。
 
 `has` 既不是字段，也不是 `with` 里的谓词，而是**地址的修饰词**：把地址筛成"内含匹配物品"的那些容器。
 
@@ -961,7 +1056,7 @@ end
 | F | 多值 | 支持 `in (…)`，圆括号包住、逗号分隔 |
 | G | 中文 | 不做中文关键字；中文只用于事件/根/栏/物品/类型/标签等**名称** |
 
-### 10.2 本轮结论（H–M）
+### 10.2 决策 H–N（M 已过期）
 
 | # | 问题 | 结论 |
 |---|---|---|
@@ -970,10 +1065,10 @@ end
 | J | 名字别名 | 事件名与根名共用 `config/aliases/*.properties`；`event.*` / `root.*` 均按 locale 叠加，代码不内置中文别名；附录 F 是随附中文配置的对照示例 |
 | K | 执行时序 | 事件回调内同步完成，逐件复核 |
 | L | 正则超时 | 200ms，可配置 |
-| M | 容器筛选与 `where` 歧义 | 采用下方方案 A，已落入 §6.1 / §7 |
+| M | 容器筛选与 `where` 歧义（已过期） | 旧方案见 §10.3，现行规则见[路径与过滤](SELECTOR_DESIGN.md#2-路径与过滤) |
 | N | 液体搬运 | 新增 `pour`，不设数量、按目标剩余空间转移（§10.4）|
 
-### 10.3 M：容器筛选与 `where` 歧义
+### 10.3 M：容器筛选与 `where` 歧义（已过期）
 
 问题有两层：① 容器本身就是物品，理应能用同样的谓词筛选，`has` 不够；② `where` 到底修饰物品还是地址，读起来有歧义。
 
@@ -1039,7 +1134,11 @@ take 5 contraband having value >= 200 from front where free >= 4
 - `TransferLiquid` 与实测容器用的是两代标签（旧 `LIQUID_CONTAINER_CURRENT/MAX` vs 新 `CAPACITY` + `CURRENT_PART_*`），**必须实测后再决定是直接调用还是自行按成分拆分**。
 - 下水道（`drain`）是否被识别为可倾倒的液体目标，同样需要实测。
 
-## 11. 编译产物（给实现者的约定）
+## 11. 编译产物与字段来源
+
+### 旧版编译模型（已过期）
+
+> 下方 `Addr`、`With` 等只记录旧设计。现行结构见[实现分层与数据流](SELECTOR_DESIGN.md#10-实现分层与数据流)。
 
 ```csharp
 Block {
@@ -1175,7 +1274,7 @@ UseOn    { ItemRef Source; ItemRef Target; }
 
 ### B. 根容器
 
-完整名称表见附录 F，场景和聚合规则见 §6.4。后台、前台、展示柜、暗格和随身库存直接访问网格。文件柜和垃圾桶访问当前家具内部。自动售货机、自动售水机及磁带机支持 §6.2 的栏寻址。内部缓冲区不作为脚本根。
+根名表见附录 F。装备背包和根定位见[统一选择器 §3](SELECTOR_DESIGN.md#3-绝对根与装备背包)。机器栏用 `::` 指定，旧式空格寻址已过期。
 
 ### C. 常用标签（已核实存在）
 
@@ -1195,7 +1294,9 @@ UseOn    { ItemRef Source; ItemRef Target; }
 | `memory`（暂存）| 块执行期间 `take` 写入、`put` 读出的虚拟地址 |
 | 单位 | 物品的最小计数单位；无堆叠时 1 件 = 1 单位 |
 
-### E. 实现时必须再核实
+### E. v0.41 实测清单（部分已过期）
+
+> 保留当时的验证问题，不能据此判断当前功能是否已实现。
 
 | 项 | 为什么 |
 |---|---|
@@ -1268,7 +1369,7 @@ UseOn    { ItemRef Source; ItemRef Target; }
 
 ---
 
-## 变更记录
+## 变更记录（历史版本，含已过期规则）
 
 | 版本 | 日期 | 变更 |
 |---|---|---|

@@ -11,6 +11,7 @@ namespace Storehand.Core.Lang
         Volume,
         Percent,
         Backtick,
+        Minus,
         Star,
         Hash,
         At,

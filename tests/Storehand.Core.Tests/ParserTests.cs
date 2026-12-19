@@ -211,6 +211,20 @@ namespace Storehand.Core.Tests
                     ctx.True(t2.Source.Where is CondIn, "in");
                 }),
 
+                Case("Members", "成员判断、带引号的类别和负数",
+                    "on test do take * where type has FOOD take * where tag not has X " +
+                    "take * where tag has all (A, B) take * where feature.hasName.modValue = -75 " +
+                    "take * where feature.'Water purity' = 'Pure water' end", (ctx, file) =>
+                {
+                    Cond Read(int i) => ((Take)file.Blocks[0].Statements[i]).Source.Where;
+                    ctx.Equal(Membership.Any, ((CondIn)Read(0)).Mode, "has");
+                    ctx.Equal(Membership.None, ((CondIn)Read(1)).Mode, "not has");
+                    ctx.Equal(Membership.All, ((CondIn)Read(2)).Mode, "has all");
+                    ctx.Equal("modValue", ((CondCompare)Read(3)).Path.Member, "member");
+                    ctx.Equal(-75L, ((CondCompare)Read(3)).Value.IntValue, "negative");
+                    ctx.Equal("Water purity", ((CondCompare)Read(4)).Path.Key, "quoted category");
+                }),
+
                 Case("L14", "坏语句只影响自身并给出诊断",
                     "on test do\n take from\n take from back\nend", (ctx, file) =>
                 {

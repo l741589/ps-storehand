@@ -82,6 +82,9 @@ namespace Storehand.Core.Lang
         public string Scope;
         public string Name;
         public bool IsEventField;
+        public string Key;
+        public string Member;
+        public ScriptLanguage Language;
         public int Line;
         public int Column;
 
@@ -90,7 +93,7 @@ namespace Storehand.Core.Lang
             get
             {
                 string prefix = IsEventField ? "event." : (Scope == null ? string.Empty : Scope + ":");
-                return prefix + Name;
+                return prefix + Name + (Key == null ? "" : "." + Key) + (Member == null ? "" : "." + Member);
             }
         }
 
@@ -284,9 +287,12 @@ namespace Storehand.Core.Lang
         public string Pattern;
     }
 
-    /// <summary>`path in (value, ...)`.</summary>
+    /// <summary>In compares candidate values. Any, All and None test set membership.</summary>
+    public enum Membership { In, Any, All, None }
+
     public sealed class CondIn : Cond
     {
+        public Membership Mode;
         public FieldPath Path;
         public ValueLiteral[] Values = new ValueLiteral[0];
     }

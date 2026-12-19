@@ -280,6 +280,7 @@ namespace Storehand.Core.Lang
         public readonly List<Block> Blocks = new List<Block>();
         public readonly List<Storehand.Core.Lang.Diagnostic> Diagnostics = new List<Storehand.Core.Lang.Diagnostic>();
         public bool LanguageDeclared;
+        public bool Disabled;
         public readonly List<string> Languages = new List<string>();
 
         public bool HasErrors

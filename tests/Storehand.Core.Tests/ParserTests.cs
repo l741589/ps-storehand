@@ -12,6 +12,40 @@ namespace Storehand.Core.Tests
         {
             return new[]
             {
+                Case("HDR-01", "禁用脚本只保留 test，包括混合触发器和原生钩子",
+                    "\uFEFF-- lang: zh\n-- disabled: true\nafter close_store, test do forget end\n" +
+                    "on shutter_opened_early do forget end\non test do forget end", (ctx, file) =>
+                {
+                    var result = new Compiler().Compile(file);
+                    ctx.True(file.Disabled && Lexer.IsDisabled(file.Source) && result.Success, "列表与编译一致");
+                    ctx.Equal(1, result.Blocks[0].Hooks.Count, "混合触发器只保留一个");
+                    ctx.True(result.Blocks[0].Hooks.Contains("test"), "混合 test");
+                    ctx.Equal(0, result.Blocks[1].Hooks.Count, "原生事件已屏蔽");
+                    ctx.True(result.Blocks[2].Hooks.Contains("test"), "单独 test");
+                }),
+                Case("HDR-02", "只有文件开头的 disabled: true 才禁用", "after sleep do forget end", (ctx, file) =>
+                {
+                    foreach (var prefix in new[] { "", "--disabled: false", "-- disabled: 1", "-- disabled: true extra", "-- note: disabled: true" })
+                    {
+                        string source = prefix + "\n" + file.Source + "\n-- disabled: true";
+                        var result = new Compiler().Compile(source, "enabled.pssh");
+                        ctx.True(result.Success && !Lexer.IsDisabled(source) && !result.File.Disabled &&
+                            result.Blocks[0].Hooks.Contains("OnWakingUpLate"), prefix);
+                    }
+                    ctx.True(Lexer.IsDisabled("--DISABLED : TRUE\n--lang: en\n" + file.Source), "忽略大小写");
+                }),
+                Case("HDR-03", "启用删除整行，禁用插入首行或仅替换 false",
+                    "on test do forget end", (ctx, file) =>
+                {
+                    string body = "-- lang: zh\r\n" + file.Source + "\r\n-- disabled: true";
+                    string off = Lexer.ToggleDisabled(body);
+                    ctx.Equal("-- disabled: true\r\n" + body, off, "首行与换行");
+                    ctx.Equal(body, Lexer.ToggleDisabled(off), "恢复草稿");
+                    ctx.Equal("--lang: en\n  --Disabled : true  \n", Lexer.ToggleDisabled("--lang: en\n  --Disabled : FALSE  \n"), "只改值");
+                    ctx.Equal("--lang: en\n", Lexer.ToggleDisabled("--lang: en\n  --disabled:true"), "末行");
+                    ctx.Equal("", Lexer.ToggleDisabled(Lexer.ToggleDisabled("")), "空脚本");
+                    ctx.Equal("--disabled:false\n", Lexer.ToggleDisabled("--disabled:true\n--disabled:false\n--disabled:true"), "清除全部 true");
+                }),
                 Case("L01", "§4.1 完整脚本的五个块", SpecExample, (ctx, file) =>
                 {
                     ctx.Equal(5, file.Blocks.Count, "块数");

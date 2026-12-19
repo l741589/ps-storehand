@@ -102,6 +102,7 @@ namespace Storehand.Menu
         private bool _rebuilding;
         private CustomUIWindow _window;
         private CustomUIElement _editor;
+        private CustomUIElement _toggleDisabled;
         private CustomUIElement _status;
         private CustomUIElement _selectionLabel;
         private CustomUIWindow _dialog;
@@ -375,9 +376,12 @@ namespace Storehand.Menu
                         Graphic graphic = button.button.targetGraphic;
                         if (graphic != null)
                         {
-                            graphic.color = i == _selected
-                                ? SelectedScriptColor
-                                : Color.white;
+                            if (i == _selected)
+                                graphic.color = SelectedScriptColor;
+                            else if (Storehand.Core.Lang.Lexer.IsDisabled(ScriptStore.Read(_names[i])))
+                                graphic.color = Color.gray;
+                            else
+                                graphic.color = Color.white;
                         }
                     }
                 }
@@ -442,6 +446,10 @@ namespace Storehand.Menu
             b.AddButton(MenuText.Test, TestCurrent, "test");
             SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
             b.AddFlexibleSpace();
+            b.AddButton(ToggleLabel(), ToggleCurrent, "toggle_disabled");
+            _toggleDisabled = b.Last;
+            SizeButton(_toggleDisabled, ToolbarButtonWidth, ButtonHeight);
+            if (_toggleDisabled?.button != null) _toggleDisabled.button.interactable = CurrentName() != null;
             b.AddButton(MenuText.Delete, RequestDelete, "delete");
             SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
 #if STOREHAND_DEV_BUILD
@@ -557,9 +565,31 @@ namespace Storehand.Menu
             _lastEditAt = Time.realtimeSinceStartup;
         }
 
+        private string ToggleLabel() =>
+            Storehand.Core.Lang.Lexer.IsDisabled(_draft) ? MenuText.Enable : MenuText.Disable;
+
+        private void ToggleCurrent()
+        {
+            string name = CurrentName();
+            if (name == null) return;
+            string updated = Storehand.Core.Lang.Lexer.ToggleDisabled(_draft);
+            if (!ScriptStore.Write(name, updated))
+            {
+                ScriptStore.SetDraft(name, _draft ?? "");
+                SetStatus(MenuText.Errors(1), StatusErrorColor);
+                return;
+            }
+            _draft = updated;
+            _pendingRuntimeWrite = false;
+            ScriptRuntime.Load();
+            Rebuild();
+            SetStatus(MenuText.StatusReady, StatusOkColor);
+        }
+
         private void FlushDraft()
         {
             if (!_pendingRuntimeWrite) return;
+            if (_toggleDisabled?.text != null) _toggleDisabled.text.text = ToggleLabel();
             _pendingRuntimeWrite = false;
             string name = CurrentName();
             if (name == null) return;
@@ -583,7 +613,8 @@ namespace Storehand.Menu
                 if (!results[i].File.Path.StartsWith(name, StringComparison.Ordinal)) continue;
                 for (int d = 0; d < results[i].Diagnostics.Count; d++)
                 {
-                    errors.Add("L" + results[i].Diagnostics[d].Line + ": " + results[i].Diagnostics[d].Message);
+                    if (results[i].Diagnostics[d].Severity == Storehand.Core.Lang.DiagnosticSeverity.Error)
+                        errors.Add("L" + results[i].Diagnostics[d].Line + ": " + results[i].Diagnostics[d].Message);
                 }
             }
             if (errors.Count > 0)

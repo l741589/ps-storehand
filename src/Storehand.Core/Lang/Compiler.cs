@@ -97,7 +97,7 @@ namespace Storehand.Core.Lang
             {
                 Block block = file.Blocks[i];
                 bool ok = true;
-                ok &= ExpandEvents(block, diagnostics);
+                ok &= ExpandEvents(block, file.Disabled, diagnostics);
                 for (int s = 0; s < block.Statements.Count; s++)
                 {
                     ok &= ValidateStatement(block.Statements[s], file, diagnostics);
@@ -106,7 +106,7 @@ namespace Storehand.Core.Lang
             }
         }
 
-        private bool ExpandEvents(Block block, List<Diagnostic> diagnostics)
+        private bool ExpandEvents(Block block, bool testOnly, List<Diagnostic> diagnostics)
         {
             bool ok = true;
             for (int i = 0; i < block.Trigger.Events.Count; i++)
@@ -151,7 +151,7 @@ namespace Storehand.Core.Lang
                     reference.BaseName = hookName;
                     reference.IsFullHookName = true;
                     reference.Hooks.Add(hookName);
-                    AddHook(block.Hooks, hookName);
+                    if (!testOnly || hookName == "test") AddHook(block.Hooks, hookName);
                     continue;
                 }
 
@@ -169,7 +169,7 @@ namespace Storehand.Core.Lang
                 for (int h = 0; h < hooks.Length; h++)
                 {
                     AddHook(reference.Hooks, hooks[h]);
-                    AddHook(block.Hooks, hooks[h]);
+                    if (!testOnly || hooks[h] == "test") AddHook(block.Hooks, hooks[h]);
                 }
             }
             return ok;

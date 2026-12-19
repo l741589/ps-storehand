@@ -22,6 +22,7 @@ namespace Storehand.Core.Lang
 
     public sealed class LexResult
     {
+        public bool Disabled;
         public readonly List<Token> Tokens = new List<Token>();
         public readonly List<Diagnostic> Diagnostics = new List<Diagnostic>();
         public readonly List<LangDirective> Directives = new List<LangDirective>();
@@ -76,7 +77,39 @@ namespace Storehand.Core.Lang
             return new Lexer(text, path).Scan();
         }
 
-        public LexResult Scan()
+        public static bool IsDisabled(string source) => new Lexer(source, null).Scan(true).Disabled;
+
+        private List<(int Start, int End, int Value, bool Disabled)> _headerEdits;
+
+        public static string ToggleDisabled(string source)
+        {
+            source = source ?? "";
+            var lexer = new Lexer(source, null)
+            {
+                _headerEdits = new List<(int, int, int, bool)>()
+            };
+            bool disabled = lexer.Scan(true).Disabled;
+            if (lexer._headerEdits.Count == 0)
+            {
+                int firstBreak = source.IndexOfAny(new[] { '\r', '\n' });
+                string newline = firstBreak < 0 ? "\n" : source[firstBreak] == '\n' ? "\n" :
+                    firstBreak + 1 < source.Length && source[firstBreak + 1] == '\n' ? "\r\n" : "\r";
+                return source.Insert(source.StartsWith("\uFEFF", StringComparison.Ordinal) ? 1 : 0,
+                    "-- disabled: true" + newline);
+            }
+            var result = new StringBuilder(source);
+            for (int i = lexer._headerEdits.Count - 1; i >= 0; i--)
+            {
+                var edit = lexer._headerEdits[i];
+                if (edit.Disabled) result.Remove(edit.Start, edit.End - edit.Start);
+                else if (!disabled) result.Remove(edit.Value, 5).Insert(edit.Value, "true");
+            }
+            return result.ToString();
+        }
+
+        public LexResult Scan() => Scan(false);
+
+        private LexResult Scan(bool headersOnly)
         {
             while (!AtEnd)
             {
@@ -103,6 +136,7 @@ namespace Storehand.Core.Lang
                     continue;
                 }
 
+                if (headersOnly) break;
                 if (c == ';')
                 {
                     ErrorCode(line, column, "lex.semicolon");
@@ -249,6 +283,23 @@ namespace Storehand.Core.Lang
             {
                 case "lang":
                     ReadLangDirective(trimmed, colon, line, column, start);
+                    break;
+                case "disabled":
+                    if (_result.Tokens.Count != 0) break;
+                    string value = trimmed.Substring(colon + 1).Trim();
+                    bool disabled = value.Equals("true", StringComparison.OrdinalIgnoreCase);
+                    if (!disabled && !value.Equals("false", StringComparison.OrdinalIgnoreCase)) break;
+                    _result.Disabled |= disabled;
+                    if (_headerEdits != null)
+                    {
+                        int begin = start;
+                        while (begin > 0 && (_text[begin - 1] == ' ' || _text[begin - 1] == '\t')) begin--;
+                        int end = _pos;
+                        if (end < _text.Length && _text[end] == '\r') end++;
+                        if (end < _text.Length && _text[end] == '\n') end++;
+                        int valueStart = _pos - (raw.Length - raw.TrimEnd().Length) - value.Length;
+                        _headerEdits.Add((begin, end, valueStart, disabled));
+                    }
                     break;
             }
         }

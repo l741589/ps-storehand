@@ -32,7 +32,9 @@ namespace Storehand.Core.Lang
         public static ScriptFile Parse(string source, string path = null)
         {
             LexResult lex = Lexer.Tokenize(source, path);
-            return new Parser(lex, path).ParseFile(source);
+            var file = new Parser(lex, path).ParseFile(source);
+            file.Disabled = lex.Disabled;
+            return file;
         }
 
         private ScriptFile ParseFile(string source)

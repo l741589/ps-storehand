@@ -53,6 +53,8 @@ namespace Storehand.Menu
         public static string Refresh { get { return T("刷新", "Refresh"); } }
         public static string Test { get { return T("测试", "Test"); } }
         public static string Delete { get { return T("删除", "Delete"); } }
+        public static string Enable { get { return T("启用", "Enable"); } }
+        public static string Disable { get { return T("禁用", "Disable"); } }
         public static string Cancel { get { return T("取消", "Cancel"); } }
         public static string Ok { get { return T("知道了", "OK"); } }
         public static string Close { get { return T("关闭", "Close"); } }

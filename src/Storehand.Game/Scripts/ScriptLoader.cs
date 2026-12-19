@@ -37,18 +37,22 @@ namespace Storehand.Scripts
 
             try
             {
-                var compiler = new Compiler
-                {
-                    KnownSelectorField = key => ProviderRuntime.Registry.Has(FieldScope.Item, key) ||
-                                                ProviderRuntime.Registry.Has(FieldScope.Container, key)
-                };
+                var compiler = new ScriptBinder(ProviderRuntime.Registry);
                 List<string> names = ScriptStore.ListScriptNames();
                 for (int i = 0; i < names.Count; i++)
                 {
                     string name = names[i];
                     string text = ScriptStore.Read(name);
                     if (text == null) continue;
-                    results.Add(compiler.Compile(text, name + ScriptStore.Extension));
+                    string path = name + ScriptStore.Extension;
+                    try { results.Add(compiler.Compile(text, path)); }
+                    catch (Exception error)
+                    {
+                        ShLog.Error("compile " + path, error);
+                        var failed = new ScriptFile { Path = path, Source = text };
+                        failed.Diagnostics.Add(Diagnostic.LegacyError(path, 1, 1, error.Message));
+                        results.Add(new Compiler().Compile(failed));
+                    }
                 }
             }
             catch (Exception e)
@@ -94,6 +98,8 @@ namespace Storehand.Scripts
                 if (result.Success)
                 {
                     lines.Add("OK   " + name + "  blocks=" + result.ValidBlocks().Count);
+                    foreach (var diagnostic in result.Diagnostics)
+                        if (diagnostic.Severity == DiagnosticSeverity.Warning) lines.Add("     " + diagnostic);
                     continue;
                 }
                 errors++;

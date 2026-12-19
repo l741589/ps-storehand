@@ -37,6 +37,12 @@ namespace Storehand.Providers
         }
     }
 
+    public interface IFieldProviderV2 : IFieldProvider
+    {
+        string ProviderId { get; }
+        new System.Collections.Generic.IReadOnlyList<FieldDefinition> Fields { get; }
+    }
+
     public interface IFieldProvider
     {
         FieldScope Scope { get; }

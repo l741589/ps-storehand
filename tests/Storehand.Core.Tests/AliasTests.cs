@@ -13,6 +13,64 @@ namespace Storehand.Core.Tests
             {
                 new TestCase
                 {
+                    Id = "I18N-01",
+                    Description = "properties 只读单个译名，重复键保留首行",
+                    Input = "cost=价格,金额=钱",
+                    Body = ctx =>
+                    {
+                        var warnings = new List<string>();
+                        var labels = TranslationIndex.Properties("item", "\uFEFF!note\n# test\ncost=价格,金额=钱\ncost=冲突\nbad", warnings.Add);
+                        ctx.Equal("价格,金额=钱", labels["cost"], "仅切第一个等号");
+                        ctx.Equal(2, warnings.Count, "重复与格式错误");
+                    }
+                },
+                new TestCase
+                {
+                    Id = "I18N-02",
+                    Description = "语言优先，重名按声明顺序，正向译名保留",
+                    Input = "a=同名 b=同名",
+                    Body = ctx =>
+                    {
+                        var warnings = new List<string>();
+                        var zh = new LocaleNames("zh", warnings.Add);
+                        var en = new LocaleNames("en", warnings.Add);
+                        var index = zh.Index("feature");
+                        index.Add("b", "同名");
+                        index.Add("a", "同名");
+                        index.Add("c", "同名");
+                        en.Index("feature").Add("x", "同名");
+                        en.Index("feature").Add("y", "Only");
+                        var lang = new ScriptLanguage(new[] { zh, en });
+                        ctx.Equal("b", lang.Resolve("feature", "同名"), "首定义");
+                        ctx.Equal("x", new ScriptLanguage(new[] { en, zh }).Resolve("feature", "同名"), "语言顺序");
+                        ctx.Equal("同名", lang.Display("feature", "a"), "保留次项译名");
+                        ctx.Equal("a", lang.Resolve("feature", "a"), "ID");
+                        ctx.Equal("y", lang.Resolve("feature", "Only"), "次语言");
+                        ctx.Equal("y", lang.Display("feature", "y"), "排序只查首语言");
+                        ctx.Equal("同名", lang.Resolve("tag", "同名"), "词表隔离");
+                        ctx.Equal(1, warnings.Count, "冲突只警告一次");
+                    }
+                },
+                new TestCase
+                {
+                    Id = "I18N-03",
+                    Description = "普通注释和语言标头边界",
+                    Input = "--lang:zh",
+                    Body = ctx =>
+                    {
+                        foreach (string header in new[] { "--lang zh", "--lang：zh", "-- author: example", "--lang" })
+                        {
+                            var f = Parser.Parse(header + "\non test do forget end", "test");
+                            ctx.True(!f.LanguageDeclared && !f.HasErrors, header);
+                        }
+                        foreach (string header in new[] { "-- lang:", "-- lang: zh -- comment", "--lang: xx", "--lang: en\n--lang: zh" })
+                            ctx.True(Parser.Parse(header + "\non test do forget end", "test").HasErrors, header);
+                        var ordered = Parser.Parse("-- LANG : ZH, en\non test do forget end", "test");
+                        ctx.True(ordered.LanguageDeclared && string.Join(",", ordered.Languages) == "zh,en", "有序声明");
+                    }
+                },
+                new TestCase
+                {
                     Id = "A01",
                     Description = "共享解析器读取任意命名空间、跳过注释与坏行并拆分多别名",
                     Input = "future.alpha=first, second\n# future.alpha=commented\nbroken line\nunknown.x=y\nfuture.=empty\n",

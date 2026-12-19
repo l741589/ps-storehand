@@ -114,7 +114,7 @@ namespace Storehand.Core.Lang
                 EventRef reference = block.Trigger.Events[i];
                 EventDef definition;
                 string hookName;
-                if (!_events.TryResolve(reference.Name, out definition, out hookName))
+                if (!_events.TryResolve(reference.Name, out definition, out hookName, block.Language == null))
                 {
                     string replacement;
                     if (_events.TryGetLegacy(reference.Name, out replacement))
@@ -357,7 +357,7 @@ namespace Storehand.Core.Lang
             if (addr.Name != null && addr.Name.Kind == NameKind.Bare)
             {
                 string canonical;
-                if (addr.Name.Link == Relation.Inherit && RootNames.TryResolve(addr.Name.Text, out canonical))
+                if (addr.Name.Link == Relation.Inherit && RootNames.TryResolve(addr.Name.Text, out canonical, !addr.Name.LanguageBound))
                 {
                     addr.Name.Text = canonical;
                     if (addr.Name.Next == null && addr.Pane != null && !RootNames.Machine(canonical) && canonical != "backpack")

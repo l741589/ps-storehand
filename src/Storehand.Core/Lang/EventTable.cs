@@ -185,7 +185,7 @@ namespace Storehand.Core.Lang
         /// hookName == null. A whitelisted native script name returns hookName set to the ModHook
         /// member and definition == null.
         /// </summary>
-        public bool TryResolve(string name, out EventDef definition, out string hookName)
+        public bool TryResolve(string name, out EventDef definition, out string hookName, bool aliases = true)
         {
             definition = null;
             hookName = null;
@@ -199,7 +199,7 @@ namespace Storehand.Core.Lang
             }
 
             string canonical;
-            if (Aliases.TryResolve(name, out canonical) && _byName.TryGetValue(canonical, out publicDef))
+            if (aliases && Aliases.TryResolve(name, out canonical) && _byName.TryGetValue(canonical, out publicDef))
             {
                 definition = publicDef;
                 return true;

@@ -236,19 +236,25 @@ namespace Storehand.Core.Lang
             int contentStart = _pos;
             while (!AtEnd && Current != '\n' && Current != '\r') AdvanceChar();
             string raw = _text.Substring(contentStart, _pos - contentStart);
-            TryReadLangDirective(raw, line, column, start);
+            TryReadHeader(raw, line, column, start);
         }
 
-        private void TryReadLangDirective(string raw, int line, int column, int start)
+        // Only registered header names consume comments. Value syntax belongs to each handler.
+        private void TryReadHeader(string raw, int line, int column, int start)
         {
             string trimmed = raw.Trim();
-            if (trimmed.Length <= 4) return;
-            if (string.Compare(trimmed, 0, "lang", 0, 4, StringComparison.OrdinalIgnoreCase) != 0) return;
+            int colon = trimmed.IndexOf(':');
+            if (colon < 1) return;
+            switch (trimmed.Substring(0, colon).TrimEnd(' ', '\t').ToLowerInvariant())
+            {
+                case "lang":
+                    ReadLangDirective(trimmed, colon, line, column, start);
+                    break;
+            }
+        }
 
-            int i = 4;
-            while (i < trimmed.Length && (trimmed[i] == ' ' || trimmed[i] == '\t')) i++;
-            if (i >= trimmed.Length || trimmed[i] != ':') return;
-
+        private void ReadLangDirective(string trimmed, int colon, int line, int column, int start)
+        {
             var directive = new LangDirective
             {
                 Raw = trimmed,
@@ -258,7 +264,7 @@ namespace Storehand.Core.Lang
                 IsValid = true
             };
 
-            string rest = trimmed.Substring(i + 1);
+            string rest = trimmed.Substring(colon + 1);
             string[] pieces = rest.Split(',');
             var languages = new List<string>();
             for (int p = 0; p < pieces.Length; p++)

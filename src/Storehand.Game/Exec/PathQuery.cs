@@ -109,7 +109,7 @@ namespace Storehand.Game
                 var hits = new List<Hit>();
                 string root = "default";
                 if (n == path && roots && (n.Global || (n.Link == Relation.Inherit &&
-                    n.Kind == NameKind.Bare && RootNames.TryResolve(n.Text, out root))))
+                    n.Kind == NameKind.Bare && RootNames.TryResolve(n.Text, out root, !n.LanguageBound))))
                 {
                     var item = root == "backpack" ? _selector.EquippedBag() : _selector.Fixture(root);
                     var spaces = _selector.Root(root, n.Pane);
@@ -125,7 +125,7 @@ namespace Storehand.Game
                     {
                         if (!_selector.Matches(candidate.Item, n)) continue;
                         hits.Add(new Hit { Item = candidate.Item, Parent = candidate.Parent, Depth = candidate.Depth, Branch = candidate.Branch,
-                            Spaces = n.Pane == null ? candidate.Spaces : Selector.PanesOf(candidate.Item, n.Pane) });
+                            Spaces = n.Pane == null ? candidate.Spaces : Selector.PanesOf(candidate.Item, n.Pane, _selector.Language) });
                     }
                 }
                 current = hits.Where(h => Check(h, n, ctx)).OrderBy(h => h.Branch).ThenBy(h => h.Depth)
@@ -183,7 +183,11 @@ namespace Storehand.Game
             var seen = new HashSet<int>();
             foreach (var path in what?.Items ?? new[] { NameSpec.AnyName() })
             foreach (var hit in Query(path, scope, ctx))
-                if (hit.Item != null && MatchesFilter(hit, where, ctx) && seen.Add(hit.Item.uniqueId)) result.Add(hit.Item);
+                if (hit.Item != null && MatchesFilter(hit, where, ctx) && seen.Add(hit.Item.uniqueId))
+                {
+                    ctx.Depths[hit.Item] = hit.Depth;
+                    result.Add(hit.Item);
+                }
             return result;
         }
     }

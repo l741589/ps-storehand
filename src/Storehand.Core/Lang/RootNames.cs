@@ -35,7 +35,7 @@ namespace Storehand.Core.Lang
             return text;
         }
 
-        public static bool TryResolve(string text, out string name)
+        public static bool TryResolve(string text, out string name, bool aliases = true)
         {
             name = null;
             if (string.IsNullOrEmpty(text)) return false;
@@ -43,7 +43,7 @@ namespace Storehand.Core.Lang
             if (text.Equals("default", StringComparison.OrdinalIgnoreCase) ||
                 text.Equals("trashbin", StringComparison.OrdinalIgnoreCase))
             { name = text.ToLowerInvariant(); return true; }
-            return Aliases.TryResolve(text, out name);
+            return aliases && Aliases.TryResolve(text, out name);
         }
 
         internal static void ReloadAliases(IEnumerable<AliasEntry> entries, Action<string> warn)

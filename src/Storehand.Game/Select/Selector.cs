@@ -15,6 +15,8 @@ namespace Storehand.Select
         private readonly Dictionary<string, GameInventory> _roots = new Dictionary<string, GameInventory>();
         private readonly Dictionary<string, BareKind> _bareKinds = new Dictionary<string, BareKind>();
 
+        internal Storehand.Core.Lang.ScriptLanguage Language { get; set; }
+
         private enum BareKind
         {
             Id,
@@ -101,7 +103,7 @@ namespace Storehand.Select
                     result.Add(slot);
             }
             else if (name != "faucet" && name != "drain")
-                AddUnique(result, PanesOf(Fixture(name), pane));
+                AddUnique(result, PanesOf(Fixture(name), pane, Language));
             return result;
         }
 
@@ -190,7 +192,7 @@ namespace Storehand.Select
         /// Expands one pane name of a container item. Machinery items expose a panel row whose
         /// panels carry a role (`chill` / `freeze`) and the inventory they show.
         /// </summary>
-        internal static List<GameInventory> PanesOf(GameItem item, string pane)
+        internal static List<GameInventory> PanesOf(GameItem item, string pane, Storehand.Core.Lang.ScriptLanguage language = null)
         {
             var result = new List<GameInventory>();
             if (item == null) return result;
@@ -211,7 +213,8 @@ namespace Storehand.Select
                     var panel = panels[i];
                     if (panel == null) continue;
                     if (!string.IsNullOrEmpty(pane) && !MatchesPane(pane, i, panel.role) &&
-                        (panel.label == null || panel.label.GetText() != pane)) continue;
+                        (panel.label == null || (language != null && !language.Uses(Storehand.Scripts.ScriptTranslations.Code(ModHelper.GetCurrentLocale()))) ||
+                            panel.label.GetText() != pane)) continue;
                     if (panel.content != null) AddPanel(result, panel.content);
                     else if (row.GetStorage(i) is GameInventory inv) AddUnique(result, new[] { inv });
                 }
@@ -329,19 +332,19 @@ namespace Storehand.Select
             return MatchesCore(item, spec);
         }
 
-        private static bool MatchesModifier(GameItem item, Modifier modifier)
+        private bool MatchesModifier(GameItem item, Modifier modifier)
         {
             return modifier.Kind == ModifierKind.Tag
                 ? MatchesTag(item, modifier.Value)
                 : MatchesType(item, modifier.Value);
         }
 
-        private static bool MatchesTag(GameItem item, string text) =>
-            item.IsTag(ModifierNames.Tag(text));
+        private bool MatchesTag(GameItem item, string text) =>
+            item.IsTag(Language?.Resolve("storehand/itemTag", text) ?? text);
 
-        private static bool MatchesType(GameItem item, string text)
+        private bool MatchesType(GameItem item, string text)
         {
-            string id = ModifierNames.Type(text);
+            string id = Language?.Resolve("storehand/itemType", text) ?? text;
             return item.IsGameItemType(id) || HasType(item, id);
         }
 
@@ -384,14 +387,28 @@ namespace Storehand.Select
             }
         }
 
-        private static bool DisplayMatches(GameItem item, string text)
+        private bool DisplayMatches(GameItem item, string text)
         {
+            if (Language != null)
+            {
+                if (GeneralHelper.HasCustomName(item)) return DisplayName(item) == text;
+                string id = Language.Resolve("item", text);
+                if (id != text) return item.identifier == id;
+                return Language.Uses(Storehand.Scripts.ScriptTranslations.Code(ModHelper.GetCurrentLocale())) &&
+                    DisplayName(item) == text;
+            }
             if (string.Equals(DisplayName(item), text, StringComparison.Ordinal)) return true;
             return AliasIndex.Instance.Matches(item, text);
         }
 
-        private static bool MatchesFlag(GameItem item, string text)
+        private bool MatchesFlag(GameItem item, string text)
         {
+            if (Language != null)
+            {
+                if (text.Length > 0 && text[0] > 127 && !Language.Uses("zh")) return false;
+                if (text == "已报废") text = "broken";
+                if (text == "已拥有") text = "owned";
+            }
             switch (text)
             {
                 case "contraband":
@@ -426,8 +443,7 @@ namespace Storehand.Select
             kind = BareKind.Id;
             foreach (GameItem item in items) if (item.identifier == text) { _bareKinds[text] = kind; return true; }
             kind = BareKind.Display;
-            foreach (GameItem item in items) if (DisplayName(item) == text) { _bareKinds[text] = kind; return true; }
-            if (AliasIndex.Instance.AnyMatch(text)) { kind = BareKind.Display; _bareKinds[text] = kind; return true; }
+            foreach (GameItem item in items) if (DisplayMatches(item, text)) { _bareKinds[text] = kind; return true; }
             kind = BareKind.Type;
             foreach (GameItem item in items) if (MatchesType(item, text)) { _bareKinds[text] = kind; return true; }
             kind = BareKind.Tag;

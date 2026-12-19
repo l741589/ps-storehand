@@ -5,22 +5,18 @@ using UnityEngine;
 namespace Storehand.Providers
 {
     /// <summary>day / cash / open.</summary>
-    public sealed class WorldFieldProvider : IFieldProvider
+    public sealed class WorldFieldProvider : IFieldProviderV2
     {
-        private static readonly string[] Names =
+        public string ProviderId => "world";
+        public FieldScope Scope => FieldScope.World;
+        public IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
         {
-            "day", "cash", "open"
-        };
+            new FieldDefinition("day", FieldKind.Int),
+            new FieldDefinition("cash", FieldKind.Int),
+            new FieldDefinition("open", FieldKind.Bool),
+        });
 
-        public FieldScope Scope
-        {
-            get { return FieldScope.World; }
-        }
-
-        public IEnumerable<string> Fields
-        {
-            get { return Names; }
-        }
+        IEnumerable<string> IFieldProvider.Fields => System.Linq.Enumerable.Select(Fields, f => f.Key);
 
         public bool Supports(in FieldContext ctx)
         {
@@ -74,25 +70,33 @@ namespace Storehand.Providers
     }
 
     /// <summary>Item scope. Container fields fall back here through the registry.</summary>
-    public sealed class ItemFieldProvider : IFieldProvider
+    public sealed class ItemFieldProvider : IFieldProviderV2
     {
-        private static readonly string[] Names =
+        public string ProviderId => "item";
+        public FieldScope Scope => FieldScope.Item;
+        public IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
         {
-            "id", "name", "uid", "value", "base_value", "size", "depth",
-            "tag", "type", "feature",
-            "stolen", "contraband", "owned", "is_container", "is_machine", "broken", "powered",
-            "contraband_level"
-        };
+            new FieldDefinition("id", FieldKind.String, sortable: true, translate: false),
+            new FieldDefinition("name", FieldKind.String, sortable: true),
+            new FieldDefinition("uid", FieldKind.Int, sortable: true, translate: false),
+            new FieldDefinition("value", FieldKind.Long, sortable: true),
+            new FieldDefinition("base_value", FieldKind.Long, sortable: true),
+            new FieldDefinition("size", FieldKind.Int, sortable: true),
+            new FieldDefinition("depth", FieldKind.Int, translate: false),
+            new FieldDefinition("tag", FieldKind.Set, valueCatalog: "storehand/itemTag", translate: false),
+            new FieldDefinition("type", FieldKind.Set, valueCatalog: "storehand/itemType"),
+            new FieldDefinition("feature", FieldKind.Set, valueCatalog: "storehand/itemFeature", translate: false),
+            new FieldDefinition("stolen", FieldKind.Bool),
+            new FieldDefinition("contraband", FieldKind.Bool),
+            new FieldDefinition("owned", FieldKind.Bool),
+            new FieldDefinition("is_container", FieldKind.Bool),
+            new FieldDefinition("is_machine", FieldKind.Bool),
+            new FieldDefinition("broken", FieldKind.Bool),
+            new FieldDefinition("powered", FieldKind.Bool, translate: false),
+            new FieldDefinition("contraband_level", FieldKind.Int, sortable: true, valueCatalog: "storehand/contrabandLevel"),
+        });
 
-        public FieldScope Scope
-        {
-            get { return FieldScope.Item; }
-        }
-
-        public IEnumerable<string> Fields
-        {
-            get { return Names; }
-        }
+        IEnumerable<string> IFieldProvider.Fields => System.Linq.Enumerable.Select(Fields, f => f.Key);
 
         public bool Supports(in FieldContext ctx)
         {
@@ -215,7 +219,7 @@ namespace Storehand.Providers
     }
 
     /// <summary>Liquid scope: total volume + capacity of a liquid container item.</summary>
-    public sealed class ItemLiquidFieldProvider : IFieldProvider
+    public sealed class ItemLiquidFieldProvider : IFieldProviderV2
     {
         private static readonly LiquidFieldProvider Inner = new LiquidFieldProvider();
 
@@ -224,7 +228,9 @@ namespace Storehand.Providers
             get { return FieldScope.Item; }
         }
 
-        public System.Collections.Generic.IEnumerable<string> Fields
+        public string ProviderId => "liquid";
+        IEnumerable<string> IFieldProvider.Fields => ((IFieldProvider)Inner).Fields;
+        public IReadOnlyList<FieldDefinition> Fields
         {
             get { return Inner.Fields; }
         }
@@ -241,25 +247,19 @@ namespace Storehand.Providers
         }
     }
 
-    public sealed class LiquidFieldProvider : IFieldProvider
+    public sealed class LiquidFieldProvider : IFieldProviderV2
     {
         private const string PartPrefix = "CURRENT_PART_";
         private const string CapacityTag = "LIQUID_CONTAINER_CAPACITY";
-
-        private static readonly string[] Names =
+        public string ProviderId => "liquid";
+        public FieldScope Scope => FieldScope.Liquid;
+        public IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
         {
-            "liquid", "capacity"
-        };
+            new FieldDefinition("liquid", FieldKind.Long, sortable: true),
+            new FieldDefinition("capacity", FieldKind.Long, sortable: true),
+        });
 
-        public FieldScope Scope
-        {
-            get { return FieldScope.Liquid; }
-        }
-
-        public IEnumerable<string> Fields
-        {
-            get { return Names; }
-        }
+        IEnumerable<string> IFieldProvider.Fields => System.Linq.Enumerable.Select(Fields, f => f.Key);
 
         public bool Supports(in FieldContext ctx)
         {
@@ -309,22 +309,19 @@ namespace Storehand.Providers
     }
 
     /// <summary>Container scope: locked / kind / depth. `free` is not settled yet.</summary>
-    public sealed class ContainerFieldProvider : IFieldProvider
+    public sealed class ContainerFieldProvider : IFieldProviderV2
     {
-        private static readonly string[] Names =
+        public string ProviderId => "container";
+        public FieldScope Scope => FieldScope.Container;
+        public IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
         {
-            "locked", "kind", "depth", "free"
-        };
+            new FieldDefinition("locked", FieldKind.Bool),
+            new FieldDefinition("kind", FieldKind.String, translate: false),
+            new FieldDefinition("depth", FieldKind.Int, translate: false),
+            new FieldDefinition("free", FieldKind.Int),
+        });
 
-        public FieldScope Scope
-        {
-            get { return FieldScope.Container; }
-        }
-
-        public IEnumerable<string> Fields
-        {
-            get { return Names; }
-        }
+        IEnumerable<string> IFieldProvider.Fields => System.Linq.Enumerable.Select(Fields, f => f.Key);
 
         public bool Supports(in FieldContext ctx)
         {

@@ -113,8 +113,9 @@ CustomUIManager.CreateWindow(id, title, layerId, prefabOverride, style)
 | 不想受场景锚点影响 | `LAYER_OVERLAY` | `Auto` | 自建 `CustomUIOverlayCanvas`（ScreenSpaceOverlay，order 900） |
 | 机器面板同款（深色机械） | 任意 | `Machinery` | 由 `CustomUIMachineryStyle` 自绘 frame 与控件 |
 
-> 本仓库现状：`ScriptMenuWindow.NewWindow` 就是
-> `StoreUIManager.Instance != null ? LAYER_META : LAYER_MENU`（[ScriptMenuWindow.cs:224](<../src/Storehand.Game/Menu/ScriptMenuWindow.cs#L224>)）。
+> [ScriptMenuWindow.NewWindow](<../src/Storehand.Game/Menu/ScriptMenuWindow.cs#L205>) 在店内使用
+> `LAYER_PAPER` 和 `Style.Meta`，让主窗口和对话框参与纸质窗口焦点排序并保留原有皮肤。
+> 主菜单仍使用 `LAYER_MENU` 和 `Style.Auto`。
 
 ---
 

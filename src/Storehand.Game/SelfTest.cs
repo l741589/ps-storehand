@@ -62,8 +62,9 @@ namespace Storehand.Game
                 int.TryParse(requested.Substring(9), out int expected) && expected >= 0)
                 suites.Add(RunRootMove(expected));
             if (all || requested == "s0") suites.Add(RunS0());
-            if (all || requested == "provider") suites.Add(RunProvider());
-            if (all || requested == "selector") suites.Add(RunSelector());
+            if (all || requested == "i18n") suites.Add(RunLocalization());
+            if (all || requested == "provider" || requested == "i18n") suites.Add(RunProvider());
+            if (all || requested == "selector" || requested == "i18n") suites.Add(RunSelector());
             if (all || requested == "mover") suites.Add(RunMover());
             if (all || requested == "events") suites.Add(RunEvents());
             if (all || requested == "scripts") suites.Add(RunScripts());
@@ -360,6 +361,9 @@ namespace Storehand.Game
             var suite = new SuiteResult { Name = "selector" };
             var selector = new Storehand.Select.Selector();
 
+            var binding = new ScriptBinder(ProviderRuntime.Registry).Compile(
+                "-- lang: zh, en\non test do forget end", "selector.pssh");
+            selector.Language = binding.Blocks[0].Language;
             var localized = NameSpec.AnyName().With(new Modifier(ModifierKind.Type, "医疗品"),
                 new Modifier(ModifierKind.Tag, "赃物"));
             var raw = NameSpec.AnyName().With(new Modifier(ModifierKind.Type, "MEDICAL"),
@@ -374,17 +378,18 @@ namespace Storehand.Game
                 if (byName) actual++;
                 same &= byId == byName;
             }
-            bool namesOk = Storehand.Select.ModifierNames.Type("麻醉品") == "NARCOTIC"
-                && Storehand.Select.ModifierNames.Type("烟酒类") == "SUBSTANCE"
-                && Storehand.Select.ModifierNames.Type("Medical") == "MEDICAL"
-                && Storehand.Select.ModifierNames.Type("医疗品") == "MEDICAL"
-                && Storehand.Select.ModifierNames.Tag("医疗品") == "MEDICAL"
-                && Storehand.Select.ModifierNames.Tag("赃物") == "STOLEN_TAG"
-                && Storehand.Select.ModifierNames.Type("赃物") == "赃物";
+            bool namesOk = selector.Language.Resolve("storehand/itemType", "麻醉品") == "NARCOTIC"
+                && selector.Language.Resolve("storehand/itemType", "烟酒类") == "SUBSTANCE"
+                && selector.Language.Resolve("storehand/itemType", "Medical") == "MEDICAL"
+                && selector.Language.Resolve("storehand/itemType", "医疗品") == "MEDICAL"
+                && selector.Language.Resolve("storehand/itemTag", "医疗品") == "MEDICAL"
+                && selector.Language.Resolve("storehand/itemTag", "赃物") == "STOLEN_TAG"
+                && selector.Language.Resolve("storehand/itemType", "赃物") == "赃物";
             Add(suite, same && namesOk
                 ? Ok("S-LOC", "@医疗品#赃物 与原始 ID 匹配一致，件数=" + actual)
                 : No("S-LOC", "名称解析=" + namesOk + " 中文=" + actual + " ID=" + expected));
 
+            selector.Language = null;
             // S01 roots
             Add(suite, selector.Active && selector.DefaultRoots().Count > 0
                 ? Ok("S01", "roots=" + selector.Roots.Count)

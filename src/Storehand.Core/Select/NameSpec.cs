@@ -40,7 +40,7 @@ namespace Storehand.Core.Select
         public Cond Filter;
         public HasSpec Has;
         public SelectorSpec Exclude;
-        public bool EmptyOnly, FullOnly, Global;
+        public bool EmptyOnly, FullOnly, Global, LanguageBound;
         public CellSpec? At, Cell;
         public NameKind Kind;
         public string Text;

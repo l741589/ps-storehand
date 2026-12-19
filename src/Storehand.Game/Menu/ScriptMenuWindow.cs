@@ -211,8 +211,11 @@ namespace Storehand.Menu
                 return null;
             }
             if (manager.IsOpen(id)) manager.CloseWindow(id);
-            string layer = StoreUIManager.Instance != null ? CustomUIManager.LAYER_META : CustomUIManager.LAYER_MENU;
-            CustomUIBuilder builder = manager.CreateWindow(id, title, layer, null, CustomUIManager.Style.Auto);
+            // Share native paper-window focus ordering while keeping the Meta controls.
+            bool inStore = StoreUIManager.Instance != null;
+            string layer = inStore ? CustomUIManager.LAYER_PAPER : CustomUIManager.LAYER_MENU;
+            var style = inStore ? CustomUIManager.Style.Meta : CustomUIManager.Style.Auto;
+            CustomUIBuilder builder = manager.CreateWindow(id, title, layer, null, style);
             builder.SetSize(width, height);
             builder.Center();
             builder.SetDraggable(true);

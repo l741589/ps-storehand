@@ -238,7 +238,7 @@ after close_store do take from front put to hidden end
 |---|---|---|---|
 | 事件名 | `关店`、`睡觉`、`开店` | 加载期 | 共享本地化别名配置的 `event.*`（附录 F 为随附中文示例）|
 | 根容器 | `前台`、`暗格`、`后仓` | 加载期 | 同一套共享本地化别名配置的 `root.*`（附录 F 为随附中文示例）|
-| 栏名 | `冷藏`、`冷冻` | 运行期 | 游戏本地化（`mech_fridge_label_*`）|
+| 栏名 | `冷藏区`、`冷冻区` | 运行期 | 游戏本地化（`mech_fridge_label_*`）|
 | 物品名 | `儿童背包`、`铁锭` | 运行期 | 游戏本地化 + **玩家改名** |
 | 类型名 | `食物`、`医疗品`、`日用品` | 运行期 | 游戏 Mechanic 表中的 type_* 项|
 
@@ -251,7 +251,7 @@ after 关店 when day >= 10 do
 end
 ```
 
-事件名与根名的别名共用 `mod/config/aliases/` 下的本地化 properties 文件，由同一个 `AliasConfig.Load` 载入：先读 `aliases.properties`，再按当前游戏 locale 叠加 `aliases.<locale>.properties` 与 `aliases.<locale>.extra.properties`。`RootRegistry.Reload` 每次重读配置时同时刷新事件别名与根别名，切换语言后重新加载即可生效。`AliasConfig.ParseEntries` 统一解析 `<命名空间>.<标准名>=别名列表`，各功能持有独立的 `AliasDomain` 复用层叠、保留名、冲突告警与整表重载；未来其他命名空间可直接复用该能力，不再自写解析器。事件的标准名只有代码中的英文名；随附 `aliases.properties` 的 `event.open_store=开店` 等是配置数据，代码不内置中文事件名。
+事件和根别名来自 `mod/config/aliases/`。脚本按每个有效语言分别读取 `aliases.<locale>.properties` 和 `aliases.<locale>.extra.properties`，随附的旧版 `aliases.properties` 归入 zh。原始事件名与根 ID 无需翻译。
 
 名称里含空格或标点时用双引号包起来（`"儿童 背包"`）。
 
@@ -302,8 +302,8 @@ end
 脚本第一块之前可以写一行声明，作用于整个文件：
 
 ```
--- lang: zh
--- lang: zh, en        -- 有序：先 zh，再 en
+-- 先 zh 再 en。若只使用中文，将下一行改为 -- lang: zh
+-- lang: zh, en
 ```
 
 **解析顺序**（语言无关的部分永远最优先）：
@@ -320,7 +320,7 @@ end
 | 没声明 | 按**当前语言**解析（加载期一次性绑定），`pssh check` 提示"未声明语言" |
 | 语言代码非法 | 加载期报错，列出 `AvailableLocales` |
 | 重复声明 | 加载期报错 |
-| 同一语言内名字命中多个对象 | 加载期报错并列出候选（不按优先级静默取一个）|
+| 同一语言内译名反查命中多个目标 | 自带定义先消歧。解析时在同一优先级内保留先定义的目标，加载期警告并列出候选，即使在同一模组内也适用。原始 ID 仍可直接指定 |
 
 语言代码用游戏自己的 locale 代码：`en`、`zh`、`ja`、`de`、`ru`、`es`、`pl`、`fr`、`ptBR`、`ko`、`it`。
 
@@ -429,9 +429,9 @@ from back with free >= 2, front   -- with 只约束 back
 > | `` `id` `` | 内部名（id / uid）|
 > | `#TAG` / `@TYPE` | 标签 / 类型 |
 >
-类型读取游戏 `Mechanic` 表中的 `type_*`，支持当前语言、中文和英文，如 `@麻醉品`、`@烟酒类`、`@"Household Good"`。译名冲突时使用原始 ID。
+类型读取游戏 `Mechanic` 表中的 `type_*`。按脚本声明的语言顺序绑定，未声明时只用加载时的玩家语言。例：中文 `@麻醉品`、`@烟酒类`，英文 `@"Household Good"`。原始 ID 始终可用。
 
-标签支持 `#赃物`（`#stolen`）、`#违禁品`（`#contraband`）、`#损坏`（`#broken`）、`#自有`（`#owned`）。与类型共用 ID 的标签也可用类型译名，如 `#医疗品` 只检查标签 `MEDICAL`。其余标签直接写 ID。
+中文标签支持 `#赃物`、`#违禁品`、`#已报废`、`#已拥有`、`#容器`、`#液体容器` 和已核实的共用类型译名。英文对应 `#stolen`、`#contraband`、`#broken`、`#owned`、`#container`、`#liquid_container`。旧写法 `#损坏`、`#自有` 请改用新译名或原始 ID。
 
 旧版 `.分类` 已移除。请改用 `@类型` 或 `#标签`。保留并集可写 `@医疗品, #医疗品`，紧贴写法 `@医疗品#赃物` 要求两者同时满足。
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Storehand.Providers;
+using Storehand.Core.Fields;
 using Storehand.Core.Lang;
 using Storehand.Core.Select;
 using Storehand.Exec;
@@ -39,6 +40,7 @@ namespace Storehand.Game
 
         private sealed class Context
         {
+            public readonly Dictionary<GameItem, int> Depths = new Dictionary<GameItem, int>();
             public readonly List<GameItem> Memory = new List<GameItem>();
             public readonly List<List<Hit>> Scopes = new List<List<Hit>>();
             public readonly GameEvent Event;
@@ -60,6 +62,7 @@ namespace Storehand.Game
         {
             var result = new RunResult();
             if (block == null || block.Hooks.Count == 0) { result.Skipped = true; return result; }
+            _selector.Language = block.Language;
             _selector.RebuildRoots();
             if (!_selector.Active) { result.Skipped = true; return result; }
             if (block.When != null && !_conds.EvalWorld(block.When, evt)) { result.Skipped = true; return result; }
@@ -146,19 +149,19 @@ namespace Storehand.Game
                 {
                     List<GameItem> one = SelectItems(new List<Hit> { source }, take.Source.What, take.Source.Where, context);
                     one.RemoveAll(item => !Mover.CanTake(item));
-                    Sort(one, take.Sort);
+                    Sort(one, take.Sort, context.Depths);
                     int limit = Math.Min(take.Count.Value, one.Count);
                     for (int k = 0; k < limit; k++) selected.Add(one[k]);
                 }
                 candidates = SelectItems(scope, take.Source.What, take.Source.Where, context);
                 candidates.RemoveAll(item => !selected.Contains(item));
-                Sort(candidates, take.Sort);
+                Sort(candidates, take.Sort, context.Depths);
             }
             else
             {
                 candidates = Collect(sources, take.Source.What, take.Source.Where, context);
                 candidates.RemoveAll(item => !Mover.CanTake(item));
-                Sort(candidates, take.Sort);
+                Sort(candidates, take.Sort, context.Depths);
                 if (take.Count.HasValue && candidates.Count > take.Count.Value)
                 {
                     candidates.RemoveRange(take.Count.Value, candidates.Count - take.Count.Value);
@@ -203,7 +206,7 @@ namespace Storehand.Game
             var candidates = Collect(new[] { new Addr { Memory = true } }, put.What, put.Where, context);
             candidates.RemoveAll(i => !Mover.CanTake(i));
             var destinations = Destinations(put.To, context);
-            Sort(candidates, put.Sort);
+            Sort(candidates, put.Sort, null);
             if (put.Count.HasValue && candidates.Count > put.Count.Value)
             {
                 candidates.RemoveRange(put.Count.Value, candidates.Count - put.Count.Value);
@@ -315,34 +318,44 @@ namespace Storehand.Game
             }
         }
 
-        private void Sort(List<GameItem> items, SortKeySpec sort)
+        internal void Sort(List<GameItem> items, SortKeySpec sort, Dictionary<GameItem, int> depths)
         {
             if (sort == null || !sort.Specified) return;
-            SortSpec spec = MapSort(sort);
+            var key = sort.Path == "basevalue" ? "base_value" : sort.Path;
+            var definition = _fields.Definition(FieldScope.Item, key);
+            if (definition?.Sortable != true) throw new InvalidOperationException("Cannot sort by " + key);
+            var values = new Dictionary<GameItem, FieldValue>();
             var order = new Dictionary<GameItem, int>();
-            for (int i = 0; i < items.Count; i++) order[items[i]] = i;
-            items.Sort((a,b) => {
-                int c = Selector.Compare(a,b,spec,false);
-                return c != 0 ? c : order[a].CompareTo(order[b]);
-            });
-        }
-
-        private static SortSpec MapSort(SortKeySpec sort)
-        {
-            if (sort == null || !sort.Specified) return SortSpec.Default;
-            string key = (sort.Path ?? "").ToLowerInvariant();
-            SortKey mapped = SortKey.Uid;
-            switch (key)
+            for (int i = 0; i < items.Count; i++)
             {
-                case "value": mapped = SortKey.Value; break;
-                case "base_value":
-                case "basevalue": mapped = SortKey.BaseValue; break;
-                case "size": mapped = SortKey.Size; break;
-                case "id": mapped = SortKey.Id; break;
-                case "name": mapped = SortKey.Name; break;
-                default: mapped = SortKey.Uid; break;
+                var item = items[i];
+                order[item] = i;
+                int depth = 0;
+                depths?.TryGetValue(item, out depth);
+                var ctx = FieldContext.ForItem(item, depth);
+                if (!_fields.TryGet(in ctx, key, out var value)) continue;
+                if (value.Kind != definition.Kind) throw new InvalidOperationException("Field kind mismatch: " + key);
+                var language = _selector.Language;
+                if (language != null && value.Kind == FieldKind.String)
+                {
+                    if ((key == "name" || key == "storehand:name") && !GeneralHelper.HasCustomName(item))
+                        value = FieldValue.String(language.Display("item", item.identifier));
+                    else if (definition.ValueCatalog != null)
+                        value = FieldValue.String(language.Display(definition.ValueCatalog, value.StringValue));
+                }
+                values[item] = value;
             }
-            return new SortSpec(mapped, sort.Descending);
+            items.Sort((a, b) =>
+            {
+                bool left = values.TryGetValue(a, out var x);
+                bool right = values.TryGetValue(b, out var y);
+                if (left != right) return left ? -1 : 1;
+                int c = definition.Kind == FieldKind.String ? string.CompareOrdinal(x.StringValue, y.StringValue)
+                    : definition.Kind == FieldKind.Float ? x.FloatValue.CompareTo(y.FloatValue)
+                    : x.LongValue.CompareTo(y.LongValue);
+                if (c == 0) return order[a].CompareTo(order[b]);
+                return sort.Descending ? -c : c;
+            });
         }
 
         // --------------------------------------------------------------- verbs

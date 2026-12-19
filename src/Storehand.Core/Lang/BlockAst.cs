@@ -317,6 +317,7 @@ namespace Storehand.Core.Lang
 
     public sealed class Block
     {
+        public ScriptLanguage Language;
         public string Path;
         public int Line;
         public int Column;

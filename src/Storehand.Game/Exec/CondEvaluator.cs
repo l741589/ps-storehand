@@ -183,7 +183,7 @@ namespace Storehand.Game
                 : FieldContext.ForItem(ctx.Item, ctx.Depth);
             if (ctx.Scope == FieldScope.World) fctx = FieldContext.World();
 
-            return _fields.TryGet(in fctx, path.Name, out value);
+            return _fields.TryGet(in fctx, path.Scope == null ? path.Name : path.Scope + ":" + path.Name, out value);
         }
 
         private static bool Compare(FieldValue field, CompareOp op, ValueLiteral literal)

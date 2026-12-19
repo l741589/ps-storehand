@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Storehand.Core.Fields;
+using Storehand.Core.Lang;
+using Storehand.Game;
+using Storehand.Providers;
+using UnityEngine.Localization;
+using UnityEngine.Localization.Settings;
+using UnityEngine.Localization.Tables;
+
+namespace Storehand.Scripts
+{
+    // One cache per load/check. Compiled blocks retain only their ordered locale indexes.
+    internal sealed class ScriptTranslations
+    {
+        private readonly FieldRegistry registry;
+        private readonly Dictionary<string, LocaleNames> cache = new Dictionary<string, LocaleNames>();
+        private static readonly string[] TagIds = { "STOLEN_TAG", "CONTRABAND_ITEM_TAG", "IS_OWNED_TAG",
+            "BROKEN_MACHINE_TAG", "CONTAINER_TAG", "LIQUID_CONTAINER_TAG" };
+        private static readonly HashSet<string> SharedTags = new HashSet<string>((
+            "ACCESS_CARD ALCOHOL AMMUNITION BASIC_MATERIAL BREVAGE CHEMICAL_SUPPLIES DOCUMENT ENERGY_CELL " +
+            "EVAPORATOR_MODULE FARMING_SUPPLIES FILTER FIREARM FOOD GUN_MOD HOUSEHOLD_GOOD HYDROPONIC_MODULE " +
+            "JUNK LOWTECH LUXURY_ITEM MACHINE MAKESHIFT MATERIAL MEDICAL MEDICAL_TOOL MELEE_WEAPON MIDLINE " +
+            "MODDABLE MODIFIED_SEED MODULE MUNITION NARCOTIC NODE POISON PRINTER_MODULE PROCESSED_FOOD " +
+            "RESTRICTED_1 RESTRICTED_2 SEED STORAGE SUBSTANCE TOOL TREAT WATER WATER_PURIFICATION_SUPPLY WEAPON").Split(' '));
+
+        internal ScriptTranslations(FieldRegistry registry) { this.registry = registry; }
+
+        internal static string Code(Locale locale)
+        {
+            string code = locale?.Identifier.Code ?? "en";
+            if (code.Equals("pt-BR", StringComparison.OrdinalIgnoreCase)) return "ptBR";
+            return code.Split('-', '_')[0].ToLowerInvariant();
+        }
+
+        internal ScriptLanguage For(ScriptFile file)
+        {
+            var ordered = new List<LocaleNames>();
+            var current = ModHelper.GetCurrentLocale();
+            if (!file.LanguageDeclared)
+                file.Diagnostics.Add(Diagnostic.Warning(file.Path, 1, 1, "compile.default_language", Code(current)));
+            foreach (var code in file.LanguageDeclared ? file.Languages : new List<string> { Code(current) })
+            {
+                if (!cache.TryGetValue(code, out var names))
+                {
+                    Locale locale = Code(current) == code ? current : LocalizationSettings.AvailableLocales.Locales
+                        .FirstOrDefault(l => Code(l) == code);
+                    cache.Add(code, names = Load(code, locale));
+                }
+                ordered.Add(names);
+            }
+            return new ScriptLanguage(ordered);
+        }
+
+        private static string Read(string owner, string path) =>
+            ModHelper.ModFileExists(owner, path) ? ModHelper.ReadModFileText(owner, path) : null;
+
+        private static Dictionary<string, string> Properties(string owner, string name)
+        {
+            string path = "config/i18n/" + name + ".properties";
+            return TranslationIndex.Properties(owner + "/" + path, Read(owner, path), s => ShLog.Warn(s));
+        }
+
+        private LocaleNames Load(string code, Locale locale)
+        {
+            var names = new LocaleNames(code, s => ShLog.Warn(s));
+            var tables = new Dictionary<string, StringTable>();
+            StringTable Table(string name)
+            {
+                if (locale == null) return null;
+                if (!tables.TryGetValue(name, out var table))
+                {
+                    table = LocalizationSettings.StringDatabase.GetTable(name, locale);
+                    if (table != null && !table.LocaleIdentifier.Equals(locale.Identifier)) table = null;
+                    tables.Add(name, table);
+                }
+                return table;
+            }
+            string Text(string table, string key) => Table(table)?.GetEntry(key)?.LocalizedValue;
+            foreach (var provider in registry.Providers.OfType<IFieldProviderV2>())
+            {
+                var owner = registry.Owner(provider);
+                var labels = Properties(owner, provider.ProviderId + ".fields." + code);
+                foreach (var d in provider.Fields)
+                {
+                    labels.TryGetValue(d.Key, out var label);
+                    if (!d.Translate) label = null;
+                    else if (d.LabelKey != null) label = Text(d.LabelTable, d.LabelKey);
+                    names.Index("field/" + provider.Scope).Add(d.Key, label);
+                    names.Index("field/" + provider.Scope + "/" + owner).Add(d.Key, label);
+                }
+            }
+            foreach (var pair in registry.Catalogs)
+            {
+                var path = pair.Key.Split('/');
+                var labels = Properties(path[0], path[1] + ".values." + code);
+                foreach (var id in pair.Value)
+                {
+                    labels.TryGetValue(id, out var label);
+                    names.Index(pair.Key).Add(id, label);
+                }
+            }
+            var tags = names.Index("storehand/itemTag");
+            var tagLabels = Properties("storehand", "itemTag.values." + code);
+            foreach (var id in TagIds)
+            {
+                tagLabels.TryGetValue(id, out var label);
+                tags.Add(id, label);
+            }
+            var mechanic = Table("Mechanic");
+            if (mechanic != null)
+                foreach (var entry in mechanic.Values.OrderBy(e => e.Key, StringComparer.Ordinal))
+                {
+                    if (entry.Key == null || !entry.Key.StartsWith("type_", StringComparison.Ordinal)) continue;
+                    string id = entry.Key.Substring(5).ToUpperInvariant();
+                    if (id == "ALL_TYPE" || id == "ALL_TYPE_EXCEPT_CONTRABAND") continue;
+                    names.Index("storehand/itemType").Add(id, entry.LocalizedValue);
+                    if (SharedTags.Contains(id)) tags.Add(id, entry.LocalizedValue);
+                }
+            names.Index("pane").Add("chill", Text("Mechanic", "mech_fridge_label_chill"));
+            names.Index("pane").Add("freeze", Text("Mechanic", "mech_fridge_label_freeze"));
+            names.Index("pane").Add("power", Text("Mechanic", "mech_vending_label_power"));
+            var items = Table("Item");
+            if (items != null)
+                foreach (var entry in items.Values.OrderBy(e => e.Key, StringComparer.Ordinal))
+                {
+                    string key = entry.Key;
+                    if (key != null && key.Length > 10 && key.StartsWith("item_", StringComparison.Ordinal)
+                        && key.EndsWith("_name", StringComparison.Ordinal))
+                        names.Index("item").Add(key.Substring(5, key.Length - 10), entry.LocalizedValue);
+                }
+            var featureKeys = Properties("storehand", "itemFeature.keys");
+            foreach (var pair in featureKeys.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                // Several locales give buying and selling the same bargaining display name.
+                // Keep both IDs available, exposing the localized input only once.
+                string label = Text("Mechanic", pair.Value);
+                if ((pair.Key == "bargainBuyingDiscount" && label == Text("Mechanic", "item_feature_bargain_discount")) ||
+                    (pair.Key == "bargainBuyingMarkup" && label == Text("Mechanic", "item_feature_bargain_markup")))
+                    label = null;
+                names.Index("storehand/itemFeature").Add(pair.Key, label);
+            }
+            var levels = new[] { "low", "mid", "high", "critical" };
+            for (int i = 0; i < levels.Length; i++)
+                names.Index("storehand/contrabandLevel").Add((i + 1).ToString(), Text("Mechanic", "mech_contraband_" + levels[i]));
+            var locations = names.Index("location");
+            locations.Add("dr_jackson", Text("ClientName", "name_dr._jackson"));
+            locations.Add("commissary", Text("UI", "commissary_title"));
+            locations.Add("dumping_ground", Text("UI", "ui_transit_dumping_ground"));
+            Properties("storehand", "event.fields." + code).TryGetValue("location", out var location);
+            names.Index("eventField").Add("location", location);
+            LoadAliases(names, code);
+            return names;
+        }
+
+        private static void LoadAliases(LocaleNames names, string code)
+        {
+            const string path = "config/aliases/aliases";
+            var files = new List<string>();
+            // The bundled base file predates locale-specific files and contains Chinese names.
+            if (code == "zh") files.Add(Read("storehand", path + ".properties"));
+            files.Add(Read("storehand", path + "." + code + ".properties"));
+            files.Add(Read("storehand", path + "." + code + ".extra.properties"));
+            foreach (var entry in AliasConfig.ParseEntries(files))
+                names.Index("alias/" + entry.Namespace).AddAlias(entry.Canonical, entry.Alias);
+        }
+    }
+}

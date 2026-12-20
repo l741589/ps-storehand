@@ -11,6 +11,16 @@ namespace Storehand.Core.Tests
         {
             return new[]
             {
+                Case("PER1", "拒绝分组配额", "on test do take 1 per A end", (ctx, r) =>
+                {
+                    foreach (var action in new[] { "take 1 per A", "put 1 PER to back", "take 1 per from memory", "take per" })
+                    {
+                        var result = new Compiler().Compile("on test do forget end\non test do " + action + " end");
+                        ctx.True(!result.Success && HasCode(result, "parse.per_unsupported"), action);
+                    }
+                }),
+                Case("PER2", "转义名称", "on test do take `per` where id='per' end -- per",
+                    (ctx, r) => ctx.True(r.Success, "per 作为文本")),
                 Case("P04", "拒绝暂存路径下钻", "on test do take A B from memory end",
                     (ctx, r) => ctx.True(HasCode(r, "parse.memory_path"), "平面暂存")),
                 Case("P05", "未知伪类", "on test do take A:emty end",
@@ -144,7 +154,7 @@ namespace Storehand.Core.Tests
 
                 Case("C2-12", "完整脚本无错误",
                     "after close_store when day >= 10 do\n take 5 max by value contraband from front where value >= 200 to hidden:cell(2 3)\nend\n" +
-                    "after sleep do\n within back do\n take 5 per from #BACKPACK_TAG[free >= 4]\n put to showcase\n end\nend",
+                    "after sleep do\n within back do\n take 5 from #BACKPACK_TAG[free >= 4]\n put to showcase\n end\nend",
                     (ctx, result) =>
                 {
                     ctx.True(result.Success, "无错误");

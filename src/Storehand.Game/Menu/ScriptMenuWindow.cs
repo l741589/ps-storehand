@@ -63,7 +63,7 @@ namespace Storehand.Menu
 
         // Right column: title row, editor, toolbar, status.
         private const float TitleRowSpacing = 16f;
-        private const float TitleLabelWidth = 500f;
+        private const float TitleLabelWidth = 460f;
         private const float TitleRowHeight = 26f;
         private const float EditorMinHeight = 160f;
         private const float EditorPreferredHeight = 360f;
@@ -89,7 +89,6 @@ namespace Storehand.Menu
         private const float MessageViewportHeight = 150f;
 
         // Interaction/typography constants.
-        private const float EscapeCheckInterval = 0.1f;
         private const float RuntimeWriteDelay = 0.25f;
         private const int ScrollFixFrames = 8;
         private const string Indent = "    ";
@@ -113,7 +112,6 @@ namespace Storehand.Menu
         private string _draft;
         private bool _pendingRuntimeWrite;
         private float _lastEditAt;
-        private float _nextEscapeCheck;
         private int _scrollFixFrames;
 
         public bool IsOpen { get { return _open; } }
@@ -152,6 +150,8 @@ namespace Storehand.Menu
         public void Tick()
         {
             if (!_open) return;
+            FitWindow(_window);
+            FitWindow(_dialog);
             if (TickInsertion()) return;
             if (_scrollFixFrames > 0 && _editor != null && _editor.input != null && !_editor.input.isFocused)
             {
@@ -166,13 +166,13 @@ namespace Storehand.Menu
             {
                 FlushDraft();
             }
-            if (_dialog != null) return;
-            if (Time.realtimeSinceStartup < _nextEscapeCheck) return;
-            _nextEscapeCheck = Time.realtimeSinceStartup + EscapeCheckInterval;
-            if (Input.GetKeyDown(KeyCode.Escape))
-            {
-                CloseNow();
-            }
+            if (Input.GetKeyDown(KeyCode.Escape)) HandleEscape();
+        }
+
+        private void HandleEscape()
+        {
+            if (_dialog != null) CloseDialog();
+            else CloseNow();
         }
 
         public void AttemptClose()
@@ -227,7 +227,7 @@ namespace Storehand.Menu
 
         private void BuildWindow()
         {
-            CustomUIBuilder b = NewWindow(WindowId, MenuText.Title, WindowWidth, WindowHeight);
+            CustomUIBuilder b = NewWindow(WindowId, MenuText.Title + "  [" + KeyBindHook.CurrentKeyName() + "]", WindowWidth, WindowHeight);
             if (b == null)
             {
                 _open = false;
@@ -245,6 +245,7 @@ namespace Storehand.Menu
             _window.BringToFront();
             InstallCloseGuard();
             RestorePlacement();
+            FitWindow(_window);
             _scrollFixFrames = ScrollFixFrames;
             ScrollEditorToTop();
         }
@@ -403,6 +404,9 @@ namespace Storehand.Menu
                 _selectionLabel.SetPreferredSize(TitleLabelWidth, TitleRowHeight);
                 PinHeight(_selectionLabel, TitleRowHeight);
             }
+            b.AddFlexibleSpace();
+            b.AddButton(MenuText.Chinese ? "加载状态" : "Diagnostics", ShowDiagnostics, "diagnostics");
+            SizeButton(b.Last, 150f, TitleRowHeight);
             b.End();
 
             b.AddInput("", _draft ?? "", null, "editor", OnEditorChanged);
@@ -458,7 +462,7 @@ namespace Storehand.Menu
             b.AddButton(MenuText.Delete, RequestDelete, "delete");
             SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
 #if STOREHAND_DEV_BUILD
-            b.AddButton("导出运行时图", DumpGraph, "graphdump");
+            b.AddButton(MenuText.Chinese ? "导出运行时图" : "Export graph", DumpGraph, "graphdump");
             SizeButton(b.Last, 150f, ButtonHeight);
 #endif
             b.End();
@@ -605,21 +609,44 @@ namespace Storehand.Menu
             }
         }
 
+        private void ShowDiagnostics()
+        {
+            var lines = new List<string>();
+            int errors = 0;
+            foreach (var result in ScriptRuntime.LastResults)
+            {
+                if (result.File == null) continue;
+                string state = !result.Success ? (MenuText.Chinese ? "加载失败" : "Failed") :
+                    result.File.Disabled ? (MenuText.Chinese ? "已禁用" : "Disabled") :
+                    ScriptRuntime.BlockCounts(result.File.Path);
+                lines.Add(result.File.Path + " — " + state);
+                foreach (var d in result.Diagnostics)
+                    if (d.Severity == Storehand.Core.Lang.DiagnosticSeverity.Error)
+                    {
+                        errors++;
+                        lines.Add($"  L{d.Line}:{d.Column}  {d.Message}");
+                    }
+            }
+            ShowMessageDialog(MenuText.Chinese ? $"上次加载 · {ScriptRuntime.LastResults.Count} 个脚本 · {errors} 个错误" :
+                $"Last load · {ScriptRuntime.LastResults.Count} scripts · {errors} errors", string.Join("\n", lines));
+        }
+
         private void TestCurrent()
         {
             string name = CurrentName();
             if (name == null) return;
             FlushDraft();
+            if (_pendingRuntimeWrite) return;
             ScriptRuntime.Reload(out List<Storehand.Core.Lang.CompileResult> results);
             List<string> errors = new List<string>();
             for (int i = 0; i < results.Count; i++)
             {
                 if (results[i].File == null || results[i].File.Path == null) continue;
-                if (!results[i].File.Path.StartsWith(name, StringComparison.Ordinal)) continue;
+                if (!ScriptRuntime.MatchesFile(results[i], name)) continue;
                 for (int d = 0; d < results[i].Diagnostics.Count; d++)
                 {
                     if (results[i].Diagnostics[d].Severity == Storehand.Core.Lang.DiagnosticSeverity.Error)
-                        errors.Add("L" + results[i].Diagnostics[d].Line + ": " + results[i].Diagnostics[d].Message);
+                        errors.Add("L" + results[i].Diagnostics[d].Line + ":" + results[i].Diagnostics[d].Column + " " + results[i].Diagnostics[d].Message);
                 }
             }
             if (errors.Count > 0)
@@ -631,6 +658,31 @@ namespace Storehand.Menu
             int blocks = ScriptRuntime.LastTestBlockCount;
             SetStatus(MenuText.TestResult(blocks, moved), StatusOkColor);
         }
+
+#if STOREHAND_DEV_BUILD
+        internal bool ProbeDialogs(string valid, string invalid)
+        {
+            _selected = _names.IndexOf(valid);
+            if (_selected < 0) return false;
+            LoadSelectedDraft();
+            TestCurrent();
+            if (HasDialog || ScriptRuntime.LastTestBlockCount != 2) return false;
+            _selected = _names.IndexOf(invalid);
+            if (_selected < 0) return false;
+            LoadSelectedDraft();
+            TestCurrent();
+            if (!HasDialog) return false;
+            HandleEscape();
+            foreach (Action show in new Action[] { StartNew, RequestDelete, ShowDiagnostics })
+            {
+                show();
+                if (!HasDialog) return false;
+                HandleEscape();
+                if (!IsOpen || HasDialog) return false;
+            }
+            return true;
+        }
+#endif
 
         private void RequestRefresh()
         {
@@ -683,13 +735,13 @@ namespace Storehand.Menu
             string name = ScriptStore.NormalizeName(entered);
             if (ScriptStore.Exists(name))
             {
-                SetDialogError("已存在同名脚本");
+                SetDialogError(MenuText.Chinese ? "已存在同名脚本" : "Script already exists");
                 return;
             }
             string header = "-- lang: " + (MenuText.Chinese ? "zh" : "en") + "\n\n";
             if (!ScriptStore.Write(name, header))
             {
-                SetDialogError("写入失败");
+                SetDialogError(MenuText.Chinese ? "写入失败" : "Write failed");
                 return;
             }
             CloseDialog();
@@ -863,12 +915,28 @@ namespace Storehand.Menu
             WindowPlacement.SaveNative(position.x, position.y);
         }
 
+        internal static void FitWindow(CustomUIWindow window)
+        {
+            var rect = window?.Rect;
+            if (rect == null || !(rect.parent is RectTransform parent)) return;
+            Rect area = parent.rect;
+            if (area.width <= 0 || area.height <= 0 || rect.rect.width <= 0 || rect.rect.height <= 0) return;
+            float scale = Mathf.Min(1f, Mathf.Min(area.width / rect.rect.width, area.height / rect.rect.height));
+            if (rect.localScale.x != scale) rect.localScale = new Vector3(scale, scale, 1f);
+            var pos = rect.localPosition;
+            var bounds = rect.rect;
+            float x = Mathf.Clamp(pos.x, area.xMin - bounds.xMin * scale, area.xMax - bounds.xMax * scale);
+            float y = Mathf.Clamp(pos.y, area.yMin - bounds.yMin * scale, area.yMax - bounds.yMax * scale);
+            if (x != pos.x || y != pos.y) rect.localPosition = new Vector3(x, y, pos.z);
+        }
+
         private void RestorePlacement()
         {
             if (_window == null || _window.Rect == null) return;
             float x;
             float y;
-            if (WindowPlacement.TryLoadNative(out x, out y))
+            if (WindowPlacement.TryLoadNative(out x, out y) && !float.IsNaN(x) && !float.IsNaN(y) &&
+                !float.IsInfinity(x) && !float.IsInfinity(y))
             {
                 _window.SetPosition(new Vector2(x, y));
             }

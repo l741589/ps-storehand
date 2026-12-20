@@ -144,11 +144,10 @@ namespace Storehand.Core.Lang
         public abstract string Keyword { get; }
     }
 
-    /// <summary>`take [count [per]] [sort] itemRef [to (memory|addrList) [overflow]]` (spec 7.1).</summary>
+    /// <summary>`take [count] [sort] itemRef [to (memory|addrList) [overflow]]` (spec 7.1).</summary>
     public sealed class Take : Statement
     {
         public int? Count;
-        public bool Per;
         public SortKeySpec Sort = SortKeySpec.Default;
         public ItemRef Source = new ItemRef();
         /// <summary>null = default target `memory`; otherwise the explicit `to` list.</summary>
@@ -163,11 +162,10 @@ namespace Storehand.Core.Lang
         }
     }
 
-    /// <summary>`put [count [per]] [sort] [selector] [where] to addrList [overflow]` (spec 7.2).</summary>
+    /// <summary>`put [count] [sort] [selector] [where] to addrList [overflow]` (spec 7.2).</summary>
     public sealed class Put : Statement
     {
         public int? Count;
-        public bool Per;
         public SortKeySpec Sort = SortKeySpec.Default;
         public SelectorSpec What;
         public Storehand.Core.Lang.Cond Where;

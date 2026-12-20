@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using Storehand.Core.Fields;
 using Storehand.Core.Lang;
 using Storehand.Scripts;
@@ -9,41 +8,21 @@ namespace Storehand.Game
 {
     internal static class ItemQuery
     {
-        public static bool Valid(FieldPath path, Cond cond)
+        public static bool Valid(FieldPath path)
         {
             if (path.Key != null && string.IsNullOrWhiteSpace(path.Key)) return false;
             bool tag = path.Name == "tag";
-            FieldKind kind;
             switch (path.Member)
             {
-                case null: kind = tag ? FieldKind.Object : FieldKind.String; break;
-                case "valueBool": case "valueEnabled": if (!tag) return false; kind = FieldKind.Bool; break;
-                case "valueString": if (!tag) return false; kind = FieldKind.String; break;
+                case null: return true;
+                case "valueBool": case "valueEnabled": case "valueString":
                 case "valueInt": case "valueLong": case "valueFloat": case "valueDouble":
-                    if (!tag) return false;
-                    kind = FieldKind.Float; break;
-                case "identifier": case "display":
-                    if (tag) return false;
-                    kind = FieldKind.String; break;
-                case "modValue": case "modValueDisplay": case "customValue": case "compareValue":
-                    if (tag) return false;
-                    kind = FieldKind.Int; break;
+                    return tag;
+                case "identifier": case "display": case "modValue": case "modValueDisplay":
+                case "customValue": case "compareValue":
+                    return !tag;
                 default: return false;
             }
-            if (cond is CondCompare implicitTest && implicitTest.ImplicitTrue) return kind == FieldKind.Bool;
-            if (cond is CondLike || cond is CondRegexp) return kind == FieldKind.Object || kind == FieldKind.String;
-            if (cond is CondIn list) return Array.TrueForAll(list.Values, v => Compatible(kind, v));
-            var cmp = (CondCompare)cond;
-            return Compatible(kind, cmp.Value) && (cmp.Op == CompareOp.Equal || cmp.Op == CompareOp.NotEqual ||
-                Compatible(FieldKind.Float, cmp.Value));
-        }
-
-        internal static bool Compatible(FieldKind kind, ValueLiteral v)
-        {
-            if (kind == FieldKind.Object) return true;
-            if (v.Kind == ValueKind.Bool) return kind == FieldKind.Bool;
-            if (v.Kind == ValueKind.String || v.Kind == ValueKind.Identifier) return kind == FieldKind.String;
-            return kind == FieldKind.Int || kind == FieldKind.Long || kind == FieldKind.Float;
         }
 
         internal static bool Visible(GameItem item, ItemFeature f)
@@ -154,29 +133,22 @@ namespace Storehand.Game
                 any = true;
                 if (cond is CondCompare cmp)
                 {
-                    if (Matches(field, negate ? CompareOp.Equal : cmp.Op, cmp.Value)) return !negate;
+                    if (cmp.ImplicitTrue ? ToBool(field) : Compare(field, negate ? CompareOp.Equal : cmp.Op, cmp.Value)) return !negate;
                 }
                 else if (cond is CondIn list)
                 {
                     foreach (var v in list.Values)
-                        if (Matches(field, CompareOp.Equal, v)) return true;
+                        if (Compare(field, CompareOp.Equal, v)) return true;
                 }
                 else if (field.Kind == FieldKind.String)
                 {
                     if (cond is CondLike like && MatchText(field.StringValue,
-                        "^" + Regex.Escape(like.Pattern).Replace("%", ".*").Replace("_", ".") + "$", true)) return true;
+                        LikePattern(like.Pattern), true)) return true;
                     if (cond is CondRegexp re && MatchText(field.StringValue, re.Pattern, false)) return true;
                 }
             }
             return any && negate;
         }
 
-        private static bool Matches(FieldValue field, CompareOp op, ValueLiteral v)
-        {
-            if (!ItemQuery.Compatible(field.Kind, v)) return false;
-            if ((field.Kind == FieldKind.Int || field.Kind == FieldKind.Long) && v.Kind == ValueKind.Int)
-                return Apply(field.LongValue.CompareTo(v.IntValue), op);
-            return Compare(field, op, v);
-        }
     }
 }

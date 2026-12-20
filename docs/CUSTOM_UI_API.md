@@ -1,5 +1,11 @@
 # CustomUI 组件族结构参考
 
+> **整理补充（2026-12-20，仅新增此前言，正文保持原样）｜使用局限**
+>
+> - 本文是对 Probably Stolen **1.0.1.5** 程序集的静态参考快照，不是会自动跟随游戏或 Storehand 源码更新的规范；游戏更新、方法签名变化或与当前源码冲突时，以当前游戏程序集和实际源码为准。行号锚点可能随改动漂移，请按类名/方法名定位。
+> - 文中的通用 API 示例不保证都是 Storehand 当前用法。尤其开头的 `LAYER_META + Style.Auto` 只是通用建窗示例；Storehand 脚本管理器当前用店内 `LAYER_PAPER + Style.Meta`、菜单 `LAYER_MENU + Style.Auto`（见 §1.5 与 `ScriptMenuWindow.NewWindow`）。它也不是 Storehand 脚本语言、字段、脚本存储或测试规范，那些请看 [SCRIPT_LANGUAGE.md](SCRIPT_LANGUAGE.md)、[FIELDS_AND_I18N.md](FIELDS_AND_I18N.md)、[SCRIPT_MANAGER.md](SCRIPT_MANAGER.md)。
+> - §13.8“挂进 F8 调试菜单”是游戏原生 `CustomUIDebugPanel` 的通用扩展配方。当前 Storehand 并未注册 F8/Quantum Console 自定义命令，玩家版不依赖该配方；不要据此认为本 MOD 已提供 F8 入口。本文保留原正文供查阅游戏 API 结构。
+
 > **适用版本**：Probably Stolen **1.0.1.5**（Unity 2021.3.45f2，类型在 `Assembly-CSharp.dll`，非独立 MOD 程序集）。
 > **核实方式**：`tools/Dump/Dump.exe` 反编译类型表 + 逐方法读 IL。文中「行为」一栏均来自 IL，
 > 只有少数标注「推断」的条目是命名/字符串表推断。

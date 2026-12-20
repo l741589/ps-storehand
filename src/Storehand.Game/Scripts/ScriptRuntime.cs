@@ -85,6 +85,22 @@ namespace Storehand.Scripts
             return moved;
         }
 
+        internal static bool MatchesFile(CompileResult result, string name) =>
+            name != null && string.Equals(result.File?.Path, name + ScriptStore.Extension, StringComparison.Ordinal);
+
+        internal static string BlockCounts(string path)
+        {
+            int active = 0, disabled = 0;
+            foreach (var block in Blocks)
+                if (block.Path == path)
+                {
+                    if (Disabled.Contains(block)) disabled++;
+                    else active++;
+                }
+            return Storehand.Menu.MenuText.Chinese ? $"已加载 {active} 块，停用 {disabled} 块" :
+                $"{active} active, {disabled} disabled";
+        }
+
         private static string NormalizeScriptName(string name)
         {
             if (string.IsNullOrEmpty(name)) return "";

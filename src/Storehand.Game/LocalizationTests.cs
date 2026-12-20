@@ -93,13 +93,13 @@ namespace Storehand.Game
                     TestTag(".valueInt = 0") && TestTag(" like 'EM%'") && TestTag(" regexp 'EM.*'"), "cross-type defaults");
                 tag.SetInt(5).SetBool(true);
                 Verify("Q03", TestTag(" = 5") && TestTag(" = true") && TestTag(" = EMPTY") &&
-                    !TestTag(" = '5'") && !TestTag(" = 1") && !TestTag(" != 5") && TestTag(" != 4") &&
-                    TestTag(" in (4,5)") && !TestTag(" < 3"), "multi-value comparisons");
+                    TestTag(" = '5'") && TestTag(" = 1") && !TestTag(" != 5") && TestTag(" != 4") &&
+                    TestTag(" in (4,5)") && TestTag(" < 3"), "multi-value comparisons");
                 tag.Disable();
                 Verify("Q04", !TestTag(" != 4") && TestTag(".valueEnabled = false"), "disabled");
                 var sample = items.First();
                 var bad = new[] { "tag = A", "type in (A,B)", "type.X = 1", "tag.X.bad = 1",
-                    "feature.X.realCondition = X", "feature.X.display > 0", "value has X" };
+                    "feature.X.realCondition = X", "value has X" };
                 Verify("Q05", bad.All(x => !Compile("zh", "* where " + x).Success), "invalid query rejection");
                 var fixture = new ItemFeature("CATEGORY_GENUINE_INJECTOR");
                 fixture.SetConditions(ItemConditionList.CreateGenuineInjector(), ItemConditionList.CreateExpiredInjector());
@@ -166,6 +166,27 @@ namespace Storehand.Game
                 var compound = Query("tag.CONTAINER_TAG.valueEnabled and tag has none (NO_TAG) and type not has NO_TYPE");
                 Verify("Q14", items.All(i => evaluator.EvalItem(compound, i) == i.IsTag("CONTAINER_TAG")),
                     "bare bool member and negative membership");
+                bool Match(FieldValue value, string expr) =>
+                    CondEvaluator.MatchValues(Query("tag.TEST" + expr), new[] { value });
+                Verify("CMP1", !Match(FieldValue.Int(9), " > '50'") && Match(FieldValue.Int(1), " = true")
+                    && Match(FieldValue.Bool(true), " > 0") && !Match(FieldValue.Bool(true), " > 1")
+                    && !Match(FieldValue.Bool(false), " = 'false'"), "boolean and numeric ordering");
+                Verify("CMP2", Match(FieldValue.String("09"), " = 9") && !Match(FieldValue.String("09"), " = '9'")
+                    && Match(FieldValue.String("10"), " < '2'") && !Match(FieldValue.String("10"), " < 2")
+                    && Match(FieldValue.Float(0.5), "") && Match(FieldValue.Bool(true), " in ('x','1')"),
+                    "ordinal, numeric, truthiness and membership");
+                Verify("CMP3", new[] { "", " ", " 0", "0x0", "Infinity", "0ml", "1e2", "NaN" }.All(s =>
+                    Match(FieldValue.String(s), " != 0") && !Match(FieldValue.String(s), " >= 0"))
+                    && Match(FieldValue.Long(9007199254740993L), " > '9007199254740992'"), "strict decimal");
+                Verify("CMP4", !Match(FieldValue.Int(1), " like '%'") && !Match(FieldValue.Bool(true), " regexp '.*'")
+                    && Match(FieldValue.String("%_"), @" like '\%\_'") && !Match(FieldValue.String("ab"), @" like '\%\_'")
+                    && !Match(FieldValue.String("ab"), " regexp '['"), "text only and escapes");
+                Verify("CMP5", ((CondCompare)Query("contraband_level > '高级违禁品'")).Value.IntValue == 3, "catalog order");
+                Verify("CMP6", !evaluator.EvalItem(Query("value like '%'"), sample)
+                    && !evaluator.EvalItem(Query("broken regexp '.*'"), sample)
+                    && evaluator.EvalItem(Query("broken > 0"), sample) == evaluator.EvalItem(Query("broken"), sample)
+                    && evaluator.EvalItem(Query("value >= '0'"), sample) == evaluator.EvalItem(Query("value >= 0"), sample),
+                    "ordinary field evaluation");
                 var levels = TakeFrom(Compile("zh", "* where 违禁品等级 in ('高级违禁品', '高危级违禁品')"));
                 var raw = TakeFrom(Compile("en", "* where contraband_level in (3, 4)"));
                 Verify("L03", items.All(i => evaluator.EvalItem(levels.Source.Where, i) == evaluator.EvalItem(raw.Source.Where, i))

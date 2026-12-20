@@ -1,185 +1,144 @@
 # Storehand（店伙计）
 
-《深空当铺 / Probably Stolen》1.0.1.5 的事件驱动仓储脚本 MOD。
-玩家用 `.pssh` 脚本描述「在什么游戏事件、满足什么条件时，把哪些物品从哪个容器搬到哪个容器」；
-MOD 负责解析脚本、订阅游戏事件、选择物品/容器并调用游戏原生搬运逻辑。
+《深空当铺 / Probably Stolen》1.0.1.5 的事件驱动仓储脚本 MOD。玩家用 `.pssh` 脚本描述「在哪个游戏事件、满足什么条件时，把哪些物品从哪个容器/空间搬到哪个空间」；MOD 负责解析脚本、订阅白名单游戏事件、按统一选择器寻找物品与目标并调用游戏原生搬运逻辑。
 
-- 开发版脚本使用[统一选择器](docs/SELECTOR_DESIGN.md)，事件等未变更规则沿用 [v0.41](docs/SCRIPT_SPEC.md)。
-- 模块 ID：`storehand`
-- 脚本扩展名：`.pssh`
-- 脚本管理器默认快捷键：`I`（可在游戏按键设置中改绑）
-- 运行环境：Probably Stolen 1.0.1.5 / Unity 2021.3.45f2 / Mono
+- 模块 ID：`storehand`；版本 `0.0.1`；脚本扩展名 `.pssh`
+- 运行环境：Probably Stolen 1.0.1.5 / Unity 2021.3.45f2 / Mono；程序集 `Storehand.Core.dll` + `Storehand.dll`
+- 脚本管理器快捷键：默认 `I`，通过游戏原生按键设置改绑
+- 现行脚本写法：**统一选择器**，见 [脚本语言参考](docs/SCRIPT_LANGUAGE.md)。旧版 `SCRIPT_SPEC.md` / `SELECTOR_DESIGN.md` 已原样归档到 [docs/归档](docs/归档/README.md)，不要从那里复制脚本。
 
-本文面向**开发者**与**AI agent**，说明仓库结构、构建方式、事实来源与协作边界。
+本文面向开发者与 AI agent：仓库结构、构建方式、事实来源和协作边界。**做任何修改前先看 [文档整理报告](docs/DOC_CLEANUP_REPORT.md)**——报告记录整理时的源码基线。后续行为以专题文档和源码为准。
 
----
+### 现有脚本升级提示
+
+- 裸关键字 `per` 会阻止整份脚本加载。删除它后，数量上限由全部来源共享。需要分别限额时，为每个明确来源单独写一条语句。
+- 数字和布尔参与比较时按数值判断。只有两个字符串才按序数比较。升级前请检查依赖旧排序、布尔大小比较或数字模式匹配的条件。详见 [比较规则](docs/FIELDS_AND_I18N.md#5-标量比较)。
+- 管理器标题显示当前快捷键。“加载状态”列出上次加载结果和错误行列。“测试”只执行当前文件的测试块，可能实际移动物品。建议先在测试档验证。
 
 ## 1. 架构速览
 
-仓库拆成两个程序集，核心原则是**语言层与游戏层物理隔离**：
+仓库拆成两个程序集，核心原则是语言层与游戏层物理隔离：
 
-```
-Storehand.Core.dll      纯 .NET 语言层（零 Unity / 零游戏程序集引用）
-  └─ 脚本解析、编译、诊断、字段值模型与纯逻辑匹配
+```text
+Storehand.Core.dll      纯 .NET 语言层（不引用 Unity / Assembly-CSharp / Game 类型）
+  └─ 词法、解析、AST、编译诊断、事件表、字段定义/值模型、名称索引、别名配置
         ▲
 Storehand.Game.dll      游戏侧运行时（引用 Unity / Assembly-CSharp / Core）
-  └─ 生命周期、事件桥、脚本加载与存储、规则执行、选择与搬运、
-     字段 provider、脚本管理器界面、开发期自检与运行时图导出
+  └─ MOD 入口与生命周期、EventBridge、脚本加载/存储/存档快照、规则执行器、
+     路径查询与选择器、字段 provider、本地化绑定、脚本管理器 UI、选择器生成、
+     开发期自检与运行时图导出
         ▲
 UnityEngine / Assembly-CSharp（游戏程序集）
 ```
 
+**硬约束**：`Storehand.Core` 不得引用 Unity、`Assembly-CSharp` 或 `Storehand.Game` 的类型；由工程引用和代码边界保证，不要绕过。`Storehand.Game` 编译依赖游戏 Managed 目录。
+
 运行链路：
 
-1. 脚本管理器把 `.pssh` 写到运行时目录；游戏存档时把运行时目录快照进当前存档的 zip。
-2. 脚本运行时调用 Core 编译脚本。
-3. 事件桥收到游戏 `ModHook` 事件后分派给匹配的规则块。
-4. 执行器通过选择器、搬运器和字段 provider 执行选择与搬运。
+1. 脚本管理器把 `.pssh` 写到 `ModData/storehand/runtime/scripts/`；编辑自动落盘，界面没有“保存”按钮，只有游戏存档才把运行时脚本集合快照进 `scriptsets/<scriptSetId>.zip`。
+2. 游戏每次 `PlayerStore.SaveGame` 前由 Harmony Prefix 提交新脚本快照；载入存档时按 `modData.scriptSetId` 用快照覆盖运行时。
+3. `ScriptBinder` 在编译前绑定字段名、可翻译值、根/事件别名与栏名，Core 编译脚本并报诊断；**任一文件有编译错误时该文件整体不加载**。
+4. `EventBridge` 订阅 13 个 `ModHook` 成员：10 个白名单钩子派发给脚本（映射为 5 个语义事件 + `test`），另 3 个内部钩子只用于脚本存储生命周期。
+5. `ScriptRuntime` 在原生事件回调内同步执行匹配块；`BlockExecutor` 通过统一路径查询、排序/限量/落位、暂存与搬运器完成动作，回调返回前全部结束，不分帧。
 
-**硬约束**：`Storehand.Core` 不得引用 Unity、`Assembly-CSharp` 或 `Storehand.Game` 的类型；
-这是靠工程引用物理保证的，不要绕过。`Storehand.Game` 的编译依赖游戏 Managed 目录。
-
----
+详见 [SCRIPT_LANGUAGE.md](docs/SCRIPT_LANGUAGE.md)、[FIELDS_AND_I18N.md](docs/FIELDS_AND_I18N.md)、[GAME_FACTS.md](docs/GAME_FACTS.md)、[SCRIPT_MANAGER.md](docs/SCRIPT_MANAGER.md)。
 
 ## 2. 目录结构
 
-```
+```text
 ps-storage-task/
-├─ src/          # MOD 源码（Core 纯 .NET 语言层 + Game 游戏侧实现）
-├─ tests/        # 纯 .NET 单元测试（不依赖游戏）
-├─ mod/          # 部署清单模板与开发用示例脚本夹具
-├─ docs/         # 语言规范、设计文档、开发/测试计划、验收与探测记录
-├─ tools/        # 构建部署脚本、游戏程序集检索、存档树导出、探针
+├─ src/Storehand.Core/   纯 .NET 语言层
+├─ src/Storehand.Game/   游戏侧运行时、选择器、provider、菜单、自检/图导出
+├─ tests/Storehand.Core.Tests/  脱离游戏的 Core 单测
+├─ mod/                  发布/开发 manifest 模板、config（场景、根/事件别名、i18n）、dev 示例夹具
+├─ docs/                 现行文档；docs/归档/ 为原样保存的历史资料
+├─ tools/                构建/部署/循环、反编译与 IL 扫描、roottree、译名探测脚本
 ├─ README.md
-└─ .gitignore
+└─ MEMO.md               个人备忘，整理时未改动
 ```
-
-### 主要模块
 
 | 目录 | 负责什么 |
 |---|---|
-| `src/Storehand.Core` | 脚本语言层：词法/语法解析、AST、编译与诊断、事件表、字段值模型与名称匹配。只依赖 BCL，不引用 Unity 或游戏类型。 |
-| `src/Storehand.Game` | 游戏侧运行时：MOD 入口与生命周期、`ModHook` 事件桥、脚本加载与运行时存储/存档快照、规则执行器、物品/容器选择与搬运、字段 provider、脚本管理器界面、开发期自检与运行时图导出。 |
-| `tests` | 对 Core 语言层做脱离游戏的单元测试。 |
-| `mod` | 玩家版/开发版 manifest 模板和开发构建播种的 `.pssh` 示例、自检脚本。 |
-| `docs` | 当前规范与设计文档；改行为前先看这里的事实来源。 |
-| `tools` | 构建与部署循环、游戏程序集反编译/IL 检索、只读导出游戏内根/容器/物品树，以及构建/运行时探针。 |
+| `src/Storehand.Core` | `Lang/` 解析/编译/事件表/别名、`Fields/` 字段定义与闭集值、`Select/` 名称规格。只依赖 BCL，不引用 Unity/游戏类型。 |
+| `src/Storehand.Game` | `StorehandMod`/`StorehandDriver` 生命周期、`Events/` 事件桥、`Scripts/` 运行时/存储/本地化绑定、`Exec/` 条件与块执行、`Select/` 根表与选择/Mover、`Providers/` 内置字段、`Menu/` 原生 CustomUI 脚本管理器与插入物品、`SelfTest`/`GraphDump` 等 dev 功能。 |
+| `tests` | Core 的纯 .NET 测试（词法、语法、编译诊断、事件/别名/标头等）。 |
+| `mod` | `manifest.xml`（玩家版，空能力）与 `manifest.dev.xml`（`files` 能力，自检/图导出）；`config/scenes.json`、`config/aliases/aliases.properties`、`config/i18n/*`；`scripts/*.pssh` 仅是 dev 夹具。 |
+| `docs` | 见下一节。改行为前先查现行事实来源；归档只读。 |
+| `tools` | `deploy.ps1`/`cycle.ps1` 构建部署与启停；`Dump`/`IlScan` 游戏程序集核实；`roottree` 逐实例导出；`ProbeFieldNames.ps1` 译名探测。 |
 
 ### 运行时位置（不在仓库内）
 
-- MOD 安装目录：`<游戏>/Mods/Storehand/`
-  - 运行时文件：`manifest.xml`（来自 `mod/manifest.xml` 或 `mod/manifest.dev.xml`）、`Storehand.dll`、`Storehand.Core.dll`、`config/`（场景、根别名与事件别名）
-  - dev build 额外有：`scripts/`、`selftest.request[.done]`、`graphdump.request[.done]`、`graphdump.json`
-- 脚本数据目录：`ModData/storehand/`
-  - 运行时工作副本：`runtime/scripts/<name>.pssh`
-  - 每个存档一份 zip 快照：`scriptsets/<scriptSetId>.zip`
-  - 存档的 `modData` 只保存 `scriptSetId`。玩家版通过官方 `ModHelper` mod-data 文件接口读写，**不声明 `files` 能力**。
-- `mod/scripts/` 只是 dev 构建的播种夹具；v1.8 后它**不是**游戏内脚本来源。
+- 游戏根默认 `D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen`（构建脚本可 `-Game` 覆盖）。
+- MOD 安装目录 `<游戏>/Mods/Storehand/`：`manifest.xml`、`Storehand.dll`、`Storehand.Core.dll`、`config/`；dev build 另有 `scripts/`、`selftest.request[.done]`、`graphdump.request[.done]`、`graphdump.json` 等。
+- 数据目录 `ModData/storehand/`：`runtime/scripts/<name>.pssh` 工作副本；`scriptsets/<scriptSetId>.zip` 每存档快照；`ui/window.native.json` 窗口位置；旧 `slots/<slot>/scripts/` 只供当前主档一次性迁移。
+- 玩家版不声明 `files` 能力，脚本数据经官方 `ModHelper` ModData 接口读写，不直接写任意文件、不使用 `ZipFile`。`mod/scripts/` 只在 dev 构建播种缺失夹具，不是玩家脚本来源。
 
 ### 本地生成物（不要提交）
 
-`bin/`、`obj/`、`test-results/`、`.tmp/`、`tools/Dump/*.exe`、`tools/Dump/*.pdb`、`tools/Dump/*.txt` 均由 `.gitignore` 忽略。
-其中 `test-results/` 的自检报告包含 worldId、存档槽、物品 uid 等本机信息，只用于本机验证。
-`tools/Dump/DseCecil.dll` 与 `tools/Dump/netstandard.dll` 是工具编译依赖，保留入库。
+`bin/`、`obj/`、`test-results/`、`.tmp/`、`tools/Dump/*.exe`、`*.pdb` 及部分反编译/导出临时文件由 `.gitignore` 忽略。`test-results/` 自检报告含 worldId、存档槽、物品 UID 等本机信息，只用于本机验证。`tools/Dump/DseCecil.dll`、`tools/Dump/netstandard.dll` 是工具编译依赖，保留入库。真实存档、MOD 安装物、样本导出不写入仓库。
 
----
+## 3. 文档导航（现行，按需要读）
 
-## 3. 文档导航
-
-| 文档 | 内容 | 使用建议 |
+| 文档 | 内容 | 什么时候读 |
 |---|---|---|
-| [docs/SCRIPT_SPEC.md](docs/SCRIPT_SPEC.md) | 脚本语言说明书 **v0.41** | 现行语言基线及新版沿用的契约 |
-| [docs/SELECTOR_DESIGN.md](docs/SELECTOR_DESIGN.md) | 统一选择器、递归搜索与搬运顺序 | 开发版实现与验收依据，旧脚本迁移见 §12 |
-| [docs/EVENT_FRAME_PROBE.md](docs/EVENT_FRAME_PROBE.md) | 原生回调与设备夜间结算顺序 | 特定版本程序集的静态分析 |
-| [docs/PROVIDER_SPEC.md](docs/PROVIDER_SPEC.md) | 字段 provider 规范 v0.2：内置字段与扩展方式 | 改条件字段/provider 时读 |
-| [docs/DEV_TEST_PLAN.md](docs/DEV_TEST_PLAN.md) | 测试方法、夹具、历史用例与实测记录 | 按需查阅，旧门禁和测试结果不适用于新版验收 |
-| [docs/SCRIPT_MANAGER_DESIGN.md](docs/SCRIPT_MANAGER_DESIGN.md) | 脚本管理器 v1.8：UI、运行时目录、zip 快照、保存拦截 | 改菜单/脚本存储时读 |
-| [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) | 统一选择器开发版验收及旧版记录 | 核对实机覆盖范围、跳过项和测试环境 |
-| [docs/GAME_ENUM_MAP.md](docs/GAME_ENUM_MAP.md) | 游戏根容器、枚举、别名与场景对象对照 | 写/改根与选择器时核对 |
-| [docs/CUSTOM_UI_API.md](docs/CUSTOM_UI_API.md) | 游戏 CustomUI 组件族结构参考（1.0.1.5） | 改游戏 UI 集成时读 |
-| [docs/PLAN.md](docs/PLAN.md) | 早期实施计划 v0.1（2026-12-11 移入 docs） | 游戏 API 核实结论 §1/§4.1、解析器选型 §7、风险 §10 仍有参考价值；§5/§6/§9 已被取代 |
-| [docs/OUTDOOR_EVENT_PROBE.md](docs/OUTDOOR_EVENT_PROBE.md) | 外出根与事件实测（v0.40 基线） | 三处库存、地图回调顺序、读档时序、事件字段差异及 v0.41 取舍记录 |
-| [docs/ROOT_REGISTRY_PLAN.md](docs/ROOT_REGISTRY_PLAN.md) | 根容器注册表 / 场景可达性改造设计 | 配套 [ROOT_REGISTRY_P0_PROBE.md](docs/ROOT_REGISTRY_P0_PROBE.md)、[ROOT_REGISTRY_IMPLEMENTATION_PROMPT.md](docs/ROOT_REGISTRY_IMPLEMENTATION_PROMPT.md) |
-| [docs/ROOT_TREE_SAVE6_D121.md](docs/ROOT_TREE_SAVE6_D121.md) | 旧版按 itemId 折叠的根/物品树概览 | **已废弃**，仅作结构参考；精确导出用 `tools/roottree` |
-| [docs/SCRIPT_SESSION_PROMPT.md](docs/SCRIPT_SESSION_PROMPT.md) | 最初语言设计会话的提示词 | **已归档**，历史保留 |
-| [tools/Dump/README.md](tools/Dump/README.md) / [tools/roottree/README.md](tools/roottree/README.md) | 反编译工具与 roottree 工具的独立说明 | 需要核实游戏 API 或导出实际存档树时读 |
+| [docs/SCRIPT_LANGUAGE.md](docs/SCRIPT_LANGUAGE.md) | 统一选择器版语言参考：词法/标头、根与路径、选择器、全部语句文法、条件/字段写法、事件、排序/限量/落位、迁移 | 写/改脚本、解析器、编译器、执行器、选择器行为 |
+| [docs/FIELDS_AND_I18N.md](docs/FIELDS_AND_I18N.md) | 实际 5 个内置 provider、26 个字段/类型/可排序性、值目录、脚本语言绑定、翻译资源、已实现与未实现边界 | 改字段、条件、排序、本地化、菜单插入物品 |
+| [docs/GAME_FACTS.md](docs/GAME_FACTS.md) | 游戏基线/哈希、场景匹配与可达根、根↔`EmporiumEntry` 成员、垃圾桶家具、13 钩子/事件边界、同步派发与过夜设备顺序、ModHelper 配置边界、复测方法 | 涉及游戏内容、根/场景、事件时序、游戏 API 时先核对 |
+| [docs/SCRIPT_MANAGER.md](docs/SCRIPT_MANAGER.md) | 脚本管理器实际按钮/焦点/插入物品/禁用、运行时目录+zip 快照+清理、保存提交（`SavePatchApplied` 的 Harmony Prefix） | 改菜单 UI、脚本存储、存档生命周期 |
+| [docs/TESTING.md](docs/TESTING.md) | 构建/测试命令、自检夹具、2026-12-20 实测（Core 68/68，游戏 all 109/109）、覆盖边界与恢复流程 | 改代码后复测、判断旧通过数是否可信 |
+| [docs/CUSTOM_UI_API.md](docs/CUSTOM_UI_API.md) | Probably Stolen 1.0.1.5 CustomUI 组件族结构与 IL 行为参考（正文保留，开头已注明局限性） | 需要游戏原生 UI API 结构时 |
+| [docs/DOC_CLEANUP_REPORT.md](docs/DOC_CLEANUP_REPORT.md) | 2026-12-20 文档整理：操作清单、哈希校验、旧文档与源码不一致项、第二轮决策/可行性评估与未决说明 | 想了解为何归档/重写、哪些旧说法已失效、哪些决定已关闭 |
+| [docs/TODO.md](docs/TODO.md) | 待补的验收场景与 ROADMAP | 接手后续工作时先看；不要把 TODO/提案当已实现 |
+| [docs/归档/README.md](docs/归档/README.md) | 19 篇旧文档 + 3 张截图的只读索引与去向 | 仅追溯历史；不要当现状 |
 
-> 选择器以 `SELECTOR_DESIGN.md` 为准，其余语言行为沿用 `SCRIPT_SPEC.md`，脚本管理与存储以 `SCRIPT_MANAGER_DESIGN.md` 为准。
-> 当前验收以 `ACCEPTANCE.md` 和实机结果为准；`docs/PLAN.md` 中的旧语法、旧阶段计划不要当作现状。
-
----
+工具独立说明：[tools/Dump/README.md](tools/Dump/README.md)（反编译/IL 检索）、[tools/roottree/README.md](tools/roottree/README.md)（逐实例根树导出，在线需显式桥 URL）。工具参数以其 README 和脚本 `--help` 为准。
 
 ## 4. 构建、部署与测试
 
 ### 前置条件
 
-- Windows
-- .NET SDK **3.1**（工程使用 C# 8；`netstandard2.0` / `netcoreapp3.1`）
-- 已安装 Probably Stolen **1.0.1.5**
-- 游戏路径默认：`D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen`
-  （脚本接受 `-Game <path>` 覆盖）
-- 构建需要环境变量/属性 `GameManaged` 指向
-  `<游戏>\Probably Stolen_Data\Managed`；两个 MOD 工程都从游戏 Managed 目录引用 `mscorlib.dll` / `System*.dll` / `Assembly-CSharp.dll` 等。
+- Windows；.NET SDK 3.1 或更高（本次用 **11.0.101** 构建成功；`netcoreapp3.1` 测试目标有 EOL 警告但可运行，机器也有 3.1/6/11 运行时）。
+- 已安装 Probably Stolen **1.0.1.5**，`GameManaged` 指向 `<游戏>\Probably Stolen_Data\Managed`；`Directory.Build.props` 提供默认本机路径，显式环境变量/`-p:GameManaged=` 优先。
+- 工程使用 C# 8、`netstandard2.0`、`NoStdLib`，运行时引用来自游戏 Mono 程序集。
 
-### 本地游戏调试
-
-本机使用 [PS Bridge Lite](<D:/Git/dsh/ps-bridge-lite/README.md>)，MCP 地址为 `http://127.0.0.1:18775/mcp`。无需启用工坊原版。先查 `get_game_status` 确认 `edition=lite`，进入存档后核对 `ready`、存档槽和 `worldId`。菜单可用 `query_ui`，模拟点击和拖动仅适用于已加载店内的 `StoreUI` 面板。
-
-[roottree](tools/roottree/README.md) 在线导出需显式指定本地桥地址。Lite 的 `query_probes` 仅查询示例，不能动态执行探针或热重载 MOD。
-
-### 命令
+### 常用命令（Core 测试、玩家/dev 只构建、dev 完整循环已于 2026-12-20 实测；直接部署玩家版前请按需自行确认游戏目录）
 
 ```powershell
-# 手动构建/跑测试前设置
-$env:GameManaged = "D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Probably Stolen_Data\Managed"
+# Core 单元测试（不启动游戏；当前 68 项）
+dotnet build tests\Storehand.Core.Tests\Storehand.Core.Tests.csproj -c Release
+dotnet tests\Storehand.Core.Tests\bin\Release\netcoreapp3.1\Storehand.Core.Tests.dll
 
-# Core 单元测试（词法/语法/编译）
-dotnet run --project tests\Storehand.Core.Tests\Storehand.Core.Tests.csproj -c Release
-
-# 只构建、不部署
+# 只构建、不部署：默认玩家版 / 开发版
 powershell -File tools\deploy.ps1 -NoDeploy
+powershell -File tools\deploy.ps1 -NoDeploy -DevBuild
 
-# 玩家构建并部署（manifest.xml；关掉 STOREHAND_DEV_BUILD；移除 dev 脚本与请求文件）
+# 玩家版构建并部署（manifest.xml，StorehandDevBuild=false，清理 dev 脚本/请求文件）
 powershell -File tools\deploy.ps1
 
-# 开发构建并部署（manifest.dev.xml；复制 mod/scripts；写 selftest.request；清理/写入 test-results）
+# 开发版构建并部署（manifest.dev.xml，复制 mod/scripts，写自检请求与报告目录）
 powershell -File tools\deploy.ps1 -DevBuild -Suite all
 
-# 完整开发循环：停止游戏 → 构建部署 → 通过 Steam 启动（AppId 4348910）
-tools\cycle.cmd -DevBuild -Suite all
-tools\cycle.cmd -DevBuild -Suite all -NoLaunch
+# 完整开发循环：停游戏 → 构建部署 → 通过 Steam 启动（AppId 4348910）
+powershell -File tools\cycle.ps1 -DevBuild -Suite all
+powershell -File tools\cycle.ps1 -DevBuild -Suite all -NoLaunch
 ```
 
-说明：
+注意：
 
-- `tools\deploy.ps1` 会设置 `GameManaged` 并调用 `dotnet build src\Storehand.Game\Storehand.Game.csproj`，
-  产物从 `src\Storehand.Game\bin\Release\` 复制 `Storehand.dll` 与 `Storehand.Core.dll` 到游戏 `Mods\Storehand\`。
-- 直接 `dotnet build` Game 工程时，`StorehandDevBuild` 默认是 `true`；**发布玩家版必须显式传 `-p:StorehandDevBuild=false`**
-  或使用 `deploy.ps1`（默认即玩家版），否则会把自检/请求/图导出代码打进产物并错配 manifest。
-- 开发构建会写 `test-results/` 下的报告；`-Suite all` 等套件参数通过 `selftest.request` 传给游戏内 harness。
-- 当前没有可靠的热重载流程，改代码后通常需要重启游戏；用 `cycle.cmd` 走完整循环。
-- 实机写操作测试前先确认测试存档槽并做好备份，避免影响玩家存档。
+- `tools\deploy.ps1` 会构建 Game 工程（连带 Core），把 `src\Storehand.Game\bin\Release` 的 `Storehand.dll`、`Storehand.Core.dll` 复制到游戏 `Mods\Storehand\`，同步 `mod\config` 与对应 manifest。**直接 `dotnet build` Game 工程默认 `StorehandDevBuild=true`**；发布必须用 `deploy.ps1` 默认玩家版或显式 `-p:StorehandDevBuild=false`。
+- dev 自检写 `test-results/run-<时间>.json`/`latest.json`。可先写 `test-results/load-slot.once`（单个槽号）让 dev 驱动启动后自动加载测试档；写入套件改库存/脚本/窗口位置，**先用独立测试档并备份**，完成后恢复。详细步骤、套件覆盖与本次结果见 [TESTING.md](docs/TESTING.md)。
+- 没有可靠的 MOD 热重载；改代码通常需重新构建、重启游戏。Core 测试可毫秒级迭代。
+- 实机行为以当前游戏安装与源码为准；旧验收计数（49/56/64 等）只是历史快照，不是当前门禁。
 
----
+### 本地游戏探测（PS Bridge Lite）
 
-## 5. 面向 AI / 开发者的协作约定
+本机使用 [PS Bridge Lite](<D:/Git/dsh/ps-bridge-lite/README.md>)，MCP `http://127.0.0.1:18775/mcp`，无需启用工坊原版。先 `get_game_status` 确认 `edition=lite`、`ready`、存档槽和 `worldId`；多实例时查 `/bridge/status` 与 `%LOCALAPPDATA%\PSBridgeLite\.runtime\instances\`，核对 `instanceId/releaseId/bridgeStartedAtUtc`，不要盲用旧文件。菜单可 `query_ui`，原生 `operate_ui` 仅已载入店内的 `StoreUI`。Lite 的 `query_probes` 只查询示例，不能动态执行探针或热重载 MOD。`roottree` 在线导出需显式 `--url http://127.0.0.1:18775/mcp`。本次探测/自检结束后已恢复原存档与安装物并重启游戏到菜单。
 
-1. **先查事实，再改代码。** 游戏 API（类型、字段、方法、IL 调用链、hook 名）必须用 `tools/Dump` 或 `tools/IlScan`
-   对当前 `Assembly-CSharp.dll` 核实，不要凭记忆编造。长期保留的结论应摘录进 `docs/`，不要提交整份 dump。
-   需要重新反编译工具时见 [tools/Dump/README.md](tools/Dump/README.md)。
-2. **按目标版本选择规范。** 维护现行语言读 `docs/SCRIPT_SPEC.md`，实现新版选择器先读 `docs/SELECTOR_DESIGN.md`。实现变更时同步更新语言规范与测试。
-3. **保持 Core 纯净。** 不要在 `Storehand.Core` 引入 `UnityEngine`、`Assembly-CSharp` 类型或游戏侧接口实现；
-   游戏依赖放 `Storehand.Game`。测试优先放进 `tests/Storehand.Core.Tests`，用纯 .NET 毫秒级验证。
-4. **C# 8 / netstandard2.0 / NoStdLib。** 引用来自游戏 Mono 程序集；Game 侧注意 `Assembly-CSharp` 在全局命名空间
-   定义了 `Directory` 等类型，需要 `System.IO.*` 时写全名（例如 `System.IO.File`），避免 CS0576/名称冲突。
-5. **遵守游戏 MOD 加载器限制：**
-   - 事件订阅走 `ModReflect`，裸 `System.Reflection` 会被 MOD 扫描器拒绝；
-   - 玩家版不注册/不依赖 Quantum Console 自定义命令；需要在 F8 中触发时只能用已有 `call-static`；
-   - 玩家版脚本存储使用官方 `ModHelper` mod-data 接口，不声明 `files`、不直接写任意路径、不使用 `ZipFile`；
-   - Harmony 由游戏提供：事件桥不使用 Harmony 补丁；存档拦截只用 Harmony Prefix 在 `PlayerStore.SaveGame` 前提交脚本快照
-     （旧 `docs/PLAN.md` 中“完全不碰 Harmony”的表述指事件来源，不是否掉这个存档拦截）。
-6. **dev 代码隔离。** 自检、请求轮询、运行时图导出等开发功能必须放在
-   `#if STOREHAND_DEV_BUILD` 内；玩家版 `mod/manifest.xml` 不声明任何能力。
-7. **不要提交本机生成物/隐私数据。** 不要把 `test-results/`、`.tmp/`、`bin/`、`obj/`、`tools/Dump/*.exe|*.txt`
-   加回版本库；不要把含 worldId/存档槽/物品 uid 的报告或存档写进仓库。
-8. **文档会演进。** 改动实现后，若影响规范、设计或验收结论，同步更新对应 `docs/` 文档，而不是只改代码。
+## 5. 面向开发者 / AI 的协作约定
+
+1. **先查事实再改。** 当前实现以 `src/`、`mod/config/`、tests 为准；游戏 API、字段、钩子、容器结构以当前 `Assembly-CSharp.dll`（本次哈希见 [GAME_FACTS.md](docs/GAME_FACTS.md)）和实机探测为准。旧文档与源码冲突时用一致的那一版；只有设计稿/旧说明没有代码或探测支持时，写进整理报告/新文档的“未实现/缺口”，不要当现状实现。长期结论摘录到 `docs/` 现行文档，不提交整份 dump、保存样本或隐私报告。
+2. **现行文档只从导航进入。** `docs/归档/` 冻结只读：只允许阅读和原样移动，不修改旧正文，不把旧示例/旧计数抄回现行文档。新增结论先更新 `SCRIPT_LANGUAGE`/`FIELDS_AND_I18N`/`GAME_FACTS`/`SCRIPT_MANAGER`/`TESTING` 中对应的一篇；整理报告记录已纠正问题，不再是操作日志追加处。
+3. **保持 Core 纯净。** 不在 `Storehand.Core` 引入 UnityEngine、Assembly-CSharp 类型或 Game 接口实现；游戏依赖放 `Storehand.Game`；纯语言逻辑优先加 `tests/Storehand.Core.Tests`。C# 8/netstandard2.0/NoStdLib；`Assembly-CSharp` 全局命名空间有 `Directory`/`File` 等类型，Game 侧写 `System.IO.File` 等全名避免 CS0576。
+4. **遵守 MOD 加载器限制。** 事件订阅/成员访问走 `ModReflect`，裸 `System.Reflection` 会被扫描器拒绝；玩家版不注册 F8/Quantum Console 自定义命令、不依赖 `dynamiccode`；脚本存储走官方 `ModHelper` ModData API，不声明 `files`、不直接写任意路径、不用 `ZipFile`；Harmony 由游戏提供，仅 `PlayerStore.SaveGame` Prefix 提交脚本快照，事件桥不用 Harmony 补丁。
+5. **dev 代码隔离。** 自检、请求轮询、运行时图导出等只在 `#if STOREHAND_DEV_BUILD`；玩家 `mod/manifest.xml` 保持空能力，dev `manifest.dev.xml` 才 `files`。发布前同时核对产物与 manifest 配套。
+6. **改行为同步改现行文档和测试。** 待决策/待办见 [TODO.md](docs/TODO.md)；若采纳严格操作数提案等，以新源码+实测重新定稿，不默默沿用旧行为或旧设计文字。保存提交已确认走 `SavePatchApplied` 的当前实现，不再按旧稿恢复回退分支。不要把本机生成物/存档/worldId/UID 报告提交版本库。

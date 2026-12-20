@@ -41,6 +41,8 @@ namespace Storehand.Core.Lang
         {
             var file = new ScriptFile { Path = _path, Source = source };
             ApplyLangDirectives(file);
+            foreach (var token in _tokens)
+                if (token.IsKeyword("per")) AddErrorCode(token, "parse.per_unsupported");
 
             while (!AtEnd)
             {
@@ -252,7 +254,7 @@ namespace Storehand.Core.Lang
             {
                 take.Count = (int)Current.IntegerValue;
                 Advance();
-                if (IsKeyword("per")) { take.Per = true; Advance(); }
+                if (IsKeyword("per")) Advance(); // Already diagnosed. Recover at the selector.
             }
 
             if (IsKeyword("max") || IsKeyword("min"))
@@ -295,7 +297,7 @@ namespace Storehand.Core.Lang
             {
                 put.Count = (int)Current.IntegerValue;
                 Advance();
-                if (IsKeyword("per")) { put.Per = true; Advance(); }
+                if (IsKeyword("per")) Advance(); // Already diagnosed. Recover at the selector.
             }
 
             if (IsKeyword("max") || IsKeyword("min")) put.Sort = ParseSort();

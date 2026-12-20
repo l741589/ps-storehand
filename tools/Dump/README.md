@@ -6,11 +6,12 @@
 
 ## 1. 用途
 
-`docs/PLAN.md` 和 `docs/` 里所有「已核实」的游戏 API 结论（类型、字段/方法签名、IL 调用链、
-TagSystem 常量、ModHook 名称等），都是靠这里的小工具反编译 `Assembly-CSharp.dll` 得到的：
+现行 `docs/` 里的游戏 API/探测结论（如 [GAME_FACTS.md](../../docs/GAME_FACTS.md)、
+[CUSTOM_UI_API.md](../../docs/CUSTOM_UI_API.md)）很多是靠这里的小工具反编译 `Assembly-CSharp.dll` 得到的
+（类型、字段/方法签名、IL 调用链、TagSystem 常量、ModHook 名称等）；另一部分来自游戏实机只读探测。报告只摘录经核对的结论，不提交 dump：
 
 - 确认某个类型是否存在，字段、属性、方法签名是什么；
-- 查看指定方法的 IL，反推调用链（例如 `EmporiumEntry` 的 12 个容器根、
+- 查看指定方法的 IL，反推调用链（例如 `EmporiumEntry` 的库存成员/窗口挂接、
   `MachineHelper.GetBodyStorage` 的槽位来源）；
 - 全量检索字符串与整数常量，定位 `*_TAG`、ModHook 名称等硬编码值。
 
@@ -27,7 +28,7 @@ TagSystem 常量、ModHook 名称等），都是靠这里的小工具反编译 `
 | `README.md` | 本说明 | ✅ |
 
 `*.txt` 可能包含游戏原始类型名/字符串，而且都能用下面的命令重新生成，因此不入库。
-如果某个结论需要长期保留，应摘录进 `docs/PLAN.md` / `docs/`，而不是提交整份 dump。
+如果某个结论需要长期保留，应摘录进 `docs/` 下对应的现行文档（游戏事实→[GAME_FACTS.md](../../docs/GAME_FACTS.md)、原生 UI→[CUSTOM_UI_API.md](../../docs/CUSTOM_UI_API.md)、语言/字段→[SCRIPT_LANGUAGE.md](../../docs/SCRIPT_LANGUAGE.md)/[FIELDS_AND_I18N.md](../../docs/FIELDS_AND_I18N.md)），而不是提交整份 dump。`docs/归档/` 是冻结历史，不是结论的现行落点。
 
 `DseCecil.dll`、`netstandard.dll` 是构建 `Dump.exe` 与 `tools/IlScan` 所需的二进制依赖，
 不是生成物，必须保留；`Dump.exe` 运行时也需要 `DseCecil.dll` 与它在同一目录。
@@ -114,7 +115,7 @@ $asm = "D:\Program Files (x86)\Steam\steamapps\common\Probably Stolen\Probably S
   dotnet ..\IlScan\bin\Release\netcoreapp3.1\IlScan.dll $asm TryAcceptAll
   ```
 
-- 反编译结论的存档位置：`docs/PLAN.md` §1、§4，以及 `docs/SCRIPT_SPEC.md` 的容器表与事件表。
+- 反编译结论的现行归档位置：游戏基线/场景根/事件与同步性等已核对结论在 [docs/GAME_FACTS.md](../../docs/GAME_FACTS.md)，CustomUI 结构见 [docs/CUSTOM_UI_API.md](../../docs/CUSTOM_UI_API.md)；较长的旧探测原文保留在 `docs/归档/`（如 `归档/PLAN.md` §1/§4、`归档/SCRIPT_SPEC.md` 的旧容器/事件表），仅供追溯，不是现行规范。程序集哈希/版本变化后按当前源码与实机重新核对。
 
 ## 8. 注意
 

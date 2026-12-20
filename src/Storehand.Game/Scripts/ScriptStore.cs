@@ -826,26 +826,26 @@ namespace Storehand.Scripts
                 name = name.Substring(0, name.Length - Extension.Length).Trim();
             }
 
-            if (name.Length == 0) { error = "名称不能为空"; return false; }
-            if (name.Length > 64) { error = "名称最多 64 个字符"; return false; }
-            if (name.StartsWith(".", StringComparison.Ordinal)) { error = "名称不能以点开头"; return false; }
-            if (name.Contains("..")) { error = "名称不能包含 .."; return false; }
-            if (name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0) { error = "名称不能包含路径分隔符"; return false; }
+            if (name.Length == 0) { error = Storehand.Menu.MenuText.Chinese ? "名称不能为空" : "Enter a name"; return false; }
+            if (name.Length > 64) { error = Storehand.Menu.MenuText.Chinese ? "名称最多 64 个字符" : "Maximum length is 64 characters"; return false; }
+            if (name.StartsWith(".", StringComparison.Ordinal)) { error = Storehand.Menu.MenuText.Chinese ? "名称不能以点开头" : "Name cannot start with a dot"; return false; }
+            if (name.Contains("..")) { error = Storehand.Menu.MenuText.Chinese ? "名称不能包含 .." : "Name cannot contain .."; return false; }
+            if (name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0) { error = Storehand.Menu.MenuText.Chinese ? "名称不能包含路径分隔符" : "Path separators are not allowed"; return false; }
 
             char[] invalid = { ':', '*', '?', '"', '<', '>', '|' };
             for (int i = 0; i < invalid.Length; i++)
             {
-                if (name.IndexOf(invalid[i]) >= 0) { error = "名称包含非法字符"; return false; }
+                if (name.IndexOf(invalid[i]) >= 0) { error = Storehand.Menu.MenuText.Chinese ? "名称包含非法字符" : "Invalid character in name"; return false; }
             }
             for (int i = 0; i < name.Length; i++)
             {
-                if (char.IsControl(name[i])) { error = "名称包含控制字符"; return false; }
+                if (char.IsControl(name[i])) { error = Storehand.Menu.MenuText.Chinese ? "名称包含控制字符" : "Control characters are not allowed"; return false; }
             }
 
             string stem = name;
             int dot = stem.IndexOf('.');
             if (dot >= 0) stem = stem.Substring(0, dot);
-            if (ReservedNames.Contains(stem)) { error = "名称是系统保留名"; return false; }
+            if (ReservedNames.Contains(stem)) { error = Storehand.Menu.MenuText.Chinese ? "名称是系统保留名" : "Reserved system name"; return false; }
 
             return true;
         }

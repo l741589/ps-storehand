@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using Storehand.Core.Fields;
 using Storehand.Core.Lang;
@@ -127,7 +129,7 @@ namespace Storehand.Game
         {
             FieldValue value;
             if (!TryRead(like.Path, in ctx, out value)) return false;
-            string pattern = "^" + Regex.Escape(like.Pattern).Replace("%", ".*").Replace("_", ".") + "$";
+            string pattern = LikePattern(like.Pattern);
             return MatchString(value, pattern, true);
         }
 
@@ -208,32 +210,43 @@ namespace Storehand.Game
                 }
             }
 
-            if (field.Kind == FieldKind.Bool || literal.Kind == ValueKind.Bool)
-            {
-                bool expected = literal.Kind == ValueKind.Bool ? literal.BoolValue : true;
-                bool equal = field.Kind == FieldKind.Bool && field.BoolValue == expected;
-                switch (op)
-                {
-                    case CompareOp.NotEqual: return !equal;
-                    default: return equal;
-                }
-            }
+            bool leftText = field.Kind == FieldKind.String;
+            bool rightText = literal.Kind == ValueKind.String || literal.Kind == ValueKind.Identifier;
+            if (leftText && rightText)
+                return Apply(string.CompareOrdinal(field.StringValue, literal.Text), op);
 
-            if (field.Kind == FieldKind.String || literal.Kind == ValueKind.String || literal.Kind == ValueKind.Identifier)
-            {
-                string a = field.Kind == FieldKind.String ? field.StringValue : field.AsLong().ToString();
-                string b = literal.Text ?? string.Empty;
-                int cmp = string.CompareOrdinal(a, b);
-                return Apply(cmp, op);
-            }
-
-            return CompareNumber(field.AsDouble(), op, LiteralNumber(literal));
+            long left = field.Kind == FieldKind.Bool ? (field.BoolValue ? 1 : 0) : field.LongValue;
+            long right = literal.Kind == ValueKind.Bool ? (literal.BoolValue ? 1 : 0) : literal.IntValue;
+            bool leftInt = field.Kind != FieldKind.Float;
+            bool rightInt = literal.Kind == ValueKind.Int || literal.Kind == ValueKind.Bool;
+            double x = field.FloatValue, y = LiteralNumber(literal);
+            if (leftText && !ParseNumber(field.StringValue, out leftInt, out left, out x)) return op == CompareOp.NotEqual;
+            if (rightText && !ParseNumber(literal.Text, out rightInt, out right, out y)) return op == CompareOp.NotEqual;
+            if (leftInt && rightInt) return Apply(left.CompareTo(right), op);
+            return Apply((leftInt ? left : x).CompareTo(rightInt ? right : y), op);
         }
 
-        private static bool CompareNumber(double actual, CompareOp op, double expected)
+        private static bool ParseNumber(string text, out bool integral, out long integer, out double number)
         {
-            int cmp = actual.CompareTo(expected);
-            return Apply(cmp, op);
+            number = 0;
+            const NumberStyles sign = NumberStyles.AllowLeadingSign;
+            integral = long.TryParse(text, sign, CultureInfo.InvariantCulture, out integer);
+            if (string.IsNullOrEmpty(text) || text.IndexOf((char)0) >= 0) return false;
+            return integral || (double.TryParse(text, sign | NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out number) && !double.IsInfinity(number) && !double.IsNaN(number));
+        }
+
+        private static string LikePattern(string pattern)
+        {
+            var result = new StringBuilder(@"\A");
+            for (int i = 0; i < pattern.Length; i++)
+            {
+                char ch = pattern[i];
+                if (ch == '\\' && i + 1 < pattern.Length && (pattern[i + 1] == '%' || pattern[i + 1] == '_'))
+                    result.Append(pattern[++i]);
+                else result.Append(ch == '%' ? ".*" : ch == '_' ? "." : Regex.Escape(ch.ToString()));
+            }
+            return result.Append(@"\z").ToString();
         }
 
         private static bool Apply(int cmp, CompareOp op)
@@ -281,7 +294,7 @@ namespace Storehand.Game
         private static bool ToBool(FieldValue value)
         {
             if (value.Kind == FieldKind.Bool) return value.BoolValue;
-            if (value.IsNumeric) return value.AsLong() != 0;
+            if (value.IsNumeric) return value.AsDouble() != 0;
             if (value.Kind == FieldKind.Set) return value.SetValue != null && value.SetValue.Count > 0;
             return !string.IsNullOrEmpty(value.StringValue);
         }
@@ -296,7 +309,7 @@ namespace Storehand.Game
                 }
                 return false;
             }
-            return MatchText(value.StringValue ?? "", pattern, isLike);
+            return value.Kind == FieldKind.String && MatchText(value.StringValue ?? "", pattern, isLike);
         }
 
         private static bool MatchText(string text, string pattern, bool isLike)

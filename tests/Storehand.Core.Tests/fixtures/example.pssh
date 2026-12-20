@@ -3,7 +3,7 @@
 
 -- ① 日常补货：睡醒后把后仓的存货补到展示柜
 after sleep do
-    take 5 per from back where not broken
+    take 5 from back where not broken
     put to showcase
 end
 

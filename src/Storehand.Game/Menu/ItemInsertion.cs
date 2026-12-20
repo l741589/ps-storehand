@@ -208,6 +208,15 @@ namespace Storehand.Menu
             Open();
             try
             {
+                var original = _window.Rect.anchoredPosition;
+                _window.SetPosition(new Vector2(5000f, -5000f));
+                FitWindow(_window);
+                var corrected = _window.Rect.anchoredPosition;
+                _window.SetPosition(original);
+                if (Mathf.Abs(corrected.x) >= 5000 || Mathf.Abs(corrected.y) >= 5000) return false;
+                ShowDiagnostics();
+                if (_dialog == null) return false;
+                CloseDialog();
                 ShowItemOptions(item, language);
                 var picker = _dialog.Get("language").dropdown;
                 var preview = _dialog.Get("preview").text;

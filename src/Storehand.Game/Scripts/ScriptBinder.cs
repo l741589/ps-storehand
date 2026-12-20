@@ -170,7 +170,7 @@ namespace Storehand.Scripts
                 }
                 else if (feature || (tag && path.Key != null))
                 {
-                    if (!Storehand.Game.ItemQuery.Valid(path, cond)) { InvalidQuery(path); return; }
+                    if (!Storehand.Game.ItemQuery.Valid(path)) { InvalidQuery(path); return; }
                     path.Language = language;
                     if (path.Key != null)
                         path.Key = language.Resolve(feature ? "featureCategory" : catalog, path.Key);
@@ -183,7 +183,7 @@ namespace Storehand.Scripts
                 }
             }
             if (catalog == null) return;
-            if (cond is CondCompare compare && (compare.Op == CompareOp.Equal || compare.Op == CompareOp.NotEqual))
+            if (cond is CondCompare compare)
                 compare.Value = Literal(compare.Value, catalog, numeric);
             if (cond is CondIn list)
                 for (int i = 0; i < list.Values.Length; i++) list.Values[i] = Literal(list.Values[i], catalog, numeric);
@@ -196,7 +196,7 @@ namespace Storehand.Scripts
         {
             if (v == null || (v.Kind != ValueKind.String && v.Kind != ValueKind.Identifier)) return v;
             string id = language.Resolve(catalog, v.Text);
-            if (numeric && long.TryParse(id, out var level))
+            if (numeric && long.TryParse(id, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var level))
                 return ValueLiteral.Int(level, id, v.Line, v.Column);
             v.Text = id;
             return v;

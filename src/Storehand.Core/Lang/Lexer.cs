@@ -383,6 +383,11 @@ namespace Storehand.Core.Lang
                     char escaped = Current;
                     switch (escaped)
                     {
+                        case '%':
+                        case '_':
+                            sb.Append('\\').Append(escaped);
+                            AdvanceChar();
+                            break;
                         case '\\':
                             sb.Append('\\');
                             AdvanceChar();

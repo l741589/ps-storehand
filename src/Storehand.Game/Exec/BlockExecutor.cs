@@ -139,33 +139,12 @@ namespace Storehand.Game
         private void RunTake(Take take, Context context, RunResult result)
         {
             var sources = take.Source.FromMemory ? new[] { new Addr { Memory = true } } : take.Source.From;
-            List<GameItem> candidates;
-            if (take.Per && take.Count.HasValue && !take.Source.FromMemory)
+            var candidates = Collect(sources, take.Source.What, take.Source.Where, context);
+            candidates.RemoveAll(item => !Mover.CanTake(item));
+            Sort(candidates, take.Sort, context.Depths);
+            if (take.Count.HasValue && candidates.Count > take.Count.Value)
             {
-                var scope = Scope(context);
-                if (sources.Length > 0) scope = Expand(sources, scope, context);
-                var selected = new HashSet<GameItem>();
-                foreach (var source in scope)
-                {
-                    List<GameItem> one = SelectItems(new List<Hit> { source }, take.Source.What, take.Source.Where, context);
-                    one.RemoveAll(item => !Mover.CanTake(item));
-                    Sort(one, take.Sort, context.Depths);
-                    int limit = Math.Min(take.Count.Value, one.Count);
-                    for (int k = 0; k < limit; k++) selected.Add(one[k]);
-                }
-                candidates = SelectItems(scope, take.Source.What, take.Source.Where, context);
-                candidates.RemoveAll(item => !selected.Contains(item));
-                Sort(candidates, take.Sort, context.Depths);
-            }
-            else
-            {
-                candidates = Collect(sources, take.Source.What, take.Source.Where, context);
-                candidates.RemoveAll(item => !Mover.CanTake(item));
-                Sort(candidates, take.Sort, context.Depths);
-                if (take.Count.HasValue && candidates.Count > take.Count.Value)
-                {
-                    candidates.RemoveRange(take.Count.Value, candidates.Count - take.Count.Value);
-                }
+                candidates.RemoveRange(take.Count.Value, candidates.Count - take.Count.Value);
             }
 
             if (candidates.Count == 0)

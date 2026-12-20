@@ -1,0 +1,95 @@
+# 构建、测试与本次验证记录
+
+## 2026-12-20 17:18 语言和管理器回归
+
+游戏 1.0.1.5，Unity 2021.3.45f2，槽 6 第 121 天。Core 68 项全部通过，开发版和玩家版构建成功。开发版 all 套件 109 项通过，0 失败，0 跳过。报告见 `test-results/run-2026-12-20_17-18-11.json`。测试后核对并恢复存档、模组数据和原安装版本。
+
+- PER1/2 和 MENU_PER 覆盖保留字、转义、暂存及整份脚本拒载。
+- CMP1–6 覆盖混合比较、布尔排序、小数真值、整数精度、目录标签、普通字段与模式转义。Q03/Q05 按新语义更新。
+- MENU_PREFIX、MENU_DIALOG 和 Q21 覆盖前缀名隔离、测试按钮处理函数、原生对话框取消及窗口越界修正。通过程序调用，未模拟真实键盘输入、游戏输入框焦点、玩家改绑、切换分辨率或英文界面人工验收。
+
+> 本文取代归档的 `DEV_TEST_PLAN.md`（历史计划）和 `ACCEPTANCE.md`（旧版验收累积）；它们只作历史查询。
+> 测试报告在仓库根 `test-results/`，已被 `.gitignore` 忽略，含本机 worldId/存档槽/物品 UID，**不要提交**。下面只摘计数与结论。
+
+## 1. 环境
+
+| 项 | 本次值 |
+|---|---|
+| 游戏 / Unity | Probably Stolen 1.0.1.5 / Unity 2021.3.45f2 Mono |
+| 游戏程序集 | `Probably Stolen_Data/Managed/Assembly-CSharp.dll`，SHA-256 `7736DA3F…7D6D`（全文见 [GAME_FACTS.md](GAME_FACTS.md)） |
+| .NET SDK | 11.0.101 可完成构建；测试目标 `netcoreapp3.1` 会报 NETSDK1138 “目标框架不受支持”警告/EOL 提示，但不影响本次编译运行。机器同时装有 3.1/6/11 运行时。 |
+| 探测桥 | PS Bridge Lite 0.6.0 / `0.6.0-lite.2`，MCP `http://127.0.0.1:18775/mcp`，只读查询 |
+| 实机自检日 | 2026-12-20，Asia/Shanghai；报告 `test-results/run-2026-12-20_17-18-11.json` |
+| 实机测试档 | 槽 6，`save_6.es3`，day 121，店内；只用于可写测试，未用玩家主档做写入探测 |
+
+构建配置：`src/Storehand.Core` 为 `netstandard2.0`、C# 8、`NoStdLib`，仅引用游戏 Managed 的 `mscorlib/System/System.Core`，不引用 Unity/Game 类型；`src/Storehand.Game` 同样 C# 8/netstandard2.0，引用 Core 与游戏 Managed。`Directory.Build.props` 默认 `GameManaged`，也可用环境变量/`-p:GameManaged=` 覆盖。`Storehand.Game.csproj` 的 `StorehandDevBuild` 默认 **true**（带自检/图导出）；发布必须用默认玩家版的 `deploy.ps1` 或显式 `-p:StorehandDevBuild=false`。
+
+## 2. 命令（本次实际跑通）
+
+在仓库根、Windows PowerShell/Bash 均可调用 powershell：
+
+```powershell
+# 纯 .NET Core 单元测试（不启动游戏）
+dotnet build tests\Storehand.Core.Tests\Storehand.Core.Tests.csproj -c Release
+dotnet tests\Storehand.Core.Tests\bin\Release\netcoreapp3.1\Storehand.Core.Tests.dll
+
+# 只构建不部署：玩家版 / 开发版
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\deploy.ps1 -NoDeploy
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\deploy.ps1 -NoDeploy -DevBuild
+
+# 完整开发循环：停游戏 → 构建部署 dev → 通过 Steam(AppId 4348910) 启动
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\cycle.ps1 -DevBuild -Suite all
+# 不自动启动：加 -NoLaunch；其它 suite 见下
+```
+
+`deploy.ps1` 把 Release 产出的 `Storehand.dll`、`Storehand.Core.dll` 和 `mod/config` 复制到游戏 `Mods/Storehand/`，并按 `-DevBuild` 选择 `manifest.dev.xml` 或 `manifest.xml`。玩家版还会移除 dev `scripts/`、自检请求/完成标记；开发版复制 `mod/scripts/*.pssh` 夹具并写 `Mods/Storehand/selftest.request`（包含 `suite` 与 `reportDir`）。`cycle.ps1` 先强停进程再部署启动，游戏约需十几秒到主菜单。
+
+### 实机自检的一次可重复流程
+
+1. **先备份**测试存档、索引、`ModData/storehand`、已安装 `Mods/Storehand`（本轮使用忽略目录 `.tmp/todo-backup/`）。写入套件会改库存/脚本/窗口位置，绝不拿玩家主档试。`selftest.request` 的 `reportDir` 决定报告目录。
+2. 若要无人加载测试槽：在游戏启动前把单个槽号写到 `test-results/load-slot.once`（纯文本，如 `6`）。dev 驱动只在启动后约 10 秒、主菜单且对应 `save_<slot>.es3` 存在时消费它，调用正常读档流程；没有标记则仍手动读档。进入世界后驱动自动执行 `selftest.request` 指定的 suite 并在世界就绪时/请求变化时写报告。
+3. 运行 `cycle.ps1 -DevBuild -Suite all`，等待 `test-results/run-<时间>.json` 与 `test-results/latest.json` 更新；`selftest.request.done` 也会写 suite/报告目录。按报告时间戳和套件名确认本轮结果。随后启动游戏可能用其他套件覆盖 `latest.json`，复查时请使用带时间戳的报告。
+4. 结束用 `close_test_session`（若用了 Lite session）并停游戏；**恢复备份的存档、索引、`ModData/storehand` 与已安装 MOD**，再按需正常启动游戏。本轮恢复了测试前的磁盘存档、模组数据及安装版本，并重启到主菜单。
+
+Lite 只读探测：先 `get_game_status` 核对 `ready/worldId/saveSlot/day`；`get_development_environment` 核对版本/托管目录；`query_items`、`get_item_details`、`query_localization` 等只读。`query_probes` 只查示例，不能执行动态探针/热重载。不要用输出里的物品 UID 写长期脚本。
+
+## 3. 2026-12-20 实测结果
+
+### 3.1 Core 单元测试
+
+`Storehand.Core.Tests` 共 68 项，68 通过、0 失败。覆盖词法、解析、编译诊断、事件、别名和标头，新增 PER1、PER2 验证保留字与转义。构建时仍有 NETSDK1138 目标框架支持期警告。
+
+### 3.2 游戏内 dev 自检（当前源码重建产物）
+
+用工作区源码构建并部署 dev 版后，在槽 6 执行 `all`：
+
+| 套件 | 通过 | 关注点 |
+|---|---:|---|
+| `s0` | 5 | GameItem/Core 加载、MOD 目录、世界就绪、报告可写 |
+| `localization` | 41 | CMP1–6 标量比较、Q21 原生窗口越界修正及诊断弹窗，另含 L01–L14（译名/根/字段/排序/语言隔离/事件 location/物品名/栏名）与 Q01–Q21（tag 默认值/多值/禁用、feature 可见性与属性、整数等级、插入物品核心与预览去重） |
+| `provider` | 12 | World/Item/Container/Liquid 字段、free/locked/kind、容器回退 Item、未知字段拒绝、同名字段先注册者、非法排序键；F12 `free` 实测 |
+| `selector` | 13 | 本地化类型/标签、根、名称优先级、id/UID/显示名、全局标签、并集、排序、栏、未知地址、扫描性能 |
+| `mover` | 5 | 前后仓往返、移入容器再取出、不可搬运/满/占格冲突拒绝 |
+| `events` | 3 | 订阅/退订数量对称、13 钩子（10 脚本+3 内部）、location 快照（命中/错地点/无地点/无事件/无字段） |
+| `scripts` | 2 | 内置两个夹具全部编译；坏输入被拒绝并给诊断 |
+| `exec` | 8 | 直接/全局 UID 去重、空目标停止、作用域退出、嵌套物品 UID 往返与直接 `has`、take/put、forget、when 跳过 |
+| `e2e` | 2 | 手动执行块、真实 `going_sleep_early` 钩子触发 |
+| `pour` | 1 | 水壶倒回另一容器，容量/总量守恒（P30） |
+| `perf` | 2 | 全店扫描/解析耗时的小样本冒烟，不是性能承诺 |
+| `diag` | 4 | 物品/不可移除/满槽/液体容器/冰箱三栏诊断信息 |
+| `soak` | 1 | 200 次事件 + 中途 reload 的长跑冒烟 |
+| `menu` | 10 | 前缀文件隔离、对话框取消、per 整份拒载、 名称校验、快捷键注册、存档侧读写删+BOM、按脚本过滤 test、编译错误不触发、位置持久化辅助、窗口状态机 |
+| **合计** | **109** | **0 失败、0 跳过** |
+
+同日 10:25 的旧版回归结果为 Core 66/66、游戏 100/100。以下三条环境和日志摘录来自该次历史验证。
+- `/bridge/status`：Lite 0.6.0、`0.6.0-lite.2`、instanceId `03d53cddad704740b485349ca7cc1fc1`、`bridgeStartedAtUtc=2026-12-20T02:03:33.2657536Z`，磁盘/已加载 release 匹配。
+- 当前源码 `-DevBuild -NoDeploy` 与 `deploy.ps1 -NoDeploy`（玩家）均 0 警告/0 错误；安装后的 dev DLL 由 cycle 重新部署。`Player.log`：`Init storehand core 0.0.1 (manifest=storehand)`、快捷键注册 `= I`、`hook probe: hook=yes members=13/13 script=10 internal=3 type=ModHook`、`selftest loading save_6.es3`、`world ready; hooks=13 blocks=7`、自检报告路径正确。
+- 自检后只读实查：`ready=true, scene=InventoryScene, saveSlot=6, day=121, playerLocation=IN_STORE`；`query_items(root=inv)` 返回 `machine_bay_ext` 原生 UID 2865/7850、中文显示“机器区（扩建）”，`query_localization` 同一 key 返回该中文名。
+
+### 3.3 本次没有覆盖/不能当作证明的
+
+- 109 项仅覆盖上述套件。正常过夜时设备结算前后对照、排序平局组合、重叠来源共享全局限额等仍缺完整实机矩阵。
+- `all` 不含单独的 `roots` 与 `rootmove:<slot>` 套件，也不含旧 `r`/`i`/`days` 套件；它们需要通过 `-Suite` 单独运行，其中 `rootmove` 是改变格位的写入测试。本次没有重跑它们，也没有据此宣称全部旧回归通过。
+- 自检报告里的 F09 文案“候选=…”是测试自检代码自行列出候选；用户脚本实际加载诊断只给未知字段名，不列候选（源码核对）。`menu` 的 MENU6 只测位置持久化辅助与夹取函数，原生窗口越界修正由 Q21 另测。
+- 液体成分条件、`category` 字段、外部 provider API 在旧文档里被写过，但当前都没有实现，无法用测试“通过”证明。其中 `category` 已明确为移除能力；按成分名查询是计划中但尚未实现的需求；外部 provider API 目前仍只是归档草案、未实现。游戏静态过夜 IL 结论是特定程序集哈希的静态证据，本次只重新核对哈希与现有探测报告，未重跑真实过夜时序采集（已记入 [TODO.md](TODO.md)）。
+- 本机另有其它 MOD（运行时有 40 个条目）。Storehand 自检使用真实库存/事件，不保证与所有第三方 MOD 的组合兼容；观测到的 F02/F01 等具体数值只属于这一次测试档快照。

@@ -56,7 +56,6 @@ namespace Storehand.Core.Tests
                     ctx.Equal(2, first.Statements.Count, "① 语句数");
                     var take = (Take)first.Statements[0];
                     ctx.Equal(5, take.Count.HasValue ? take.Count.Value : -1, "① 数量");
-                    ctx.True(take.Per, "① per");
                     ctx.True(take.Source.Where is CondNot, "① where not broken");
                     ctx.Equal("back", take.Source.From[0].Name.Text, "① 来源");
                     ctx.True(take.To == null, "① 默认写暂存");
@@ -321,7 +320,7 @@ namespace Storehand.Core.Tests
         }
 
         private const string SpecExample =
-            "-- ①\nafter sleep do\n    take 5 per from back where not broken\n    put to showcase\nend\n" +
+            "-- ①\nafter sleep do\n    take 5 from back where not broken\n    put to showcase\nend\n" +
             "-- ②\nafter close_store do\n    take from fridge::chill\n    put to back\nend\n" +
             "-- ③\nafter close_store when day >= 10 do\n    take max by value contraband from front where value >= 200\n    put to hidden\nend\n" +
             "-- ④\nafter return do\n    take from #BACKPACK_TAG\n    put to back\nend\n" +

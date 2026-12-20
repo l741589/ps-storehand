@@ -1859,7 +1859,7 @@ namespace Storehand.Game
 
             string nameA = "_menu_selftest_a";
             string nameB = "_menu_selftest_b";
-            string nameC = "_menu_bad";
+            string nameC = nameA + "b";
             try
             {
                 ScriptStore.Delete(nameA);
@@ -1899,9 +1899,12 @@ namespace Storehand.Game
                 for (int i = 0; i < results.Count; i++)
                 {
                     if (results[i].File == null || results[i].File.Path == null) continue;
-                    if (!results[i].File.Path.StartsWith(nameC, StringComparison.Ordinal)) continue;
+                    if (!ScriptRuntime.MatchesFile(results[i], nameC)) continue;
                     if (!results[i].Success) hasError = true;
                 }
+                ScriptRuntime.TriggerTestEvent(nameA);
+                Add(suite, !results.Exists(r => ScriptRuntime.MatchesFile(r, nameA) && !r.Success) &&
+                    ScriptRuntime.LastTestBlockCount == 2 ? Ok("MENU_PREFIX", "a / ab.pssh") : No("MENU_PREFIX", "prefix"));
                 int movedC = ScriptRuntime.TriggerTestEvent(nameC);
                 int blocksC = ScriptRuntime.LastTestBlockCount;
                 Add(suite, hasError && blocksC == 0
@@ -1930,6 +1933,15 @@ namespace Storehand.Game
                 var probe = new Storehand.Menu.ScriptMenuWindow();
                 probe.Open();
                 bool opened = probe.IsOpen;
+                Add(suite, probe.ProbeDialogs(nameA, nameC)
+                    ? Ok("MENU_DIALOG", "test filter, error, create, delete, diagnostics and escape")
+                    : No("MENU_DIALOG", "dialog state"));
+                ScriptStore.Write(nameC, "on test do forget end\non test do take 1 per from memory end");
+                ScriptRuntime.Reload(out var perResults);
+                ScriptRuntime.TriggerTestEvent(nameC);
+                Add(suite, ScriptRuntime.LastTestBlockCount == 0 &&
+                    perResults.Exists(r => ScriptRuntime.MatchesFile(r, nameC) && !r.Success)
+                    ? Ok("MENU_PER", "per blocks the whole file") : No("MENU_PER", "per loaded"));
                 probe.AttemptClose();
                 bool closed = !probe.IsOpen;
                 Add(suite, opened && closed

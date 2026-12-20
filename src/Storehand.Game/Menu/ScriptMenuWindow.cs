@@ -913,7 +913,9 @@ namespace Storehand.Menu
             WindowPlacement.SaveNative(position.x, position.y);
         }
 
-        internal static void FitWindow(CustomUIWindow window)
+        private const float VisibleCornerPixels = 16f;
+
+        private void FitWindow(CustomUIWindow window)
         {
             var rect = window?.Rect;
             if (rect == null || !(rect.parent is RectTransform parent)) return;
@@ -923,8 +925,21 @@ namespace Storehand.Menu
             if (rect.localScale.x != scale) rect.localScale = new Vector3(scale, scale, 1f);
             var pos = rect.localPosition;
             var bounds = rect.rect;
-            float x = Mathf.Clamp(pos.x, area.xMin - bounds.xMin * scale, area.xMax - bounds.xMax * scale);
-            float y = Mathf.Clamp(pos.y, area.yMin - bounds.yMin * scale, area.yMax - bounds.yMax * scale);
+            float visibleWidth = bounds.width * scale;
+            float visibleHeight = bounds.height * scale;
+            // Only the manager may extend offscreen. Keep dialogs fully visible.
+            if (window == _window)
+            {
+                var canvas = parent.GetComponentInParent<Canvas>();
+                float corner = canvas != null && canvas.scaleFactor > 0f
+                    ? VisibleCornerPixels / canvas.scaleFactor : VisibleCornerPixels;
+                visibleWidth = Mathf.Min(visibleWidth, corner);
+                visibleHeight = Mathf.Min(visibleHeight, corner);
+            }
+            float x = Mathf.Clamp(pos.x, area.xMin + visibleWidth - bounds.xMax * scale,
+                area.xMax - visibleWidth - bounds.xMin * scale);
+            float y = Mathf.Clamp(pos.y, area.yMin + visibleHeight - bounds.yMax * scale,
+                area.yMax - visibleHeight - bounds.yMin * scale);
             if (x != pos.x || y != pos.y) rect.localPosition = new Vector3(x, y, pos.z);
         }
 

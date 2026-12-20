@@ -51,6 +51,7 @@ namespace Storehand.Menu
         public static string OpenScriptManager { get { return T("打开脚本管理器", "Open Script Manager"); } }
         public static string New { get { return T("新建", "New"); } }
         public static string Refresh { get { return T("刷新", "Refresh"); } }
+        public static string LoadStatus { get { return T("全部脚本加载状态", "All scripts: load status"); } }
         public static string Test { get { return T("测试", "Test"); } }
         public static string Delete { get { return T("删除", "Delete"); } }
         public static string Enable { get { return T("启用", "Enable"); } }

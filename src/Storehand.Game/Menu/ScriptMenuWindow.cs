@@ -48,9 +48,10 @@ namespace Storehand.Menu
         private const float TextPaddingVertical = 6f;
         private const float ButtonFontSize = 18f;
 
-        // Left column: 2-column button grid + flexible script list.
-        private const int ScriptGridColumns = 2;
-        private const float ScriptGridCellWidth = 120f;
+        // Left column: one action row and a flexible script list.
+        private const int ScriptGridColumns = 3;
+        private const float ScriptGridCellWidth =
+            (LeftPanelWidth - 2f * PanelPadding - (ScriptGridColumns - 1) * ScriptGridSpacing) / ScriptGridColumns;
         private const float ScriptGridCellHeight = ButtonHeight;
         private const float ScriptGridSpacing = 8f;
         private const float ScriptListButtonWidth = 200f;
@@ -352,10 +353,9 @@ namespace Storehand.Menu
                 PanelPadding, LeftPanelSpacing, "leftPanel");
             b.BeginGrid(ScriptGridColumns, ScriptGridCellWidth,
                 ScriptGridCellHeight, ScriptGridSpacing);
-            b.AddButton(MenuText.New, StartNew, "new");
-            PadText(b.Last);
-            b.AddButton(MenuText.Refresh, RequestRefresh, "refresh");
-            PadText(b.Last);
+            AddScriptAction(b, "new", MenuText.New, ScriptIcons.New, StartNew);
+            AddScriptAction(b, "refresh", MenuText.Refresh, ScriptIcons.Refresh, RequestRefresh);
+            AddScriptAction(b, "diagnostics", MenuText.LoadStatus, ScriptIcons.Status, ShowDiagnostics);
             b.End();
 
             b.BeginScrollFlexible(ScriptListMinHeight);
@@ -405,8 +405,6 @@ namespace Storehand.Menu
                 PinHeight(_selectionLabel, TitleRowHeight);
             }
             b.AddFlexibleSpace();
-            b.AddButton(MenuText.Chinese ? "加载状态" : "Diagnostics", ShowDiagnostics, "diagnostics");
-            SizeButton(b.Last, 150f, TitleRowHeight);
             b.End();
 
             b.AddInput("", _draft ?? "", null, "editor", OnEditorChanged);

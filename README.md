@@ -142,3 +142,5 @@ powershell -File tools\cycle.ps1 -DevBuild -Suite all -NoLaunch
 4. **遵守 MOD 加载器限制。** 事件订阅/成员访问走 `ModReflect`，裸 `System.Reflection` 会被扫描器拒绝；玩家版不注册 F8/Quantum Console 自定义命令、不依赖 `dynamiccode`；脚本存储走官方 `ModHelper` ModData API，不声明 `files`、不直接写任意路径、不用 `ZipFile`；Harmony 由游戏提供，仅 `PlayerStore.SaveGame` Prefix 提交脚本快照，事件桥不用 Harmony 补丁。
 5. **dev 代码隔离。** 自检、请求轮询、运行时图导出等只在 `#if STOREHAND_DEV_BUILD`；玩家 `mod/manifest.xml` 保持空能力，dev `manifest.dev.xml` 才 `files`。发布前同时核对产物与 manifest 配套。
 6. **改行为同步改现行文档和测试。** 待决策/待办见 [TODO.md](docs/TODO.md)；若采纳严格操作数提案等，以新源码+实测重新定稿，不默默沿用旧行为或旧设计文字。保存提交已确认走 `SavePatchApplied` 的当前实现，不再按旧稿恢复回退分支。不要把本机生成物/存档/worldId/UID 报告提交版本库。
+7. ** 默认允许的权限 ** 除非用户明文禁止，默认允许agent自行启停游戏，允许agent修改存档，允许在游戏内执行存档操作
+8. ** 不用考虑向前兼容 ** 当前尚未发布，默认不用考虑向前兼容。当会话提到已发布时，提醒用户修改这段内容。

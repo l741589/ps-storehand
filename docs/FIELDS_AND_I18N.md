@@ -11,7 +11,7 @@
 - 字段的声明、类型与可翻译目录由 provider（或条件求值器直接实现）提供。脚本编译前由 `ScriptBinder` 通过 `FieldRegistry` 校验/绑定字段名、可翻译的值、根/事件别名、栏名等，再交给编译器校验比较符和排序能力。**绑定发生在编译前**，未知字段/不可排序键是加载期错误。条件、路径和提供器共用 `FieldContext`。上下文可同时含有物品、唯一库存、深度与事件快照。仅有库存的根也能读取库存字段。`tag` / `feature` 的成员查询、事件位置和查询深度有专门求值逻辑。
 - 所有字段提供器使用同一接口 `IFieldProvider`，提供 `ProviderId`、`Scope`、`Fields`（`IReadOnlyList<FieldDefinition>`）、`Supports` 和 `TryGet`。注册、类型检查和翻译都使用同一份字段定义。`FieldDefinition` 实际属性是 `Key`、`Kind`、`Sortable`、`ValueCatalog`、`Translate`、`LabelTable`、`LabelKey`，没有旧稿中的 `TextRef Label`/来源枚举。只有 `Int`/`String`/`Set` 可带 `ValueCatalog`；`Sortable` 仅数值或字符串；`LabelKey` 与 `LabelTable` 必须成对，且 `Translate=false` 时不能指定标签。
 - `FieldRegistry.Register(owner, provider)` / `Register(provider)`（owner 默认 `storehand`）建立 `(scope, field) → providers` 索引；`owner:field` 支持限定名。同一 owner 在同一作用域重复声明字段、引用未注册的目录都会导致注册失败。读取成功时会核对返回值类型。不同 owner 裸名冲突按注册顺序取首个成功者，注册表不发告警；非世界字段绑定时先查 Item 再查 Inventory，求值沿用绑定结果，不跨作用域重试。`RegisterCatalog(owner,id,keys)` 可登记只读值键集合，运行时约定读 `owner/<id>.values.<code>.properties`。现有 `ProviderRuntime` 只注册内置 provider，**没有面向第三方 MOD 的公开注册 API 或 JSON provider 加载器**；旧稿的 `Storehand.Api`、`providers/*.json`、`Catalog(...)` DSL 未实现，不能当作可用扩展点。
-- 内置字段按作用域注册 **3 个提供器**。World 有 3 个字段，Item 有 20 个，Inventory 有 3 个，合计 26 个不同名称。`event.location` 由条件求值器直接处理。
+- 内置字段按作用域注册 **4 个提供器**。World 有 3 个字段，Item 有 20 个基础字段及原生成分字段，Inventory 有 3 个，游戏 1.0.1.5 的成分目录包含 41 项。`event.location` 由条件求值器直接处理。
 - 液体量和容量由 `ItemFieldProvider` 直接读取，中文译名在 `item.fields.zh.properties`。只有带 `LIQUID_CONTAINER_TAG` 且状态可用的物品支持这两个字段。空液体容器可匹配 `liquid = 0`，普通物品不会匹配。缺少容量标签时 `capacity` 读取失败。
 - `FieldValue` 是闭集值类型：`Int`、`Long`、`Float`、`Bool`、`String`、`Set`、`Object`。普通标量遵循第 5 节的比较规则。字段读取失败时谓词为假。
 
@@ -51,12 +51,12 @@
 
 库存字段要求当前范围恰有一个独立库存。面板按库存实例去重，锁定或空满不影响数量。包含多个库存时请用 `::` 选栏，或用 `:has(::chill[locked])` 筛选所属物品。详见 [面板与唯一库存](SCRIPT_LANGUAGE.md#面板与唯一库存)。
 
-合计：3 个 provider 实例、26 个字段名；**19 个内置字段名可翻译**（上表有中文标签的字段），另加事件字段标签 `location=地点`，实际中文标签资源共 20 项。`id/uid/depth/tag/feature/powered/kind` 保留原键；其中 `tag/feature` 的**值**有各自的类别/状态词表，不等于翻译字段名。
+上表列出 26 个基础字段，成分字段另计；**19 个内置字段名可翻译**（上表有中文标签的字段），另加事件字段标签 `location=地点`，实际中文标签资源共 20 项。`id/uid/depth/tag/feature/powered/kind` 保留原键；其中 `tag/feature` 的**值**有各自的类别/状态词表，不等于翻译字段名。
 
 补充：
 
 - **`category` 属于已移除能力，不再作为现行/待实现字段。** 它不在当前 `BuiltinProviders.cs` 注册表中，旧文引用会加载期报未知字段；分类请用游戏的 `type`。
-- **按成分名查询（`WATER`/`HEAVY_METAL` 等）是计划中但尚未实现的需求。** 当前只注册总量/容量 `liquid`、`capacity`，引用成分名会报未知字段；`pour` 的液体转移仍会按比例搬运容器内的成分。需求实现前不得在脚本/测试中当作可用字段。未知字段诊断只给字段名，不列候选；`FieldRegistry.Candidates` 目前仅自检使用。
+- [成分字段](PART_FIELD_DESIGN.md)由最后注册的 `PartFieldProvider` 提供，类型为可排序的 `Part`。使用游戏 `Mechanic` 表的成分译名。裸名冲突时保留原字段，`part:WATER` 或 `part:水` 指定成分。百分比只在分母有效时参与比较，其他标量比较使用含量。
 - `Item` 的 `type` 是无附加值集合，`feature` 也是集合；两者用 `has`/`has any/all/none`。`feature = 状态` 是允许的简写；`type = …`、`tag = …`、`type in (…)`、`tag in (…)`、`type.X` 都会被加载期拒绝。
 - `tag` 的六字段有效值/多值比较和 `tag.X.valueInt` 等显式属性、`feature.<类别>[.<属性>]` 的可见状态读取由 `ItemQuery`/`CondEvaluator` 实现；语法摘要见 [SCRIPT_LANGUAGE.md §5.1](SCRIPT_LANGUAGE.md#51-typetagfeature-成员)。功能类别/状态可写内部 ID 或译名，属性名固定英文。
 

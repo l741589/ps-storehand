@@ -160,6 +160,12 @@ namespace Storehand.Game
         {
             if (literal == null) return false;
 
+            if (field.Kind == FieldKind.Part && literal.Kind == ValueKind.Percent)
+            {
+                var part = field.PartValue;
+                return part.HasPercentage && Apply(part.Percentage.CompareTo(literal.Number), op);
+            }
+
             if (field.Kind == FieldKind.Set)
             {
                 bool contains = SetContains(field, literal.Text);

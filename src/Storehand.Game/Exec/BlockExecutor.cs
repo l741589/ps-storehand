@@ -45,6 +45,7 @@ namespace Storehand.Game
             public readonly List<List<Hit>> Scopes = new List<List<Hit>>();
             public readonly GameEvent Event;
             public bool Aborted;
+            public PartTotals Totals;
 
 
             public Context(GameEvent evt)
@@ -139,9 +140,11 @@ namespace Storehand.Game
         private void RunTake(Take take, Context context, RunResult result)
         {
             var sources = take.Source.FromMemory ? new[] { new Addr { Memory = true } } : take.Source.From;
+            context.Totals = new PartTotals();
             var candidates = Collect(sources, take.Source.What, take.Source.Where, context);
             candidates.RemoveAll(item => !Mover.CanTake(item));
-            Sort(candidates, take.Sort, context.Depths);
+            Sort(candidates, take.Sort, context.Depths, context.Totals);
+            context.Totals = null;
             if (take.Count.HasValue && candidates.Count > take.Count.Value)
             {
                 candidates.RemoveRange(take.Count.Value, candidates.Count - take.Count.Value);
@@ -182,10 +185,12 @@ namespace Storehand.Game
 
         private void RunPut(Put put, Context context, RunResult result)
         {
+            context.Totals = new PartTotals();
             var candidates = Collect(new[] { new Addr { Memory = true } }, put.What, put.Where, context);
             candidates.RemoveAll(i => !Mover.CanTake(i));
             var destinations = Destinations(put.To, context);
-            Sort(candidates, put.Sort, null);
+            Sort(candidates, put.Sort, null, context.Totals);
+            context.Totals = null;
             if (put.Count.HasValue && candidates.Count > put.Count.Value)
             {
                 candidates.RemoveRange(put.Count.Value, candidates.Count - put.Count.Value);
@@ -297,7 +302,7 @@ namespace Storehand.Game
             }
         }
 
-        internal void Sort(List<GameItem> items, SortKeySpec sort, Dictionary<GameItem, int> depths)
+        internal void Sort(List<GameItem> items, SortKeySpec sort, Dictionary<GameItem, int> depths, PartTotals totals = null)
         {
             if (sort == null || !sort.Specified) return;
             var key = sort.Path == "basevalue" ? "base_value" : sort.Path;
@@ -311,7 +316,7 @@ namespace Storehand.Game
                 order[item] = i;
                 int depth = 0;
                 depths?.TryGetValue(item, out depth);
-                var ctx = new FieldContext(item, null, depth);
+                var ctx = new FieldContext(item, null, depth, null, totals);
                 if (!_fields.TryGet(in ctx, key, out var value)) continue;
                 if (value.Kind != definition.Kind) throw new InvalidOperationException("Field kind mismatch: " + key);
                 var language = _selector.Language;
@@ -330,6 +335,7 @@ namespace Storehand.Game
                 bool right = values.TryGetValue(b, out var y);
                 if (left != right) return left ? -1 : 1;
                 int c = definition.Kind == FieldKind.String ? string.CompareOrdinal(x.StringValue, y.StringValue)
+                    : definition.Kind == FieldKind.Part ? x.PartValue.CompareTo(y.PartValue)
                     : definition.Kind == FieldKind.Float ? x.FloatValue.CompareTo(y.FloatValue)
                     : x.LongValue.CompareTo(y.LongValue);
                 if (c == 0) return order[a].CompareTo(order[b]);

@@ -11,6 +11,7 @@ namespace Storehand.Providers
         public readonly int Depth;
         public readonly GameEvent Event;
         public readonly bool IsWorld;
+        internal readonly PartTotals Totals;
 
         public FieldContext(GameItem item, GameInventory inventory, int depth, GameEvent evt = null)
         {
@@ -19,7 +20,11 @@ namespace Storehand.Providers
             Depth = depth;
             Event = evt;
             IsWorld = false;
+            Totals = null;
         }
+
+        internal FieldContext(GameItem item, GameInventory inventory, int depth, GameEvent evt, PartTotals totals)
+            : this(item, inventory, depth, evt) { Totals = totals; }
 
         private FieldContext(GameEvent evt) : this(null, null, 0, evt) { IsWorld = true; }
 

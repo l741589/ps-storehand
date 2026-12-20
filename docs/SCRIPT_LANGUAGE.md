@@ -203,7 +203,11 @@ value      = ["-"] (INT | DECIMAL) | VOLUME | PERCENT | STRING | NAME | "true" |
 | Inventory | `free`、`locked`、`kind` | `[]` 或 `where` 中按能力解析；`kind` 值为 `grid`/`slot` |
 | Event | `event.location` | `when`；仅旅行/返回相关的四个原生钩子有值 |
 
-**`category` 已移除，按成分名（`WATER` 等）查询是计划中但尚未实现的需求。** 两者都不在当前 `BuiltinProviders.cs` 注册表中，写在脚本里会加载期报未知字段。分类请用 `type`；当前液体条件只可比较总量/容量 `liquid`、`capacity`，倾倒仍会按比例迁移容器内已有成分。
+`category` 已移除，分类请用 `type`。`liquid`、`capacity` 仍只适用于液体容器。
+
+**按成分过滤与排序**　液体容器和带 `CHEM_ITEM_TAG` 的物品均可写 `WATER >= 500mL and WATER >= 95%`。裸数字与 `uL` 表示微升，另支持 `mL` 和 `L`。中文可写 `水`，用 `part:水` 或 `part:WATER` 消除同名冲突。`max by 水`、`min by 水` 先按含量，再按占比排序。
+
+占比分母是当前全部成分的总量。总量为零时，`水 = 0` 成立，所有直接百分比比较（含 `!=`）均不成立。无成分系统的物品连 `水 = 0` 也不匹配。详见[成分字段](PART_FIELD_DESIGN.md)。
 
 双方均为字符串时按区分大小写的序数比较。数字或布尔参与时按数值比较，布尔值对应 0 和 1。字符串须为完整十进制数字才能参与数值比较，否则仅 `!=` 成立。读取失败时所有直接比较均为假。`in` 对各候选执行等值比较。`like` 和 `regexp` 仅匹配字符串或字符串集合，`like` 中的 `\%` 和 `\_` 表示字面字符。详见 [字段与本地化 §5](FIELDS_AND_I18N.md)。
 

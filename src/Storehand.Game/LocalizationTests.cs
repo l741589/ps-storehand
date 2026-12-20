@@ -38,7 +38,8 @@ namespace Storehand.Game
             try
             {
                 var fields = new FieldRegistry();
-                foreach (var provider in ProviderRuntime.Registry.Providers) fields.Register(provider);
+                foreach (var provider in ProviderRuntime.Registry.Providers)
+                    fields.Register(ProviderRuntime.Registry.Owner(provider), provider);
                 var probe = new SortProbe();
                 fields.Register("testmod", probe);
                 var binder = new ScriptBinder(fields);
@@ -85,6 +86,36 @@ namespace Storehand.Game
                 }
                 Verify("L02", equal, "zh/en selectors and conditions vs IDs, matches=" + count);
                 Cond Query(string expr) => TakeFrom(Compile("zh", "* where " + expr)).Source.Where;
+                var waterSort = TakeFrom(Compile("zh", "max by part:水 * where 水 >= 50%"));
+                Verify("Part01", waterSort.Sort.Path == "part:WATER" &&
+                    ((CondCompare)waterSort.Source.Where).Path.Name == "WATER" &&
+                    !Compile("zh", "* where part:UNKNOWN_PART = 0").Success, "part binding");
+                var ordinary = items.First(i => !i.IsTag("CHEM_ITEM_TAG") && !i.IsTag("LIQUID_CONTAINER_TAG"));
+                Verify("Part02", !evaluator.EvalItem(Query("part:WATER = 0"), ordinary) &&
+                    !evaluator.EvalItem(Query("水 != 0%"), ordinary), "unsupported items");
+                bool PartMatches(string expr, long amount, long total) =>
+                    CondEvaluator.MatchValues(Query(expr), new[] { FieldValue.Part(amount, total) });
+                Verify("Part03", PartMatches("水 = 0", 0, 0) && !PartMatches("水 = 0%", 0, 0) &&
+                    PartMatches("水 = 0%", 0, 1) && PartMatches("part:水 in (1mL, 50%)", 2, 4) &&
+                    PartMatches("WATER = 0.5L", 500000, 600000) &&
+                    PartMatches("DREAM_CAP_EXTRACT = 99.05%", 1981, 2000), "units and percentages");
+                var bottle = items.First(i => i.IsTag("LIQUID_CONTAINER_TAG"));
+                var partItems = new List<GameItem> { ordinary, bottle };
+                executor.Sort(partItems, waterSort.Sort, null);
+                Verify("Part04", partItems[0] == bottle && evaluator.EvalItem(Query("水 >= 0uL"), bottle),
+                    "unavailable parts sort last");
+                var chemicals = items.Where(i => i.IsTag("CHEM_ITEM_TAG") && !i.IsTag("LIQUID_CONTAINER_TAG")).ToList();
+                var liquidAmount = Query("liquid >= 0");
+                var partAmount = Query("part:CAFFEINE >= 0");
+                var caffeine = Query("part:咖啡因 > 0%");
+                var zero = Query("WATER = 0%");
+                var nonzero = Query("WATER != 0%");
+                Verify("Part05", chemicals.Count > 0 && chemicals.All(i =>
+                    evaluator.EvalItem(caffeine, i) == (i.ReadTagInt("CURRENT_PART_CAFFEINE") > 0) &&
+                    evaluator.EvalItem(partAmount, i) && !evaluator.EvalItem(liquidAmount, i)) &&
+                    items.Where(i => i.IsTag("LIQUID_CONTAINER_TAG")).All(i =>
+                        (evaluator.EvalItem(zero, i) || evaluator.EvalItem(nonzero, i)) ==
+                        (WaterHelper.GetTotalVolume(i) > 0)), "chemical items=" + chemicals.Count);
                 var tag = new TagState("TEST");
                 bool TestTag(string expr)
                 {

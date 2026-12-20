@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Storehand.Core.Fields;
 
 
 namespace Storehand.Core.Tests
@@ -142,6 +143,34 @@ namespace Storehand.Core.Tests
                 System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "aliases.properties"))
             }, message => throw new Exception(message));
             cases.AddRange(CompilerTests.Cases());
+            cases.Add(new TestCase
+            {
+                Id = "Part01", Description = "成分百分比与零分母", Input = "1981/2000, 0/0, 0/1",
+                Body = t =>
+                {
+                    var dust = FieldValue.Part(1981, 2000);
+                    t.Equal(1981L, dust.AsLong(), "裸数字");
+                    t.Equal(99.05d, dust.PartValue.Percentage, "梦尘");
+                    t.Equal(99.26d, new PartValue(4963, 5000).Percentage, "咖啡因药片");
+                    t.Equal(true, new PartValue(1, 3).Percentage > 33.33d, "保留精度");
+                    t.Equal(false, new PartValue(0, 0).HasPercentage, "空容器");
+                    t.Equal(0d, new PartValue(0, 1).Percentage, "无此成分");
+                }
+            });
+            cases.Add(new TestCase
+            {
+                Id = "Part02", Description = "成分排序", Input = "10/20, 8/8, 8/10, 0/1, 0/0",
+                Body = t =>
+                {
+                    t.Equal(true, new FieldDefinition("WATER", FieldKind.Part, true).Sortable, "允许排序");
+                    var parts = new[] { new PartValue(10,20), new PartValue(8,8), new PartValue(8,10),
+                        new PartValue(0,1), new PartValue(0,0) };
+                    for (int i = 0; i < parts.Length; i++)
+                        for (int j = 0; j < parts.Length; j++)
+                            t.Equal(Math.Sign(j-i), Math.Sign(parts[i].CompareTo(parts[j])), "排序");
+                    t.Equal(0, new PartValue(0, 5).CompareTo(new PartValue(0, 7)), "稳定平局");
+                }
+            });
 
             int passed = 0;
             var failed = new List<string>();

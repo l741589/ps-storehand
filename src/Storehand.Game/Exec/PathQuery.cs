@@ -55,7 +55,7 @@ namespace Storehand.Game
         {
             if (cond == null) return true;
             var inventory = hit.Spaces.Count == 1 ? hit.Spaces[0] : null;
-            return _conds.Eval(cond, new FieldContext(hit.Item, inventory, hit.Depth, ctx.Event));
+            return _conds.Eval(cond, new FieldContext(hit.Item, inventory, hit.Depth, ctx.Event, ctx.Totals));
         }
 
         // Evaluate the filters on each side of :: against their respective targets.

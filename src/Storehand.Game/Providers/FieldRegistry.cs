@@ -106,6 +106,8 @@ namespace Storehand.Providers
                 for (int i = 0; i < list.Count; i++)
                 {
                     IFieldProvider provider = list[i];
+                    // A shadowed part is accessible by its qualified name only.
+                    if (i > 0 && provider is PartFieldProvider) continue;
                     if (!provider.Supports(in ctx)) continue;
                     if (Read(provider, in ctx, raw, out value)) return true;
                 }

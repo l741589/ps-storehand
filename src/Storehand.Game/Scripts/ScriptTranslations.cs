@@ -81,10 +81,11 @@ namespace Storehand.Scripts
             foreach (var provider in registry.Providers)
             {
                 var owner = registry.Owner(provider);
-                var labels = Properties(owner, provider.ProviderId + ".fields." + code);
+                var labels = provider is PartFieldProvider ? null : Properties(owner, provider.ProviderId + ".fields." + code);
                 foreach (var d in provider.Fields)
                 {
-                    labels.TryGetValue(d.Key, out var label);
+                    string label = null;
+                    labels?.TryGetValue(d.Key, out label);
                     if (!d.Translate) label = null;
                     else if (d.LabelKey != null) label = Text(d.LabelTable, d.LabelKey);
                     names.Index("field/" + provider.Scope).Add(d.Key, label);

@@ -317,9 +317,10 @@ namespace Storehand.Game
             }
 
             var providers = registry.Providers;
-            Add(suite, providers.Count == 3 && providers[0] is WorldFieldProvider &&
-                providers[1] is ItemFieldProvider && providers[2] is InventoryFieldProvider
-                ? Ok("F13", "World / Item / Inventory") : No("F13", "内置字段提供器注册异常"));
+            Add(suite, providers.Count == 4 && providers[0] is WorldFieldProvider &&
+                providers[1] is ItemFieldProvider && providers[2] is InventoryFieldProvider &&
+                providers[3] is PartFieldProvider && registry.Has(FieldScope.Item, "part:WATER")
+                ? Ok("F13", "World / Item / Inventory / Part") : No("F13", "内置字段提供器注册异常"));
 
             // F11 registry conflict: first registered wins
             {

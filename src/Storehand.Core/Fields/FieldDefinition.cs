@@ -19,7 +19,8 @@ namespace Storehand.Core.Fields
             if ((labelTable == null) != (labelKey == null) || (!translate && labelKey != null))
                 throw new ArgumentException(nameof(labelTable));
             if (sortable && kind != FieldKind.Int && kind != FieldKind.Long &&
-                kind != FieldKind.Float && kind != FieldKind.String) throw new ArgumentException(nameof(sortable));
+                kind != FieldKind.Float && kind != FieldKind.String && kind != FieldKind.Part)
+                throw new ArgumentException(nameof(sortable));
             if (valueCatalog != null && kind != FieldKind.Int && kind != FieldKind.String && kind != FieldKind.Set)
                 throw new ArgumentException(nameof(valueCatalog));
             Key = key;

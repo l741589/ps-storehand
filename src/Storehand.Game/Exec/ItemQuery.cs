@@ -61,22 +61,24 @@ namespace Storehand.Game
             if (empty || text.Length != 0) yield return FieldValue.String(text);
         }
 
-        internal static string ConditionId(ScriptLanguage language, ItemCondition condition) =>
-            condition.category == "CATEGORY_WATER_PURITY"
-                ? language.Resolve("waterId", condition.identifier)
-                : condition.identifier;
+        internal static string ConditionId(ScriptLanguage language, ItemCondition condition)
+        {
+            if (condition.category != "CATEGORY_WATER_PURITY") return condition.identifier;
+            string value = condition.customValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string id = language.Resolve("waterId", value);
+            return id == value ? condition.identifier : id;
+        }
 
         internal static IEnumerable<FieldValue> FeatureValues(GameItem item, FieldPath path, IEnumerable<ItemFeature> features)
         {
             if (features == null) yield break;
-            bool nativeLabels = path.Language.Uses(ScriptTranslations.Code(ModHelper.GetCurrentLocale()));
             foreach (var f in features)
             {
                 if (!Visible(item, f)) continue;
                 if (path.Key == null ? !LabelerHelper.IsEditableLabelFeature(f) : path.Key != f.category) continue;
                 if (!f.useCondition)
                 {
-                    if (path.Member == null && nativeLabels)
+                    if (path.Member == null)
                         yield return FieldValue.String(f.GetBaseCurrentDisplay());
                     continue;
                 }
@@ -91,11 +93,14 @@ namespace Storehand.Game
                     case "compareValue": yield return FieldValue.Int(c.compareValue); break;
                     case "identifier": yield return FieldValue.String(c.identifier); break;
                     default:
-                        if (path.Member == null) yield return FieldValue.String(id);
+                        if (path.Member == null)
+                        {
+                            yield return FieldValue.String(id);
+                            if (id != c.identifier) yield return FieldValue.String(c.identifier);
+                        }
                         foreach (string label in path.Language.Labels(domain, id))
                             yield return FieldValue.String(label);
-                        if (nativeLabels)
-                            yield return FieldValue.String(c.display);
+                        yield return FieldValue.String(c.display);
                         break;
                 }
             }

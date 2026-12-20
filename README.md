@@ -106,7 +106,7 @@ ps-storage-task/
 ### 常用命令（Core 测试、玩家/dev 只构建、dev 完整循环已于 2026-12-20 实测；直接部署玩家版前请按需自行确认游戏目录）
 
 ```powershell
-# Core 单元测试（不启动游戏；当前 75 项）
+# Core 单元测试（不启动游戏，当前 76 项）
 dotnet build tests\Storehand.Core.Tests\Storehand.Core.Tests.csproj -c Release
 dotnet tests\Storehand.Core.Tests\bin\Release\netcoreapp3.1\Storehand.Core.Tests.dll
 
@@ -123,6 +123,9 @@ powershell -File tools\deploy.ps1 -DevBuild -Suite all
 # 完整开发循环：停游戏 → 构建部署 → 通过 Steam 启动（AppId 4348910）
 powershell -File tools\cycle.ps1 -DevBuild -Suite all
 powershell -File tools\cycle.ps1 -DevBuild -Suite all -NoLaunch
+
+# 本地化、字段提供器和选择器回归（先按 TESTING.md 备份测试档）
+powershell -File tools\cycle.ps1 -DevBuild -Suite i18n
 ```
 
 注意：

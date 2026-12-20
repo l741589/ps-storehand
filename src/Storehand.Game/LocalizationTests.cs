@@ -87,10 +87,10 @@ namespace Storehand.Game
                 Verify("L02", equal, "zh/en selectors and conditions vs IDs, matches=" + count);
                 Cond Query(string expr) => TakeFrom(Compile("zh", "* where " + expr)).Source.Where;
                 var waterSort = TakeFrom(Compile("zh", "max by part:水 * where 水 >= 50%"));
-                var overrides = ScriptTranslations.MergeLabels(
+                var overrides = TranslationIndex.MergeLabels(
                     new Dictionary<string, string> { ["WATER"] = "自定义水" },
                     new Dictionary<string, string> { ["WATER"] = "liquid_water", ["FAT"] = "liquid_fat_oil" },
-                    key => key == "liquid_fat_oil" ? "脂肪" : "水");
+                    (table, key) => key == "liquid_fat_oil" ? "脂肪" : "水");
                 Verify("NS01", overrides["WATER"] == "自定义水" && overrides["FAT"] == "脂肪",
                     "locale overrides before Mechanic keys");
                 Verify("NS02", !Compile("zh", "* where storehand:value > 0").Success &&
@@ -175,6 +175,17 @@ namespace Storehand.Game
                 Verify("Q10", Feature(".水质纯度 = 纯水") &&
                     CondEvaluator.MatchValues(water, ItemQuery.FeatureValues(sample, water.Path, new[] { fixture })),
                     "water in zh/en");
+                var oldWater = fixture.GetCurrentItemCondition();
+                oldWater.identifier = "旧标识";
+                oldWater.display = "旧显示";
+                bool WaterMatches(string suffix)
+                {
+                    var query = (CondCompare)TakeFrom(Compile("en", "* where feature.CATEGORY_WATER_PURITY" + suffix)).Source.Where;
+                    return CondEvaluator.MatchValues(query, ItemQuery.FeatureValues(sample, query.Path, new[] { fixture }));
+                }
+                Verify("WaterLocale", WaterMatches(" = 'Pure Water'") && WaterMatches(" = '旧标识'") &&
+                    WaterMatches(" = '旧显示'") && WaterMatches(".identifier = '旧标识'") &&
+                    !WaterMatches(".identifier = 'Pure Water'"), "stored water labels after locale change");
                 var menuFeatures = new[] { fixture, ItemFeatureList.ShabbyFeature(), fixture };
                 var ids = ScriptMenuWindow.FeatureOptions(sample, menuFeatures, zh.Blocks[0].Language, true).ToList();
                 Verify("Q20", ids.SequenceEqual(new[] { "feature.CATEGORY_WATER_PURITY=mech_condition_pure_water",

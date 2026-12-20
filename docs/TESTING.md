@@ -1,5 +1,13 @@
 # 构建、测试与本次验证记录
 
+## 2026-12-20 23:24 本地化配置与水质回归
+
+Core 76/76，玩家版与开发版构建通过。测试槽 6 的 `i18n` 请求共通过 86 项，失败和跳过均为 0。其中 `localization` 60 项、`provider` 13 项、`selector` 13 项。报告为 `test-results/run-2026-12-20_23-24-24.json`。本轮未重跑 `all`。测试后恢复了存档、索引、ModData 和安装版本，比对哈希后重新启动游戏。
+
+- Core `I18N-04` 验证跨表引用、默认表、直接译名覆盖和保留原名。
+- 离线调用游戏程序集验证六种水质的数值映射及未知值回退。实机 `WaterLocale` 给纯水测试对象写入旧标识和旧显示文本，验证英文译名、旧标识和旧文本均能匹配，且 `.identifier` 仅读原值。该用例模拟语言变化，未在游戏设置中实际切换语言。
+- `Q20` 验证菜单插入稳定水质 ID 并重新编译。未逐项核对所有语言或所有自动发现的标签。
+
 ## 2026-12-20 22:05 Provider 命名空间与资源回归
 
 Core 75/75，玩家版与开发版构建通过。测试槽 6 的开发版 all 套件 128/128，零跳过。报告为 `test-results/run-2026-12-20_22-05-34.json`。原安装、ModData 及存档共 64 个备份文件均已核对哈希。
@@ -53,6 +61,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\deploy.ps1 -NoDeploy -
 
 # 完整开发循环：停游戏 → 构建部署 dev → 通过 Steam(AppId 4348910) 启动
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\cycle.ps1 -DevBuild -Suite all
+# 仅运行本地化、字段提供器和选择器
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\cycle.ps1 -DevBuild -Suite i18n
 # 不自动启动：加 -NoLaunch；其它 suite 见下
 ```
 
@@ -65,15 +75,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\cycle.ps1 -DevBuild -S
 3. 运行 `cycle.ps1 -DevBuild -Suite all`，等待 `test-results/run-<时间>.json` 与 `test-results/latest.json` 更新；`selftest.request.done` 也会写 suite/报告目录。按报告时间戳和套件名确认本轮结果。随后启动游戏可能用其他套件覆盖 `latest.json`，复查时请使用带时间戳的报告。
 4. 结束用 `close_test_session`（若用了 Lite session）并停游戏；**恢复备份的存档、索引、`ModData/storehand` 与已安装 MOD**，再按需正常启动游戏。本轮恢复了测试前的磁盘存档、模组数据及安装版本，并重启到主菜单。
 
+**核对套件名和用例数。** `SelfTest.cs` 接受的本地化请求名是 `i18n`。`localization` 是报告中的子套件名，传入 `-Suite localization` 会生成空报告。确认 `suites` 包含预期套件、实际执行了用例，再查看失败和跳过数。
+
 Lite 只读探测：先 `get_game_status` 核对 `ready/worldId/saveSlot/day`；`get_development_environment` 核对版本/托管目录；`query_items`、`get_item_details`、`query_localization` 等只读。`query_probes` 只查示例，不能执行动态探针/热重载。不要用输出里的物品 UID 写长期脚本。
 
-## 3. 2026-12-20 实测结果
+## 3. 2026-12-20 早期全量测试记录（后续回归见文首）
 
 ### 3.1 Core 单元测试
 
 `Storehand.Core.Tests` 共 73 项，73 通过、0 失败。覆盖词法、解析、编译诊断、事件、别名和标头，另有 PER1、PER2 验证保留字与转义。构建时仍有 NETSDK1138 目标框架支持期警告。
 
-### 3.2 游戏内 dev 自检（当前源码重建产物）
+### 3.2 游戏内 dev 自检（当时的开发版）
 
 用工作区源码构建并部署 dev 版后，在槽 6 执行 `all`：
 

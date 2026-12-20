@@ -85,7 +85,7 @@ block   = ("before" | "after" | "on") event {"," event} ["when" cond] "do" {stmt
 
 修饰词必须紧贴同一对象并同时生效：`医疗箱#TAG` 检查箱子，`医疗箱 #TAG` 搜索箱内。格式化工具有义务保留空白。后缀自左向右缩小范围：`冰箱::chill:empty` 检查冷藏栏，`冰箱:empty::chill` 先检查整台冰箱。
 
-`::` 栏名/序号支持机器角色（如 `fridge::chill`、`::freeze`、售货机 `::power`）及其本地化显示名；也可用从 0 开始的索引。静态映射的 role 只有冷藏 `chill`、冷冻 `freeze`、供电 `power`，显示名来自游戏 `Mechanic` 表；其他动态栏位的原生 `panel.label` 文本只在文件语言列表包含玩家当前语言时才能按显示名匹配，否则用 role 或序号。
+`::` 后可写栏位角色或从 0 开始的序号。冰箱的 `::chill` 和 `::freeze` 也接受脚本声明语言的冷藏、冷冻译名。售货机的闪电图标栏没有文字，使用 `::power` 或按位置写 `::0`。其他动态栏位只有在文件语言列表包含玩家当前语言时才能按原生 `panel.label` 匹配，否则用角色或序号。
 
 ### 3.2 名称匹配与绝对根
 
@@ -226,7 +226,7 @@ where tag has none (A, B)
 `type`、`tag` 只能用上述 `has` 系列成员语法；`type = FOOD`、`tag = A`、旧的 `type in (...)`、`tag in (...)` 以及 `type.X` 属性路径都会被加载期拒绝。只有 `feature` 保留 `feature = 状态` 的简写比较。`type` 是去重的类型名集合；`tag` 是启用标签键集合；`feature` 是当前可见特性类别集合。原生添加 TYPE 通常也会启用同名 TAG，但二者分别查询。容器内含查询仍写 `:has(...)`，不要与字段成员 `has` 混淆。
 
 - `tag.X` 可按游戏存的整数、长整数、浮点、双精度、布尔、字符串比较；`tag.X.valueInt`、`tag.X.valueEnabled` 等显式属性直接读该记录字段。**标签记录不存在时所有显式/简写属性比较都为假（包括 `!=`），不补默认值**；记录存在但未启用时简写比较为假，显式属性（如 `valueEnabled=false`）仍可读。简写 `tag.X` 只扫描六个数据字段 `valueInt/valueLong/valueFloat/valueDouble/valueBool/valueString`，不含 `identifier`/`identifierName`/`valueEnabled`。标签同时有多个值时，简写比较是「任一有效值匹配」，`!=` 对整体等值取反，不对单个值取反；每个有效值按第 5 节规则比较。
-- `feature has 类别` 及 `feature.类别 = 状态`、`feature.类别.属性` 按可见特性查询；也可省略类别写 `feature = 状态`、`feature in (…)`、`feature like/regexp …`。**省略类别时只检查可见且符合 `IsEditableLabelFeature` 的可编辑特性**（普通标签打印机的候选，如价格标签类），不保证覆盖破旧等不可编辑类别；要查任意可见类别请显式写 `feature.类别…`。类别/状态可写内部 ID 或文件声明语言下的译名；原生当前显示文本/状态只在文件语言包含玩家当前语言时参与。可用属性为 `identifier`、`display`、`modValue`、`modValueDisplay`、`customValue`、`compareValue`。禁用/隐藏状态不参与，Condition 按揭露前后取当前状态。`feature`、属性名固定不翻译，类别和状态值按文件语言绑定；名称含空格时加引号。
+- `feature has 类别` 及 `feature.类别 = 状态`、`feature.类别.属性` 按可见特性查询；也可省略类别写 `feature = 状态`、`feature in (…)`、`feature like/regexp …`。**省略类别时只检查可见且符合 `IsEditableLabelFeature` 的可编辑特性**（普通标签打印机的候选，如价格标签类），不保证覆盖破旧等不可编辑类别；要查任意可见类别请显式写 `feature.类别…`。类别/状态可写内部 ID 或文件声明语言下的译名；可见特性的原生显示文本和状态原始标识也可直接匹配，不受文件语言限制。可用属性为 `identifier`、`display`、`modValue`、`modValueDisplay`、`customValue`、`compareValue`。禁用/隐藏状态不参与，Condition 按揭露前后取当前状态。`feature`、属性名固定不翻译，类别和状态值按文件语言绑定；名称含空格时加引号。
 
 ```sql
 take 5 max by value contraband from back:has(contraband) where value >= 200

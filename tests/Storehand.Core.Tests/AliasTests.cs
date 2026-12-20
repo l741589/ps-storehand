@@ -13,6 +13,24 @@ namespace Storehand.Core.Tests
             {
                 new TestCase
                 {
+                    Id = "I18N-04",
+                    Description = "跨表引用、默认表、原名与直接覆盖",
+                    Input = "pane=Mechanic:chill",
+                    Body = ctx =>
+                    {
+                        var labels = TranslationIndex.MergeLabels(
+                            new Dictionary<string, string> { ["custom"] = "覆盖" },
+                            new Dictionary<string, string> { ["custom"] = "ignored", ["pane"] = "chill",
+                                ["place"] = "UI:title", ["power"] = "-" },
+                            (table, key) => table + "/" + key);
+                        ctx.Equal("覆盖", labels["custom"], "direct");
+                        ctx.Equal("Mechanic/chill", labels["pane"], "default table");
+                        ctx.Equal("UI/title", labels["place"], "explicit table");
+                        ctx.Equal(true, labels["power"] == null, "raw ID");
+                    }
+                },
+                new TestCase
+                {
                     Id = "I18N-01",
                     Description = "properties 只读单个译名，重复键保留首行",
                     Input = "cost=价格,金额=钱",

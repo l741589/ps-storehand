@@ -41,6 +41,20 @@ namespace Storehand.Core.Lang
             return reverse.TryGetValue(text, out string id) ? id : null;
         }
 
+        public static Dictionary<string, string> MergeLabels(Dictionary<string, string> labels,
+            Dictionary<string, string> keys, Func<string, string, string> lookup)
+        {
+            foreach (var pair in keys)
+            {
+                if (labels.ContainsKey(pair.Key)) continue;
+                string reference = pair.Value;
+                int split = reference.IndexOf(':');
+                string table = split < 0 ? "Mechanic" : reference.Substring(0, split);
+                labels.Add(pair.Key, reference == "-" ? null : lookup(table, reference.Substring(split + 1)));
+            }
+            return labels;
+        }
+
         public static Dictionary<string, string> Properties(string file, string contents, Action<string> warn)
         {
             var values = new Dictionary<string, string>(StringComparer.Ordinal);

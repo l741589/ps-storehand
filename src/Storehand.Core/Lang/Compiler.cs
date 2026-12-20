@@ -313,8 +313,16 @@ namespace Storehand.Core.Lang
             Addr left = a.From[0];
             Addr right = b.From[0];
             if (left.Memory || right.Memory || left.Name?.Next != null || right.Name?.Next != null) return false;
-            return string.Equals(left.Text, right.Text, StringComparison.Ordinal)
-                   && left.Pane == right.Pane;
+            if (left.Text != right.Text || left.Pane != right.Pane) return false;
+            var x = left.Name?.BeforePane;
+            var y = right.Name?.BeforePane;
+            while (x != null && y != null)
+            {
+                if (x.Pane != y.Pane) return false;
+                x = x.BeforePane;
+                y = y.BeforePane;
+            }
+            return x == null && y == null;
         }
 
         private bool ValidateAddrs(Addr[] addrs, bool isTarget, bool isPutTarget, Statement statement, List<Diagnostic> diagnostics)

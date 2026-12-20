@@ -81,6 +81,7 @@ namespace Storehand.Core.Lang
         /// <summary>Optional provider (mod) prefix, e.g. `mymod` in `mymod:mana`.</summary>
         public string Scope;
         public string Name;
+        public Fields.FieldScope? BoundScope;
         public bool IsEventField;
         public string Key;
         public string Member;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Storehand.Core.Fields;
 using Storehand.Core.Lang;
 using Storehand.Scripts;
+using Storehand.Providers;
 
 namespace Storehand.Game
 {
@@ -103,7 +104,7 @@ namespace Storehand.Game
 
     internal sealed partial class CondEvaluator
     {
-        private bool EvalMembership(CondIn test, in EvalContext ctx)
+        private bool EvalMembership(CondIn test, in FieldContext ctx)
         {
             if (!TryRead(test.Path, in ctx, out var field) || field.Kind != FieldKind.Set) return false;
             foreach (var v in test.Values)

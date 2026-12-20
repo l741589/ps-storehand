@@ -144,7 +144,7 @@ namespace Storehand.Scripts
                 var key = ResolveKey(path.Name, path.Scope, scope);
                 if (!world && !fields.Has(scope, key))
                 {
-                    scope = FieldScope.Container;
+                    scope = FieldScope.Inventory;
                     key = ResolveKey(path.Name, path.Scope, scope);
                 }
                 if (!fields.Has(scope, key))
@@ -152,6 +152,7 @@ namespace Storehand.Scripts
                     file.Diagnostics.Add(Diagnostic.Error(file.Path, path.Line, path.Column, "compile.selector_field", path.Text));
                     return;
                 }
+                path.BoundScope = scope;
                 var definition = fields.Definition(scope, key);
                 catalog = definition?.ValueCatalog;
                 numeric = definition?.Kind == FieldKind.Int;

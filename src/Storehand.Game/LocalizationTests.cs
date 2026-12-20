@@ -242,11 +242,55 @@ namespace Storehand.Game
                     cn.Resolve("field/Item", "是容器") == "is_container" &&
                     cn.Resolve("field/Item", "容量") == "capacity" &&
                     cn.Resolve("field/Item/storehand", "液体量") == "liquid" &&
-                    cn.Resolve("field/Container", "空余格数") == "free" &&
+                    cn.Resolve("field/Inventory", "空余格数") == "free" &&
                     cn.Resolve("field/Item", "标签") == "标签", "field resources and scope");
                 var pane = TakeFrom(Compile("zh", "* from fridge::冷藏区"));
                 Verify("L13", pane.Source.From[0].Pane == "chill" && pane.Source.From[0].Name.Pane == "chill" &&
                     en.Blocks[0].Language.Resolve("pane", "冷藏区") == "冷藏区", "localized fridge pane");
+                var fridge = items.First(i => i.identifier == "fridge" && Selector.PanesOf(i, null).Count > 1);
+                bool Matches(string suffix) => executor.ProbePanel(fridge, null,
+                    TakeFrom(Compile("zh", "*" + suffix)).Source.What.Items[0]);
+                Verify("PAN1", !Matches("[free >= 0]") && !Matches("[locked != true]") &&
+                    Matches("[id = fridge]") && Matches("::冷藏区[空余格数 >= 0]"), "unique inventory and owner");
+                Verify("PAN2", Matches(":has(::chill)") && Matches(":has(::0)") &&
+                    Matches(":has(::* >= 2)") && Matches(":not(:has(::missing))") &&
+                    !Matches(":not(:has(::chill))"), "panel membership and negation");
+                var chill = Selector.PanesOf(fridge, "chill").Single();
+                Verify("PAN3", Matches(":has(::chill[locked=true])") == chill.IsInsertLocked() &&
+                    Matches(":has(::chill[not locked])") != chill.IsInsertLocked() &&
+                    evaluator.Eval(Query("free >= 0"), new FieldContext(null, chill, 0)),
+                    "actual lock and inventory without item");
+                var group = new Selector.Panel();
+                var inner = new Selector.Panel { Index = 0 };
+                for (int i = 0; i < 2; i++)
+                {
+                    var leaf = new Selector.Panel { Index = i };
+                    leaf.Spaces.Add(chill);
+                    inner.Add(leaf);
+                }
+                group.Add(inner);
+                bool Nested(string suffix) => executor.ProbePanel(fridge, group,
+                    TakeFrom(Compile("zh", "*" + suffix)).Source.What.Items[0]);
+                Verify("PAN4", Nested("::0[free >= 0]") && Nested(":has(::0::*[free >= 0] = 2)") &&
+                    Nested("::0::1[free >= 0]") && !Nested("::0::2"), "nested panels sharing storage");
+                var more = new Selector.Panel { Index = 2 };
+                more.Spaces.Add(Selector.PanesOf(fridge, null).First(i => i != chill));
+                inner.Add(more);
+                Verify("PAN5", !Nested("::0[free >= 0]") && Nested(":has(::0:has(::2[free >= 0]))"),
+                    "group with distinct inventories");
+                int Spaces(string address) => executor.ProbeScope(TakeFrom(Compile("zh", "* from " + address)).Source.From[0]);
+                int counter = Spaces("counter");
+                Verify("PAN6", Spaces("back[free >= 0]") == 1 && Spaces("default[free >= 0]") == 0 &&
+                    Spaces("default") > 1 && Spaces("counter[free >= 0]") == (counter == 1 ? 1 : 0),
+                    "single and aggregate roots, accessible counter inventories=" + counter);
+                string uid = "`" + fridge.uniqueId + "`";
+                Verify("PAN7", Spaces(uid + "::chill[free >= 0]") == 1 &&
+                    Spaces(uid + ":has(::chill)") == Selector.PanesOf(fridge, null).Count &&
+                    Spaces(uid + "[free >= 0]") == 0, "panel selection vs owner filtering");
+                bool InMemory(string expression) => executor.ProbeMemory(fridge, TakeFrom(Compile("zh", expression)).Source);
+                Verify("PAN8", InMemory("*::chill from memory where free >= 0") &&
+                    !InMemory("* from memory where free >= 0") && InMemory("*:has(::chill) from memory"),
+                    "memory selection preserves inventory boundaries");
                 var localName = TakeFrom(Compile("zh", "'奥克西莫注射器'")).Source.What.Items[0];
                 selector.Language = cn;
                 int named = items.Count(i => selector.Matches(i, localName));

@@ -1,39 +1,33 @@
 using Storehand.Core.Fields;
+using Storehand.Events;
 
 namespace Storehand.Providers
 {
-    /// <summary>
-    /// What a field provider is asked about. Struct + 'in' keeps evaluation allocation free.
-    /// Container scope carries the container item; Item scope carries the item being tested.
-    /// </summary>
+    /// <summary>A single query target can have both an item and a unique inventory.</summary>
     public readonly struct FieldContext
     {
-        public readonly FieldScope Scope;
         public readonly GameItem Item;
-        public readonly GameItem Container;
+        public readonly GameInventory Inventory;
         public readonly int Depth;
+        public readonly GameEvent Event;
+        public readonly bool IsWorld;
 
-        public FieldContext(FieldScope scope, GameItem item, GameItem container, int depth)
+        public FieldContext(GameItem item, GameInventory inventory, int depth, GameEvent evt = null)
         {
-            Scope = scope;
             Item = item;
-            Container = container;
+            Inventory = inventory;
             Depth = depth;
+            Event = evt;
+            IsWorld = false;
         }
 
-        public static FieldContext World()
-        {
-            return new FieldContext(FieldScope.World, null, null, 0);
-        }
+        private FieldContext(GameEvent evt) : this(null, null, 0, evt) { IsWorld = true; }
 
-        public static FieldContext ForItem(GameItem item, int depth)
+        public static FieldContext World(GameEvent evt = null) => new FieldContext(evt);
+        public static FieldContext ForItem(GameItem item, int depth, GameEvent evt = null)
         {
-            return new FieldContext(FieldScope.Item, item, null, depth);
-        }
-
-        public static FieldContext ForContainer(GameItem container, int depth)
-        {
-            return new FieldContext(FieldScope.Container, container, container, depth);
+            var spaces = Select.Selector.PanesOf(item, null);
+            return new FieldContext(item, spaces.Count == 1 ? spaces[0] : null, depth, evt);
         }
     }
 

@@ -56,6 +56,7 @@ namespace Storehand.Core.Lang
     /// <summary>`has [op INT] [selector]` (spec 8.3).</summary>
     public sealed class HasSpec
     {
+        public bool Panels;
         public bool HasComparison;
         public Storehand.Core.Lang.CompareOp Op;
         public long Count;

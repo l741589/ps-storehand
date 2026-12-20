@@ -95,30 +95,19 @@ namespace Storehand.Providers
             return _byScopeField.ContainsKey(Key(scope, field));
         }
 
-        public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
+        public bool TryGet(in FieldContext ctx, string field, out FieldValue value, FieldScope? boundScope = null)
         {
+            var scope = boundScope ?? (ctx.IsWorld ? FieldScope.World :
+                Has(FieldScope.Item, field) ? FieldScope.Item : FieldScope.Inventory);
             string raw = field == null ? null : field.Substring(field.IndexOf(':') + 1);
             List<IFieldProvider> list;
-            if (field != null && _byScopeField.TryGetValue(Key(ctx.Scope, field), out list))
+            if (field != null && _byScopeField.TryGetValue(Key(scope, field), out list))
             {
                 for (int i = 0; i < list.Count; i++)
                 {
                     IFieldProvider provider = list[i];
                     if (!provider.Supports(in ctx)) continue;
                     if (Read(provider, in ctx, raw, out value)) return true;
-                }
-            }
-
-            // Container scope falls back to the item scope: a container is an item too.
-            if (ctx.Scope == FieldScope.Container && field != null &&
-                _byScopeField.TryGetValue(Key(FieldScope.Item, field), out list))
-            {
-                FieldContext itemCtx = FieldContext.ForItem(ctx.Container, ctx.Depth);
-                for (int i = 0; i < list.Count; i++)
-                {
-                    IFieldProvider provider = list[i];
-                    if (!provider.Supports(in itemCtx)) continue;
-                    if (Read(provider, in itemCtx, raw, out value)) return true;
                 }
             }
 

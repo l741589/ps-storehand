@@ -85,7 +85,7 @@ ps-storage-task/
 | [docs/FIELDS_AND_I18N.md](docs/FIELDS_AND_I18N.md) | 3 个内置 provider、26 个字段/类型/可排序性、值目录、脚本语言绑定、翻译资源、已实现与未实现边界 | 改字段、条件、排序、本地化、菜单插入物品 |
 | [docs/GAME_FACTS.md](docs/GAME_FACTS.md) | 游戏基线/哈希、场景匹配与可达根、根↔`EmporiumEntry` 成员、垃圾桶家具、13 钩子/事件边界、同步派发与过夜设备顺序、ModHelper 配置边界、复测方法 | 涉及游戏内容、根/场景、事件时序、游戏 API 时先核对 |
 | [docs/SCRIPT_MANAGER.md](docs/SCRIPT_MANAGER.md) | 脚本管理器实际按钮/焦点/插入物品/禁用、运行时目录+zip 快照+清理、保存提交（`SavePatchApplied` 的 Harmony Prefix） | 改菜单 UI、脚本存储、存档生命周期 |
-| [docs/TESTING.md](docs/TESTING.md) | 构建/测试命令、自检夹具、2026-12-20 实测（Core 68/68，游戏 all 112/112）、覆盖边界与恢复流程 | 改代码后复测、判断旧通过数是否可信 |
+| [docs/TESTING.md](docs/TESTING.md) | 构建/测试命令、自检夹具、2026-12-20 实测（Core 73/73，游戏 all 120/120）、覆盖边界与恢复流程 | 改代码后复测、判断旧通过数是否可信 |
 | [docs/CUSTOM_UI_API.md](docs/CUSTOM_UI_API.md) | Probably Stolen 1.0.1.5 CustomUI 组件族结构与 IL 行为参考（正文保留，开头已注明局限性） | 需要游戏原生 UI API 结构时 |
 | [docs/DOC_CLEANUP_REPORT.md](docs/DOC_CLEANUP_REPORT.md) | 2026-12-20 文档整理：操作清单、哈希校验、旧文档与源码不一致项、第二轮决策/可行性评估与未决说明 | 想了解为何归档/重写、哪些旧说法已失效、哪些决定已关闭 |
 | [docs/TODO.md](docs/TODO.md) | 待补的验收场景与 ROADMAP | 接手后续工作时先看；不要把 TODO/提案当已实现 |
@@ -104,7 +104,7 @@ ps-storage-task/
 ### 常用命令（Core 测试、玩家/dev 只构建、dev 完整循环已于 2026-12-20 实测；直接部署玩家版前请按需自行确认游戏目录）
 
 ```powershell
-# Core 单元测试（不启动游戏；当前 68 项）
+# Core 单元测试（不启动游戏；当前 73 项）
 dotnet build tests\Storehand.Core.Tests\Storehand.Core.Tests.csproj -c Release
 dotnet tests\Storehand.Core.Tests\bin\Release\netcoreapp3.1\Storehand.Core.Tests.dll
 

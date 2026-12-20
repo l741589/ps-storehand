@@ -1,6 +1,6 @@
 # Storehand 脚本语言参考（统一选择器版）
 
-> **状态**：现行规则，2026-12-20 按 17:18 回归版本更新。
+> **状态**：现行规则，2026-12-20 按面板与库存规则更新。
 > 适用于 Probably Stolen 1.0.1.5 上的 Storehand 开发版。旧语法只保留在
 > [`归档/`](归档/README.md)，不要从归档文档复制脚本示例。
 >
@@ -73,6 +73,15 @@ block   = ("before" | "after" | "on") event {"," event} ["when" cond] "do" {stmt
 | `A:empty`、`A:full` | 空容器、满容器（有空格不保证指定形状放得下，实际由游戏校验） |
 | `A:at(1 2)` | A 占据父空间该格（检查所有占格，多格物品空洞不算） |
 | `A:cell(1 2)` | A 内部的指定格子 |
+
+### 面板与唯一库存
+
+根、物品或面板的自身库存按实例去重。穿过内部组件，遇到库存就停止，不进入其中的背包等物品。恰有一个库存时可读 `free`、`locked`、`kind`，无库存或多个库存时读取失败，直接比较（含 !=）为假，外层 not 仍按布尔逻辑取反。锁定、空满不改变库存数量。物品属性仍读所属物品。多库存仍可作为搜索或搬运范围，:empty / :full 要求全部库存满足。
+
+- `机器::storage::0` 逐层选择面板。名称按角色或可用译名匹配，序号从 0 开始，按结构顺序。无名称的标签页或子存储用序号，内部只有一个库存时无需补写层级。`::*` 匹配当前层的全部存储面板。
+- `冰箱:has(::chill[locked])` 选择冷藏栏已锁的冰箱，保留整台冰箱的范围。`冰箱:not(:has(::chill[locked]))` 也匹配没有冷藏栏的物品。`冰箱::chill[locked]` 则只保留指定栏。
+- 在 :has 中以 :: 开头表示从当前对象的直接面板开始，`:has(::storage::0)` 可逐层下钻，`:has(::chill:has(牛奶))` 可检查栏内物品。`:has(::*[locked] >= 2)` 按匹配面板数计数，同一库存的不同面板分别计数。面板查询与物品列表分开写。面板不能作为搬运物品。
+- `机器::*[free > 0]` 逐面板判断并只保留满足条件的范围。`机器:has(::*[free > 0])` 判断是否存在这样的面板，保留机器原有范围。直接条件 `[not locked]` 在字段不可用时也可能成立，要求库存存在时可写 `[free >= 0 and not locked]`。
 
 修饰词必须紧贴同一对象并同时生效：`医疗箱#TAG` 检查箱子，`医疗箱 #TAG` 搜索箱内。格式化工具有义务保留空白。后缀自左向右缩小范围：`冰箱::chill:empty` 检查冷藏栏，`冰箱:empty::chill` 先检查整台冰箱。
 
@@ -153,7 +162,7 @@ flatList   = node {"," node} ;
 node       = core {suffix} | suffix {suffix} ;
 core       = NAME | STRING | IDENTITY | "*" ;
 suffix     = ("#" | "@") (NAME | STRING)
-           | "[" cond "]" | "::" (NAME | INT)
+           | "[" cond "]" | "::" (NAME | INT | "*")
            | ":empty" | ":full" | ":not(" paths ")"
            | ":has(" paths [op INT] ")"
            | ":at(" INT INT ")" | ":cell(" placement ")" ;
@@ -189,9 +198,9 @@ value      = ["-"] (INT | DECIMAL) | VOLUME | PERCENT | STRING | NAME | "true" |
 | 作用域 | 内置字段 | 使用位置 |
 |---|---|---|
 | World | `day`、`cash`、`open` | `when`；每次触发求值一次 |
-| Item | `id`、`name`、`uid`、`value`、`base_value`、`size`、`depth`、`tag`、`type`、`feature`、`stolen`、`contraband`、`owned`、`is_container`、`is_machine`、`broken`、`powered`、`contraband_level` | `where` / `[]`；容器先查 Container，再回退 Item |
-| Item 上的液体转发 | 液体容器的 `liquid`、`capacity` | `where` / `[]` |
-| Container | `free`、`locked`、`kind`、`depth` | `[]` 或 `where` 中按能力解析；`kind` 值为 `grid`/`slot` |
+| Item | `id`、`name`、`uid`、`value`、`base_value`、`size`、`depth`、`tag`、`type`、`feature`、`stolen`、`contraband`、`owned`、`is_container`、`is_machine`、`broken`、`powered`、`contraband_level` | `where` / `[]`；面板可读所属物品属性 |
+| Item 液体属性 | 液体容器的 `liquid`、`capacity` | `where` / `[]` |
+| Inventory | `free`、`locked`、`kind` | `[]` 或 `where` 中按能力解析；`kind` 值为 `grid`/`slot` |
 | Event | `event.location` | `when`；仅旅行/返回相关的四个原生钩子有值 |
 
 **`category` 已移除，按成分名（`WATER` 等）查询是计划中但尚未实现的需求。** 两者都不在当前 `BuiltinProviders.cs` 注册表中，写在脚本里会加载期报未知字段。分类请用 `type`；当前液体条件只可比较总量/容量 `liquid`、`capacity`，倾倒仍会按比例迁移容器内已有成分。

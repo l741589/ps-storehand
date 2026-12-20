@@ -24,31 +24,6 @@ namespace Storehand.Game
             _fields = fields;
         }
 
-        internal readonly struct EvalContext
-        {
-            public readonly FieldScope Scope;
-            public readonly GameItem Item;
-            public readonly GameItem Container;
-            public readonly int Depth;
-            public readonly GameEvent Event;
-            public readonly GameInventory Inventory;
-
-            public EvalContext(FieldScope scope, GameItem item, GameItem container, int depth)
-                : this(scope, item, container, depth, null)
-            {
-            }
-
-            public EvalContext(FieldScope scope, GameItem item, GameItem container, int depth, GameEvent evt, GameInventory inventory = null)
-            {
-                Scope = scope;
-                Item = item;
-                Container = container;
-                Depth = depth;
-                Event = evt;
-                Inventory = inventory;
-            }
-        }
-
         public bool EvalWorld(Cond cond)
         {
             return EvalWorld(cond, null);
@@ -56,7 +31,7 @@ namespace Storehand.Game
 
         public bool EvalWorld(Cond cond, GameEvent evt)
         {
-            return Eval(cond, new EvalContext(FieldScope.World, null, null, 0, evt));
+            return Eval(cond, FieldContext.World(evt));
         }
 
         public bool EvalItem(Cond cond, GameItem item)
@@ -67,7 +42,7 @@ namespace Storehand.Game
         public bool EvalItem(Cond cond, GameItem item, GameEvent evt)
         {
             if (item == null) return false;
-            return Eval(cond, new EvalContext(FieldScope.Item, item, null, 0, evt));
+            return Eval(cond, FieldContext.ForItem(item, 0, evt));
         }
 
         public bool EvalContainer(Cond cond, GameInventory inventory)
@@ -79,10 +54,10 @@ namespace Storehand.Game
         {
             if (inventory == null) return false;
             GameItem owner = inventory.parent as GameItem;
-            return Eval(cond, new EvalContext(FieldScope.Container, null, owner, 0, evt));
+            return Eval(cond, new FieldContext(owner, inventory, 0, evt));
         }
 
-        public bool Eval(Cond cond, in EvalContext ctx)
+        public bool Eval(Cond cond, in FieldContext ctx)
         {
             if (cond == null) return true;
 
@@ -100,7 +75,7 @@ namespace Storehand.Game
             if (cond is CondIn membership && membership.Mode != Membership.In)
                 return EvalMembership(membership, in ctx);
             if (path != null && (path.Key != null || (path.Name == "feature" && path.Language != null)))
-                return EvalQuery(cond, path, ctx.Item ?? ctx.Container);
+                return EvalQuery(cond, path, ctx.Item);
 
             var cmp = cond as CondCompare;
             if (cmp != null) return EvalCompare(cmp, in ctx);
@@ -117,7 +92,7 @@ namespace Storehand.Game
             return false;
         }
 
-        private bool EvalCompare(CondCompare cmp, in EvalContext ctx)
+        private bool EvalCompare(CondCompare cmp, in FieldContext ctx)
         {
             FieldValue value;
             if (!TryRead(cmp.Path, in ctx, out value)) return false;
@@ -125,7 +100,7 @@ namespace Storehand.Game
             return Compare(value, cmp.Op, cmp.Value);
         }
 
-        private bool EvalLike(CondLike like, in EvalContext ctx)
+        private bool EvalLike(CondLike like, in FieldContext ctx)
         {
             FieldValue value;
             if (!TryRead(like.Path, in ctx, out value)) return false;
@@ -133,14 +108,14 @@ namespace Storehand.Game
             return MatchString(value, pattern, true);
         }
 
-        private bool EvalRegexp(CondRegexp regexp, in EvalContext ctx)
+        private bool EvalRegexp(CondRegexp regexp, in FieldContext ctx)
         {
             FieldValue value;
             if (!TryRead(regexp.Path, in ctx, out value)) return false;
             return MatchString(value, regexp.Pattern, false);
         }
 
-        private bool EvalIn(CondIn @in, in EvalContext ctx)
+        private bool EvalIn(CondIn @in, in FieldContext ctx)
         {
             FieldValue value;
             if (!TryRead(@in.Path, in ctx, out value)) return false;
@@ -151,7 +126,7 @@ namespace Storehand.Game
             return false;
         }
 
-        private bool TryRead(FieldPath path, in EvalContext ctx, out FieldValue value)
+        private bool TryRead(FieldPath path, in FieldContext ctx, out FieldValue value)
         {
             value = default(FieldValue);
             if (path == null) return false;
@@ -173,26 +148,12 @@ namespace Storehand.Game
                 }
             }
 
-            if (ctx.Inventory != null)
-            {
-                switch (path.Name)
-                {
-                    case "free": value = FieldValue.Int(ContainerFieldProvider.FreeSpace(ctx.Inventory)); return true;
-                    case "locked": value = FieldValue.Bool(ctx.Inventory.IsInsertLocked()); return true;
-                    case "kind": value = FieldValue.String(ctx.Inventory is GameGridInventory ? "grid" : "slot"); return true;
-                }
-            }
-            if (path.Name == "depth" && ctx.Scope != FieldScope.World)
+            if (path.Name == "depth" && !ctx.IsWorld)
             {
                 value = FieldValue.Int(ctx.Depth);
                 return true;
             }
-            FieldContext fctx = ctx.Scope == FieldScope.Container
-                ? FieldContext.ForContainer(ctx.Container, ctx.Depth)
-                : FieldContext.ForItem(ctx.Item, ctx.Depth);
-            if (ctx.Scope == FieldScope.World) fctx = FieldContext.World();
-
-            return _fields.TryGet(in fctx, path.Scope == null ? path.Name : path.Scope + ":" + path.Name, out value);
+            return _fields.TryGet(in ctx, path.Scope == null ? path.Name : path.Scope + ":" + path.Name, out value, path.BoundScope);
         }
 
         private static bool Compare(FieldValue field, CompareOp op, ValueLiteral literal)

@@ -15,6 +15,7 @@ namespace Storehand.Game
         {
             public GameItem Item;
             public Hit Parent;
+            public Selector.Panel Panel;
             public List<GameInventory> Spaces;
             public int Depth;
             public int Branch;
@@ -53,12 +54,48 @@ namespace Storehand.Game
         private bool MatchesFilter(Hit hit, Cond cond, Context ctx)
         {
             if (cond == null) return true;
-            if (hit.Spaces.Count == 0)
-                return hit.Item != null && _conds.Eval(cond, new CondEvaluator.EvalContext(
-                    FieldScope.Item, hit.Item, null, hit.Depth, ctx.Event));
-            return hit.Spaces.Any(inv => _conds.Eval(cond, new CondEvaluator.EvalContext(
-                FieldScope.Container, hit.Item, hit.Item, hit.Depth, ctx.Event, inv)));
+            var inventory = hit.Spaces.Count == 1 ? hit.Spaces[0] : null;
+            return _conds.Eval(cond, new FieldContext(hit.Item, inventory, hit.Depth, ctx.Event));
         }
+
+        // Evaluate the filters on each side of :: against their respective targets.
+        private IEnumerable<Hit> SelectPanels(Hit hit, NameSpec step, Context ctx)
+        {
+            if (step.Pane == null)
+            {
+                if (Check(hit, step, ctx)) yield return hit;
+                yield break;
+            }
+            foreach (var parent in SelectPanels(hit, step.BeforePane, ctx))
+            foreach (var panel in parent.Panel?.Children ?? Selector.Panels(parent.Item))
+            {
+                if (!panel.Matches(step.Pane, _selector.Language)) continue;
+                var selected = new Hit { Item = parent.Item, Parent = parent.Parent, Panel = panel,
+                    Spaces = panel.Spaces, Depth = parent.Depth, Branch = parent.Branch };
+                if (Check(selected, step, ctx)) yield return selected;
+            }
+        }
+
+#if STOREHAND_DEV_BUILD
+        internal bool ProbeMemory(GameItem item, ItemRef reference)
+        {
+            var ctx = new Context(null);
+            ctx.Memory.Add(item);
+            return Collect(new[] { new Addr { Memory = true } }, reference.What, reference.Where, ctx).Contains(item);
+        }
+
+        internal int ProbeScope(Addr address)
+        {
+            var ctx = new Context(null);
+            return Expand(new[] { address }, Scope(ctx), ctx).SelectMany(h => h.Spaces).Distinct().Count();
+        }
+
+        internal bool ProbePanel(GameItem item, Selector.Panel panel, NameSpec path)
+        {
+            var hit = new Hit { Item = item, Panel = panel, Spaces = panel?.Spaces ?? Selector.PanesOf(item, null) };
+            return SelectPanels(hit, path, new Context(null)).Any();
+        }
+#endif
 
         private bool MatchesPath(Hit hit, NameSpec path, Context ctx)
         {
@@ -70,7 +107,7 @@ namespace Storehand.Game
         private bool MatchAncestor(Hit hit, List<NameSpec> steps, int index, Context ctx)
         {
             var step = steps[index];
-            if (hit.Item == null || !_selector.Matches(hit.Item, step) || !Check(hit, step, ctx)) return false;
+            if (hit.Item == null || !_selector.Matches(hit.Item, step) || !SelectPanels(hit, step, ctx).Any()) return false;
             if (index == 0) return true;
             for (var parent = hit.Parent; parent != null; parent = parent.Parent)
             {
@@ -82,17 +119,16 @@ namespace Storehand.Game
 
         private bool Check(Hit hit, NameSpec n, Context ctx)
         {
-            if (n.BeforePane != null && hit.Item != null &&
-                !Check(new Hit { Item = hit.Item, Parent = hit.Parent, Depth = hit.Depth,
-                    Spaces = Selector.PanesOf(hit.Item, null) }, n.BeforePane, ctx)) return false;
             if (n.At.HasValue && !Occupies(hit.Item, n.At.Value)) return false;
             if (n.Pane != null && hit.Spaces.Count == 0) return false;
             if (!MatchesFilter(hit, n.Filter, ctx)) return false;
             if (n.EmptyOnly && (hit.Spaces.Count == 0 || hit.Spaces.Any(i => i.childItems?.Count > 0))) return false;
-            if (n.FullOnly && (hit.Spaces.Count == 0 || hit.Spaces.Any(i => ContainerFieldProvider.FreeSpace(i) > 0))) return false;
+            if (n.FullOnly && (hit.Spaces.Count == 0 || hit.Spaces.Any(i => InventoryFieldProvider.FreeSpace(i) > 0))) return false;
             if (n.Exclude != null && n.Exclude.Items.Any(x => MatchesPath(hit, x, ctx))) return false;
             if (n.Has != null)
             {
+                if (n.Has.Panels)
+                    return CountFits(SelectPanels(hit, n.Has.What.Items[0], ctx).Count(), n.Has);
                 if (hit.Spaces.Count == 0) return false;
                 int count = n.Has.What.Items.SelectMany(p => Query(p, new[] {hit}, ctx, false))
                     .Where(h => h.Item != null).Select(h => h.Item.uniqueId).Distinct().Count();
@@ -112,7 +148,7 @@ namespace Storehand.Game
                     n.Kind == NameKind.Bare && RootNames.TryResolve(n.Text, out root, !n.LanguageBound))))
                 {
                     var item = root == "backpack" ? _selector.EquippedBag() : _selector.Fixture(root);
-                    var spaces = _selector.Root(root, n.Pane);
+                    var spaces = _selector.Root(root);
                     if (n.Modifiers.Length > 0 && (item == null ||
                         !_selector.Matches(item, NameSpec.AnyName().With(n.Modifiers)))) return new List<Hit>();
                     if (item != null || spaces.Count > 0)
@@ -125,10 +161,12 @@ namespace Storehand.Game
                     {
                         if (!_selector.Matches(candidate.Item, n)) continue;
                         hits.Add(new Hit { Item = candidate.Item, Parent = candidate.Parent, Depth = candidate.Depth, Branch = candidate.Branch,
-                            Spaces = n.Pane == null ? candidate.Spaces : Selector.PanesOf(candidate.Item, n.Pane, _selector.Language) });
+                            Spaces = candidate.Spaces });
                     }
                 }
-                current = hits.Where(h => Check(h, n, ctx)).OrderBy(h => h.Branch).ThenBy(h => h.Depth)
+                var matching = n.Pane == null ? hits.Where(h => Check(h, n, ctx)) :
+                    hits.SelectMany(h => SelectPanels(h, n, ctx));
+                current = matching.OrderBy(h => h.Branch).ThenBy(h => h.Depth)
                     .ThenBy(h => h.Item?.modifiedShape?.minY).ThenBy(h => h.Item?.modifiedShape?.minX)
                     .ThenBy(h => h.Item?.uniqueId).ToList();
                 if (n.Cell.HasValue && n.Next != null)
@@ -170,9 +208,13 @@ namespace Storehand.Game
         {
             var scope = Scope(ctx);
             if (addresses.Length > 0 && addresses[0].Memory)
-                return ctx.Memory.Where(i => (what == null || what.Items.Any(n => _selector.Matches(i,n) &&
-                    Check(new Hit { Item = i, Spaces = Selector.PanesOf(i,null) }, n, ctx))) &&
-                    _conds.EvalItem(where, i, ctx.Event)).ToList();
+                return ctx.Memory.Where(i =>
+                {
+                    var hit = new Hit { Item = i, Spaces = Selector.PanesOf(i, null) };
+                    return what == null ? MatchesFilter(hit, where, ctx) :
+                        what.Items.Any(n => _selector.Matches(i, n) &&
+                            SelectPanels(hit, n, ctx).Any(h => MatchesFilter(h, where, ctx)));
+                }).ToList();
             if (addresses.Length > 0) scope = Expand(addresses, scope, ctx);
             return SelectItems(scope, what, where, ctx);
         }

@@ -6,7 +6,7 @@ namespace Storehand.Core.Fields
     {
         World = 0,
         Item = 1,
-        Container = 2,
+        Inventory = 2,
         Event = 4
     }
 

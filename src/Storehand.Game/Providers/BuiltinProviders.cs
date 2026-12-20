@@ -18,7 +18,7 @@ namespace Storehand.Providers
 
         public bool Supports(in FieldContext ctx)
         {
-            return ctx.Scope == FieldScope.World;
+            return ctx.IsWorld;
         }
 
         public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
@@ -67,7 +67,7 @@ namespace Storehand.Providers
         }
     }
 
-    /// <summary>Item scope. Container fields fall back here through the registry.</summary>
+    /// <summary>Item properties and path depth.</summary>
     public sealed class ItemFieldProvider : IFieldProvider
     {
         public string ProviderId => "item";
@@ -98,12 +98,12 @@ namespace Storehand.Providers
 
         public bool Supports(in FieldContext ctx)
         {
-            return ctx.Scope == FieldScope.Item || ctx.Scope == FieldScope.Container;
+            return ctx.Item != null;
         }
 
         public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
         {
-            GameItem item = ctx.Item ?? ctx.Container;
+            GameItem item = ctx.Item;
             if (item == null)
             {
                 value = default(FieldValue);
@@ -236,70 +236,31 @@ namespace Storehand.Providers
         }
     }
 
-    /// <summary>Container scope: locked / kind / depth. `free` is not settled yet.</summary>
-    public sealed class ContainerFieldProvider : IFieldProvider
+    public sealed class InventoryFieldProvider : IFieldProvider
     {
-        public string ProviderId => "container";
-        public FieldScope Scope => FieldScope.Container;
+        public string ProviderId => "inventory";
+        public FieldScope Scope => FieldScope.Inventory;
         public IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
         {
             new FieldDefinition("locked", FieldKind.Bool),
             new FieldDefinition("kind", FieldKind.String, translate: false),
-            new FieldDefinition("depth", FieldKind.Int, translate: false),
             new FieldDefinition("free", FieldKind.Int),
         });
 
-        public bool Supports(in FieldContext ctx)
-        {
-            return ctx.Scope == FieldScope.Container && (ctx.Container != null);
-        }
+        public bool Supports(in FieldContext ctx) => ctx.Inventory != null;
 
         public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
         {
-            GameInventory inventory = ResolveInventory(ctx.Container);
+            value = default;
+            var inventory = ctx.Inventory;
+            if (inventory == null) return false;
             switch (field)
             {
-                case "depth":
-                    value = FieldValue.Int(ctx.Depth);
-                    return true;
-                case "locked":
-                    if (inventory == null)
-                    {
-                        value = default(FieldValue);
-                        return false;
-                    }
-                    value = FieldValue.Bool(inventory.IsInsertLocked());
-                    return true;
-                case "kind":
-                    if (inventory == null)
-                    {
-                        value = default(FieldValue);
-                        return false;
-                    }
-                    value = FieldValue.String(inventory is GameGridInventory ? "grid" : "slot");
-                    return true;
-                case "free":
-                {
-                    if (inventory == null)
-                    {
-                        value = default(FieldValue);
-                        return false;
-                    }
-                    value = FieldValue.Int(FreeSpace(inventory));
-                    return true;
-                }
+                case "locked": value = FieldValue.Bool(inventory.IsInsertLocked()); return true;
+                case "kind": value = FieldValue.String(inventory is GameGridInventory ? "grid" : "slot"); return true;
+                case "free": value = FieldValue.Int(FreeSpace(inventory)); return true;
+                default: return false;
             }
-
-            value = default(FieldValue);
-            return false;
-        }
-
-        public static GameInventory ResolveInventory(GameItem container)
-        {
-            if (container == null) return null;
-            PixelWindow window = container.contentWindow;
-            if (window == null) return null;
-            return window.childElement as GameInventory;
         }
 
         internal static int FreeSpace(GameInventory inventory)

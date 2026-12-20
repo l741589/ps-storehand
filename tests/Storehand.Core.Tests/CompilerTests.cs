@@ -11,6 +11,23 @@ namespace Storehand.Core.Tests
         {
             return new[]
             {
+                Case("PAN1", "多层面板与计数", "on test do take A:has(::storage::*[locked] >= 2) end",
+                    (ctx, r) =>
+                    {
+                        ctx.True(r.Success, "面板查询");
+                        var has = ((Take)r.Blocks[0].Statements[0]).Source.What.Items[0].Has;
+                        var path = has.What.Items[0];
+                        ctx.True(has.Panels && has.Count == 2 && path.Pane == "*" &&
+                            path.BeforePane.Pane == "storage" && path.Filter != null, "保留每层路径");
+                    }),
+                Case("PAN2", "嵌套面板查询", "on test do take A:not(:has(::chill[locked=true])) from B::0::1 end",
+                    (ctx, r) => ctx.True(r.Success, "否定与序号")),
+                Case("PAN3", "面板计数与物品不可混用", "on test do take A:has(::0,B) end",
+                    (ctx, r) => ctx.False(r.Success, "混合列表")),
+                Case("PAN4", "禁止反向混写", "on test do take A:has(B,::0) end",
+                    (ctx, r) => ctx.False(r.Success, "混合列表")),
+                Case("PAN5", "不同面板的同序号子栏", "on test do pour A from B::input::0 into A from B::output::0 end",
+                    (ctx, r) => ctx.True(r.Success, "不同来源")),
                 Case("PER1", "拒绝分组配额", "on test do take 1 per A end", (ctx, r) =>
                 {
                     foreach (var action in new[] { "take 1 per A", "put 1 PER to back", "take 1 per from memory", "take per" })

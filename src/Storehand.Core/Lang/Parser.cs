@@ -600,7 +600,7 @@ namespace Storehand.Core.Lang
 
         // ------------------------------------------------------------ selector
 
-        private SelectorSpec ParseSelector()
+        private SelectorSpec ParseSelector(bool insideHas = false)
         {
             var spec = new SelectorSpec { Line = Current.Line, Column = Current.Column };
             var items = new List<NameSpec>();
@@ -608,6 +608,7 @@ namespace Storehand.Core.Lang
             while (Current.Kind == TokenKind.Comma)
             {
                 Advance();
+                if (insideHas && StartsPanel()) throw Fail(Current, "parse.selector_required");
                 items.Add(ParsePathNode(false));
             }
             foreach (var item in items)
@@ -617,6 +618,8 @@ namespace Storehand.Core.Lang
             spec.Items = items.ToArray();
             return spec;
         }
+
+        private bool StartsPanel() => Current.Kind == TokenKind.Colon && Peek(1).Kind == TokenKind.Colon;
 
         private Relation ReadRelation()
         {
@@ -671,16 +674,16 @@ namespace Storehand.Core.Lang
                     if (Current.Kind == TokenKind.Colon)
                     {
                         Advance();
-                        if (Current.Kind != TokenKind.Identifier && Current.Kind != TokenKind.Integer)
+                        if (Current.Kind != TokenKind.Identifier && Current.Kind != TokenKind.Integer && Current.Kind != TokenKind.Star)
                             throw Fail(Current, "parse.selector_required");
-                        if (core.Pane != null) throw Fail(Current, "parse.selector_required");
-                        core.BeforePane = new NameSpec { Filter = core.Filter, Has = core.Has, Exclude = core.Exclude,
+                        core.BeforePane = new NameSpec { Pane = core.Pane, BeforePane = core.BeforePane, Filter = core.Filter, Has = core.Has, Exclude = core.Exclude,
                             EmptyOnly = core.EmptyOnly, FullOnly = core.FullOnly };
                         core.Filter = null;
                         core.Has = null;
                         core.Exclude = null;
                         core.EmptyOnly = core.FullOnly = false;
-                        core.Pane = Advance().Text;
+                        core.Pane = Current.Kind == TokenKind.Star ? "*" : Current.Text;
+                        Advance();
                         continue;
                     }
                     var pseudo = Expect(TokenKind.Identifier, "parse.selector_required");
@@ -697,7 +700,11 @@ namespace Storehand.Core.Lang
                             Expect(TokenKind.LParen, "parse.selector_required");
                             if (kind == "has")
                             {
-                                var has = new HasSpec { What = ParseSelector() };
+                                bool panels = StartsPanel();
+                                var has = new HasSpec { Panels = panels, What = ParseSelector(true) };
+                                if (panels && (has.What.Items.Length != 1 || has.What.Items[0].Next != null ||
+                                    has.What.Items[0].Modifiers.Length != 0 || has.What.Items[0].Cell.HasValue || has.What.Items[0].At.HasValue))
+                                    throw Fail(Current, "parse.selector_required");
                                 if (TryCompareOp(Current, out var op))
                                 {
                                     Advance();

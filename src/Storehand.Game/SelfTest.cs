@@ -221,7 +221,7 @@ namespace Storehand.Game
                 }
                 else
                 {
-                    FieldContext cctx = FieldContext.ForContainer(containerItem, 0);
+                    FieldContext cctx = FieldContext.ForItem(containerItem, 0);
                     FieldValue kind = default(FieldValue), locked = default(FieldValue), depth = default(FieldValue);
                     bool ok = registry.TryGet(in cctx, "kind", out kind)
                               && registry.TryGet(in cctx, "locked", out locked)
@@ -238,7 +238,7 @@ namespace Storehand.Game
                 }
             }
 
-            // F07 container scope falls back to item scope
+            // F07 item and inventory coexist
             {
                 if (containerItem == null)
                 {
@@ -246,12 +246,12 @@ namespace Storehand.Game
                 }
                 else
                 {
-                    FieldContext cctx = FieldContext.ForContainer(containerItem, 0);
+                    FieldContext cctx = FieldContext.ForItem(containerItem, 0);
                     FieldValue id;
                     bool ok = registry.TryGet(in cctx, "id", out id);
                     Add(suite, ok && !string.IsNullOrEmpty(id.StringValue)
-                        ? Ok("F07", "容器回退到物品字段: id=" + id.StringValue)
-                        : No("F07", "容器→物品回退失败"));
+                        ? Ok("F07", "读取所属物品字段: id=" + id.StringValue)
+                        : No("F07", "所属物品读取失败"));
                 }
             }
 
@@ -265,7 +265,7 @@ namespace Storehand.Game
                 else
                 {
                     FieldContext lctx = FieldContext.ForItem(bottle, 0);
-                    var container = FieldContext.ForContainer(bottle, 0);
+                    var container = FieldContext.ForItem(bottle, 0);
                     FieldValue liquid = default(FieldValue), capacity = default(FieldValue);
                     bool ok = registry.TryGet(in lctx, "liquid", out liquid)
                               && registry.TryGet(in lctx, "capacity", out capacity)
@@ -318,8 +318,8 @@ namespace Storehand.Game
 
             var providers = registry.Providers;
             Add(suite, providers.Count == 3 && providers[0] is WorldFieldProvider &&
-                providers[1] is ItemFieldProvider && providers[2] is ContainerFieldProvider
-                ? Ok("F13", "World / Item / Container") : No("F13", "内置字段提供器注册异常"));
+                providers[1] is ItemFieldProvider && providers[2] is InventoryFieldProvider
+                ? Ok("F13", "World / Item / Inventory") : No("F13", "内置字段提供器注册异常"));
 
             // F11 registry conflict: first registered wins
             {
@@ -2340,7 +2340,7 @@ namespace Storehand.Game
                 for (int i = 0; i < inv.childItems.Count && i < 200; i++)
                 {
                     GameItem candidate = inv.childItems[i];
-                    if (candidate != null && ContainerFieldProvider.ResolveInventory(candidate) != null) return candidate;
+                    if (candidate != null && Storehand.Select.Selector.PanesOf(candidate, null).Count == 1) return candidate;
                 }
             }
             catch (Exception e)

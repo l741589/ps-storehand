@@ -311,7 +311,7 @@ namespace Storehand.Game
                 order[item] = i;
                 int depth = 0;
                 depths?.TryGetValue(item, out depth);
-                var ctx = FieldContext.ForItem(item, depth);
+                var ctx = new FieldContext(item, null, depth);
                 if (!_fields.TryGet(in ctx, key, out var value)) continue;
                 if (value.Kind != definition.Kind) throw new InvalidOperationException("Field kind mismatch: " + key);
                 var language = _selector.Language;

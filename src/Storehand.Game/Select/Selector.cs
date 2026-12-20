@@ -196,62 +196,102 @@ namespace Storehand.Select
         {
             var result = new List<GameInventory>();
             if (item == null) return result;
-            if (item.contentWindow == null)
+            var child = item.contentWindow?.childElement;
+            if (pane == null && child == null)
             {
-                if (item.children != null && pane == null)
-                    foreach (var childNode in item.children)
-                        if (childNode is GameInventory space && !result.Contains(space)) result.Add(space);
+                if (item.children != null)
+                    foreach (var node in item.children)
+                        if (node is GameInventory inv && !result.Contains(inv)) result.Add(inv);
                 return result;
             }
-            var child = item.contentWindow.childElement;
-            if (child is MachineryPanelRow row)
+            if (pane == null && child is GameInventory direct)
             {
-                var panels = row.Panels;
-                if (panels == null) return result;
-                for (int i = 0; i < panels.Count; i++)
-                {
-                    var panel = panels[i];
-                    if (panel == null) continue;
-                    if (!string.IsNullOrEmpty(pane) && !MatchesPane(pane, i, panel.role) &&
-                        (panel.label == null || (language != null && !language.Uses(Storehand.Scripts.ScriptTranslations.Code(ModHelper.GetCurrentLocale()))) ||
-                            panel.label.GetText() != pane)) continue;
-                    if (panel.content != null) AddPanel(result, panel.content);
-                    else if (row.GetStorage(i) is GameInventory inv) AddUnique(result, new[] { inv });
-                }
+                result.Add(direct);
+                return result;
             }
-            else if (string.IsNullOrEmpty(pane) || MatchesPane(pane, 0, null))
-                AddPanel(result, child);
+            foreach (var node in Panels(item))
+                if (pane == null || node.Matches(pane, language)) AddUnique(result, node.Spaces);
             return result;
         }
 
-        private static void AddPanel(List<GameInventory> result, PixelElement content)
+        // Keep panel identity for :has counts, but deduplicate the inventories of a group.
+        internal sealed class Panel
         {
-            if (content is GameInventory inventory)
+            internal int Index;
+            internal MachineryPanel Source;
+            internal readonly List<GameInventory> Spaces = new List<GameInventory>();
+            internal readonly List<Panel> Children = new List<Panel>();
+
+            internal bool Matches(string key, Storehand.Core.Lang.ScriptLanguage language)
             {
-                if (!result.Contains(inventory)) result.Add(inventory);
+                if (key == "*" || key == Index.ToString()) return true;
+                if (int.TryParse(key, out _) || Source == null) return false;
+                return string.Equals(key, Source.role, StringComparison.OrdinalIgnoreCase) ||
+                    (Source.label != null && (language == null ||
+                        language.Uses(Storehand.Scripts.ScriptTranslations.Code(ModHelper.GetCurrentLocale()))) &&
+                        Source.label.GetText() == key);
+            }
+
+            internal void Add(Panel child)
+            {
+                if (child.Spaces.Count == 0) return;
+                Children.Add(child);
+                AddUnique(Spaces, child.Spaces);
+            }
+        }
+
+        internal static List<Panel> Panels(GameItem item)
+        {
+            var root = new Panel();
+            if (item == null) return root.Children;
+            var child = item.contentWindow?.childElement;
+            if (child is MachineryPanelRow) Populate(root, child);
+            else if (child != null)
+            {
+                var single = new Panel();
+                Populate(single, child);
+                root.Add(single);
+            }
+            else if (item.children != null)
+                foreach (var node in item.children)
+                    if (node is GameInventory inventory) AddStorage(root, inventory, root.Children.Count);
+            return root.Children;
+        }
+
+        private static void AddStorage(Panel parent, GameInventory inventory, int index)
+        {
+            if (inventory == null) return;
+            var node = new Panel { Index = index };
+            node.Spaces.Add(inventory);
+            parent.Add(node);
+        }
+
+        private static void Populate(Panel parent, PixelElement content)
+        {
+            if (content is GameInventory inventory) parent.Spaces.Add(inventory);
+            else if (content is MachineryPanelRow row && row.Panels != null)
+            {
+                for (int i = 0; i < row.Panels.Count; i++)
+                {
+                    var source = row.Panels[i];
+                    if (source == null) continue;
+                    var node = new Panel { Source = source, Index = i };
+                    if (source.content != null) Populate(node, source.content);
+                    else if (row.GetStorage(i) is GameInventory inv) node.Spaces.Add(inv);
+                    parent.Add(node);
+                }
             }
             else if (content is MachineryTabs tabs)
             {
-                for (int i = 0; i < tabs.count; i++)
-                {
-                    var tab = tabs.GetTabInventory(i);
-                    if (tab != null && !result.Contains(tab)) result.Add(tab);
-                }
+                for (int i = 0; i < tabs.count; i++) AddStorage(parent, tabs.GetTabInventory(i), i);
             }
             else if (content is MachineryContainer container)
             {
                 var nodes = new List<GraphNodeStorage>();
                 container.CollectStorage(nodes);
-                foreach (var node in nodes)
-                    if (node is GameInventory inv && !result.Contains(inv)) result.Add(inv);
+                for (int i = 0; i < nodes.Count; i++)
+                    if (nodes[i] is GameInventory inv) AddStorage(parent, inv, i);
             }
-        }
-
-        private static bool MatchesPane(string pane, int index, string role)
-        {
-            if (string.Equals(pane, index.ToString(), StringComparison.Ordinal)) return true;
-            if (!string.IsNullOrEmpty(role) && string.Equals(pane, role, StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
         }
 
         public List<GameInventory> ResolveName(NameSpec spec)

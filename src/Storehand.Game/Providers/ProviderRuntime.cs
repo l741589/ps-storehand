@@ -11,7 +11,7 @@ namespace Storehand.Game
             var registry = new FieldRegistry();
             registry.Register(new WorldFieldProvider());
             registry.Register(new ItemFieldProvider());
-            registry.Register(new ContainerFieldProvider());
+            registry.Register(new InventoryFieldProvider());
             return registry;
         }
     }

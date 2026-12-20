@@ -264,10 +264,14 @@ namespace Storehand.Game
                 }
                 else
                 {
-                    FieldContext lctx = new FieldContext(FieldScope.Liquid, bottle, null, 0);
+                    FieldContext lctx = FieldContext.ForItem(bottle, 0);
+                    var container = FieldContext.ForContainer(bottle, 0);
                     FieldValue liquid = default(FieldValue), capacity = default(FieldValue);
                     bool ok = registry.TryGet(in lctx, "liquid", out liquid)
-                              && registry.TryGet(in lctx, "capacity", out capacity);
+                              && registry.TryGet(in lctx, "capacity", out capacity)
+                              && registry.TryGet(in container, "storehand:liquid", out var fallback)
+                              && fallback.AsLong() == liquid.AsLong()
+                              && liquid.Kind == FieldKind.Long && capacity.Kind == FieldKind.Long;
                     Add(suite, ok && capacity.AsLong() > 0 && liquid.AsLong() > 0 && liquid.AsLong() <= capacity.AsLong()
                         ? Ok("F08", bottle.identifier + " liquid=" + liquid.AsLong() + "/" + capacity.AsLong())
                         : No("F08", "液体字段读取失败或越界"));
@@ -312,15 +316,24 @@ namespace Storehand.Game
                 }
             }
 
+            var providers = registry.Providers;
+            Add(suite, providers.Count == 3 && providers[0] is WorldFieldProvider &&
+                providers[1] is ItemFieldProvider && providers[2] is ContainerFieldProvider
+                ? Ok("F13", "World / Item / Container") : No("F13", "内置字段提供器注册异常"));
+
             // F11 registry conflict: first registered wins
             {
                 var probeRegistry = new FieldRegistry();
                 probeRegistry.Register(new WorldFieldProvider());
-                probeRegistry.Register(new ConflictingWorldProvider());
+                probeRegistry.Register("other", new ConflictingWorldProvider());
+                bool rejected = false;
+                try { probeRegistry.Register(new ConflictingWorldProvider()); }
+                catch (ArgumentException) { rejected = true; }
                 FieldContext ctx = FieldContext.World();
                 FieldValue day = default(FieldValue);
                 bool ok = probeRegistry.TryGet(in ctx, "day", out day);
-                Add(suite, ok && day.AsLong() != 999
+                bool qualified = probeRegistry.TryGet(in ctx, "other:day", out var other) && other.AsLong() == 999;
+                Add(suite, ok && rejected && qualified && day.AsLong() != 999
                     ? Ok("F11", "同名字段先注册者胜出: day=" + day.AsLong())
                     : No("F11", "注册冲突处理异常: day=" + day.AsLong()));
             }
@@ -330,17 +343,9 @@ namespace Storehand.Game
 
         private sealed class ConflictingWorldProvider : IFieldProvider
         {
-            private static readonly string[] Names = { "day" };
-
-            public FieldScope Scope
-            {
-                get { return FieldScope.World; }
-            }
-
-            public IEnumerable<string> Fields
-            {
-                get { return Names; }
-            }
+            public string ProviderId => "world";
+            public FieldScope Scope => FieldScope.World;
+            public IReadOnlyList<FieldDefinition> Fields { get; } = new[] { new FieldDefinition("day", FieldKind.Int) };
 
             public bool Supports(in FieldContext ctx)
             {

@@ -60,42 +60,33 @@ namespace Storehand.Providers
             if (provider == null) return;
             CheckId(owner);
             if (owners.ContainsKey(provider)) throw new System.ArgumentException("Provider already registered");
-            if (provider is IFieldProviderV2 typed)
+            CheckId(provider.ProviderId);
+            var unique = new HashSet<string>();
+            foreach (var d in provider.Fields)
             {
-                CheckId(typed.ProviderId);
-                var unique = new HashSet<string>();
-                foreach (var d in typed.Fields)
-                {
-                    if (d.ValueCatalog != null && !BuiltinCatalog(d.ValueCatalog) && !catalogs.ContainsKey(d.ValueCatalog))
-                        throw new System.ArgumentException("Register catalog first: " + d.ValueCatalog);
-                    if (!unique.Add(d.Key) || Has(provider.Scope, owner + ":" + d.Key))
-                        throw new System.ArgumentException("Duplicate field " + d.Key);
-                }
-                if (!unique.SetEquals(provider.Fields))
-                    throw new System.ArgumentException("V1 and V2 field keys differ");
-                foreach (var d in typed.Fields)
-                {
-                    if (!Has(provider.Scope, d.Key)) definitions.Add(Key(provider.Scope, d.Key), d);
-                    definitions.Add(Key(provider.Scope, owner + ":" + d.Key), d);
-                }
+                if (d.ValueCatalog != null && !BuiltinCatalog(d.ValueCatalog) && !catalogs.ContainsKey(d.ValueCatalog))
+                    throw new System.ArgumentException("Register catalog first: " + d.ValueCatalog);
+                if (!unique.Add(d.Key) || Has(provider.Scope, owner + ":" + d.Key))
+                    throw new System.ArgumentException("Duplicate field " + d.Key);
             }
             owners.Add(provider, owner);
             _providers.Add(provider);
 
-            foreach (string field in provider.Fields)
+            foreach (var definition in provider.Fields)
             {
+                string field = definition.Key;
                 string key = Key(provider.Scope, field);
+                string qualified = Key(provider.Scope, owner + ":" + field);
+                if (!_byScopeField.ContainsKey(key)) definitions.Add(key, definition);
+                definitions.Add(qualified, definition);
                 List<IFieldProvider> list;
                 if (!_byScopeField.TryGetValue(key, out list))
                 {
                     list = new List<IFieldProvider>();
                     _byScopeField[key] = list;
                 }
-                if (!list.Contains(provider)) list.Add(provider);
-                string qualified = Key(provider.Scope, owner + ":" + field);
-                if (!_byScopeField.TryGetValue(qualified, out var scoped))
-                    _byScopeField.Add(qualified, scoped = new List<IFieldProvider>());
-                scoped.Add(provider);
+                list.Add(provider);
+                _byScopeField.Add(qualified, new List<IFieldProvider> { provider });
             }
         }
 
@@ -138,12 +129,9 @@ namespace Storehand.Providers
         private bool Read(IFieldProvider provider, in FieldContext ctx, string field, out FieldValue value)
         {
             if (!provider.TryGet(in ctx, field, out value)) return false;
-            if (provider is IFieldProviderV2)
-            {
-                var definition = Definition(provider.Scope, owners[provider] + ":" + field);
-                if (definition == null || definition.Kind != value.Kind)
-                    throw new System.InvalidOperationException("Field kind mismatch: " + field);
-            }
+            var definition = Definition(provider.Scope, owners[provider] + ":" + field);
+            if (definition == null || definition.Kind != value.Kind)
+                throw new System.InvalidOperationException("Field kind mismatch: " + field);
             return true;
         }
 

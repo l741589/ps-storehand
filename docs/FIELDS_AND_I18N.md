@@ -1,6 +1,6 @@
 # 字段 Provider 与本地化（现行实现）
 
-> **状态**：现行实现参考，2026-12-20 按 17:18 回归版本更新，合并并取代归档中的 `PROVIDER_SPEC.md`、`PROVIDER_I18N.md`、
+> **状态**：现行实现参考，2026-12-20 按 Provider 合并后的源码更新，合并并取代归档中的 `PROVIDER_SPEC.md`、`PROVIDER_I18N.md`、
 > `SCRIPT_LOCALIZATION.md`、`FIELD_I18N_AUDIT.md`、`FIELD_I18N_TABLES.md` 中仍有效的内容。
 > 源码入口：`src/Storehand.Game/Providers/*.cs`、`src/Storehand.Game/Scripts/{ScriptBinder,ScriptTranslations}.cs`、
 > `src/Storehand.Core/{Fields/*,Lang/TranslationIndex,Select/NameSpec}.cs`、`mod/config/i18n/`。
@@ -8,11 +8,11 @@
 
 ## 1. 已实现的架构
 
-- 字段的声明、类型与可翻译目录由 provider（或条件求值器直接实现）提供。脚本编译前由 `ScriptBinder` 通过 `FieldRegistry` 校验/绑定字段名、可翻译的值、根/事件别名、栏名等，再交给编译器校验比较符和排序能力。**绑定发生在编译前**，未知字段/不可排序键是加载期错误。旧稿“所有字段包括 tag.X/event.location/free 都走 provider”的说法不准确：`tag`/`feature` 的属性与状态查询由 `ItemQuery` 直接实现；`event.location`、容器 `free`/`locked`/`kind` 以及任何非 World 的 `depth` 在 `CondEvaluator.TryRead` 中直接读取；其余标量/集合字段经 `FieldRegistry`。字段的声明仍用于校验与排序；脚本运行中实际主要走 World/Item provider，Liquid provider 仅自检直接查询（见下）。
-- `IFieldProvider`（V1）成员：`Scope`、`Fields`（`IEnumerable<string>`，注册后不变）、`Supports(in FieldContext)`、`TryGet(in FieldContext, string, out FieldValue)`。
-- `IFieldProviderV2 : IFieldProvider` 只新增 `ProviderId` 和 `new Fields`（`IReadOnlyList<FieldDefinition>`）；Scope/Supports/TryGet 继承自 V1。`FieldDefinition` 实际属性是 `Key`、`Kind`、`Sortable`、`ValueCatalog`、`Translate`、`LabelTable`、`LabelKey`，没有旧稿中的 `TextRef Label`/来源枚举。只有 `Int`/`String`/`Set` 可带 `ValueCatalog`；`Sortable` 仅数值或字符串；`LabelKey` 与 `LabelTable` 必须成对，且 `Translate=false` 时不能指定标签。
-- `FieldRegistry.Register(owner, provider)` / `Register(provider)`（owner 默认 `storehand`）建立 `(scope, field) → providers` 索引；`owner:field` 支持限定名。对 `IFieldProviderV2`，同一 owner 同作用域重复字段、V1/V2 声明键不一致、未知非内置目录会在注册时抛错（V1 注册路径较宽松，只追加列表）。不同 provider 裸名冲突按注册顺序取首个成功者，注册表不发告警；Container 未命中时回退 Item。`RegisterCatalog(owner,id,keys)` 可登记只读值键集合，运行时约定读 `owner/<id>.values.<code>.properties`。现有 `ProviderRuntime` 只注册内置 provider，**没有面向第三方 MOD 的公开注册 API 或 JSON provider 加载器**；旧稿的 `Storehand.Api`、`providers/*.json`、`Catalog(...)` DSL 未实现，不能当作可用扩展点。
-- 当前注册 **5 个 V2 provider 实例**：World、Item、Container、Liquid、ItemLiquid（把 `liquid`/`capacity` 转发到 Item 作用域）。`LiquidFieldProvider` 与 `ItemLiquidFieldProvider` 的 `ProviderId` 都为 `liquid`，用于共用 `liquid.fields.*` 资源；注册表不强制 ProviderId 全局唯一。去重后共 **26 个字段名**：3 World + 18 Item + 4 Container（其中 `depth` 与 Item 同名）+ 两液体字段。`FieldScope.Liquid` provider 实际只在自检中直接查询，脚本文本不构造 Liquid 作用域，只经 Item 转发读液体容器；`Event` 作用域枚举存在，但 `event.location` 由条件求值器直接处理，不来自 provider 注册。
+- 字段的声明、类型与可翻译目录由 provider（或条件求值器直接实现）提供。脚本编译前由 `ScriptBinder` 通过 `FieldRegistry` 校验/绑定字段名、可翻译的值、根/事件别名、栏名等，再交给编译器校验比较符和排序能力。**绑定发生在编译前**，未知字段/不可排序键是加载期错误。旧稿“所有字段包括 tag.X/event.location/free 都走 provider”的说法不准确：`tag`/`feature` 的属性与状态查询由 `ItemQuery` 直接实现；`event.location`、容器 `free`/`locked`/`kind` 以及任何非 World 的 `depth` 在 `CondEvaluator.TryRead` 中直接读取；其余标量/集合字段经 `FieldRegistry`。字段的声明仍用于校验与排序；脚本运行中实际主要走 World/Item provider。
+- 所有字段提供器使用同一接口 `IFieldProvider`，提供 `ProviderId`、`Scope`、`Fields`（`IReadOnlyList<FieldDefinition>`）、`Supports` 和 `TryGet`。注册、类型检查和翻译都使用同一份字段定义。`FieldDefinition` 实际属性是 `Key`、`Kind`、`Sortable`、`ValueCatalog`、`Translate`、`LabelTable`、`LabelKey`，没有旧稿中的 `TextRef Label`/来源枚举。只有 `Int`/`String`/`Set` 可带 `ValueCatalog`；`Sortable` 仅数值或字符串；`LabelKey` 与 `LabelTable` 必须成对，且 `Translate=false` 时不能指定标签。
+- `FieldRegistry.Register(owner, provider)` / `Register(provider)`（owner 默认 `storehand`）建立 `(scope, field) → providers` 索引；`owner:field` 支持限定名。同一 owner 在同一作用域重复声明字段、引用未注册的目录都会导致注册失败。读取成功时会核对返回值类型。不同 owner 裸名冲突按注册顺序取首个成功者，注册表不发告警；Container 未命中时回退 Item。`RegisterCatalog(owner,id,keys)` 可登记只读值键集合，运行时约定读 `owner/<id>.values.<code>.properties`。现有 `ProviderRuntime` 只注册内置 provider，**没有面向第三方 MOD 的公开注册 API 或 JSON provider 加载器**；旧稿的 `Storehand.Api`、`providers/*.json`、`Catalog(...)` DSL 未实现，不能当作可用扩展点。
+- 内置字段按作用域注册 **3 个提供器**。World 有 3 个字段，Item 有 20 个，Container 有 4 个。Item 与 Container 共用字段名 `depth`，合计 26 个不同名称。`event.location` 由条件求值器直接处理。
+- 液体量和容量由 `ItemFieldProvider` 直接读取，中文译名在 `item.fields.zh.properties`。只有带 `LIQUID_CONTAINER_TAG` 且状态可用的物品支持这两个字段。空液体容器可匹配 `liquid = 0`，普通物品不会匹配。缺少容量标签时 `capacity` 读取失败。
 - `FieldValue` 是闭集值类型：`Int`、`Long`、`Float`、`Bool`、`String`、`Set`、`Object`。普通标量遵循第 5 节的比较规则。字段读取失败时谓词为假。
 
 ## 2. 内置字段清单
@@ -42,20 +42,20 @@
 | Item | `broken` | Bool | 否 | 已报废 | `BROKEN_MACHINE_TAG` |
 | Item | `powered` | Bool | 否 | — | 仅 `is_machinery_powered` 标签启用状态，不是完整供电仿真 |
 | Item | `contraband_level` | Int | 是 | 违禁品等级 | `CONTRABAND_LEVEL` 的 `valueInt`，缺省 0；值目录 `contrabandLevel` 标 1–4 |
-| Item（液体转发） | `liquid` | Long | 是 | 液体量 | 汇总 `CURRENT_PART_*` 的 `valueInt` |
-| Item（液体转发） | `capacity` | Long | 是 | 容量 | `LIQUID_CONTAINER_CAPACITY`；仅带 `LIQUID_CONTAINER_TAG` 的物品支持 |
+| Item | `liquid` | Long | 是 | 液体量 | 汇总 `CURRENT_PART_*` 的 `valueInt` |
+| Item | `capacity` | Long | 是 | 容量 | `LIQUID_CONTAINER_CAPACITY`；仅带 `LIQUID_CONTAINER_TAG` 的物品支持 |
 | Container | `locked` | Bool | 否 | 禁止放入 | `GameInventory.IsInsertLocked()` |
 | Container | `kind` | String | 否 | — | 仅 `grid` / `slot` 两值 |
 | Container | `free` | Int | 否 | 空余格数 | 网格为面积减已占 `GetItemSize` 之和（下限 0）；单格 0/1 |
 | Container | `depth` | Int | 否 | — | 同 Item 搜索深度 |
 | Event | `event.location` | String | 否 | 地点 | 条件求值器直接读只读事件参数；仅旅行/返回四钩子有值 |
 
-合计：5 个 provider 实例、26 个字段名；**19 个内置字段名可翻译**（上表有中文标签的字段，液体两键只算一份），另加事件字段标签 `location=地点`，实际中文标签资源共 20 项。`id/uid/depth/tag/feature/powered/kind` 保留原键；其中 `tag/feature` 的**值**有各自的类别/状态词表，不等于翻译字段名。
+合计：3 个 provider 实例、26 个字段名；**19 个内置字段名可翻译**（上表有中文标签的字段），另加事件字段标签 `location=地点`，实际中文标签资源共 20 项。`id/uid/depth/tag/feature/powered/kind` 保留原键；其中 `tag/feature` 的**值**有各自的类别/状态词表，不等于翻译字段名。
 
 补充：
 
 - **`category` 属于已移除能力，不再作为现行/待实现字段。** 它不在当前 `BuiltinProviders.cs` 注册表中，旧文引用会加载期报未知字段；分类请用游戏的 `type`。
-- **按成分名查询（`WATER`/`HEAVY_METAL` 等）是计划中但尚未实现的需求。** 当前只注册总量/容量 `liquid`、`capacity`，`FieldScope.Liquid` 也不从脚本派发，引用成分名会报未知字段；`pour` 的液体转移仍会按比例搬运容器内的成分。需求实现前不得在脚本/测试中当作可用字段。未知字段诊断只给字段名，不列候选；`FieldRegistry.Candidates` 目前仅自检使用。
+- **按成分名查询（`WATER`/`HEAVY_METAL` 等）是计划中但尚未实现的需求。** 当前只注册总量/容量 `liquid`、`capacity`，引用成分名会报未知字段；`pour` 的液体转移仍会按比例搬运容器内的成分。需求实现前不得在脚本/测试中当作可用字段。未知字段诊断只给字段名，不列候选；`FieldRegistry.Candidates` 目前仅自检使用。
 - `Item` 的 `type` 是无附加值集合，`feature` 也是集合；两者用 `has`/`has any/all/none`。`feature = 状态` 是允许的简写；`type = …`、`tag = …`、`type in (…)`、`tag in (…)`、`type.X` 都会被加载期拒绝。
 - `tag` 的六字段有效值/多值比较和 `tag.X.valueInt` 等显式属性、`feature.<类别>[.<属性>]` 的可见状态读取由 `ItemQuery`/`CondEvaluator` 实现；语法摘要见 [SCRIPT_LANGUAGE.md §5.1](SCRIPT_LANGUAGE.md#51-typetagfeature-成员)。功能类别/状态可写内部 ID 或译名，属性名固定英文。
 
@@ -88,7 +88,7 @@
 
 ## 4. 资源与证据边界
 
-- 当前随附 `mod/config/i18n/`：5 个 `*.fields.zh.properties`（world 3、item 12、container 2、liquid 2、event 1）、`itemTag.values.{zh,en}.properties` 各 6 行、3 个键映射文件（featureCategory 15、condition 58、itemFeature 32）。其余语言的字段名通常用英文原始键，类型/物品等仍可从游戏各语言表读取。
+- 当前随附 `mod/config/i18n/`：4 个 `*.fields.zh.properties`（world 3、item 14、container 2、event 1）、`itemTag.values.{zh,en}.properties` 各 6 行、3 个键映射文件（featureCategory 15、condition 58、itemFeature 32）。其余语言的字段名通常用英文原始键，类型/物品等仍可从游戏各语言表读取。
 - 归档的 `FIELD_I18N_TABLES.md` 是 1.0.1.5、11 份语言导出、样本 1671 件/46 种物品/579 启用标签的**探测证据附录**，列出游戏表 64 个 `type_*` 键、64 个特性 ID 等；它不等于 Storehand 实际随附的映射子集（62 类型候选、32 个 `itemFeature` 键、51 个可译标签 ID）。旧审计按样本曾命中 47 个同名标签、排除冲突后主张 46 个；当前代码实际共用 45 个（另排除 `NOT_FOR_RESALE`），差异见上。原表随档保存以供复查，不把整份导出或样本隐私数据提交入库。
 - 旧导出中 it/ko/ptBR 缺少部分 Mechanic 条目是**导出覆盖限制**，不能据此断言游戏永久缺译；当前代码遇到缺译回退 ID/原文。具体标签/候选数量随游戏语言表变化，以运行时表和源码为准。
 - 原生标签仍只把 `valueEnabled` 的键算入 `tag`；`CONTRABAND_LEVEL` 可同时带整数/字符串，`itemFeature` 只收可见状态（禁用/隐藏/伪装处理见 `ItemQuery.Visible`）。`#损坏/#自有` 不是现行标签译名；裸标志词 `损坏/自有/赃物/违禁品/机器` 在 `Selector.MatchesFlag` 中仍有兼容匹配（并有 `已报废`→`broken`、`已拥有`→`owned` 的语言化映射），新脚本优先用原始英文标志或 `stolen`/`owned`/`broken` 字段。

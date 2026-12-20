@@ -7,7 +7,6 @@ namespace Storehand.Core.Fields
         World = 0,
         Item = 1,
         Container = 2,
-        Liquid = 3,
         Event = 4
     }
 

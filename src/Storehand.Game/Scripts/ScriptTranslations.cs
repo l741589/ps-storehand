@@ -78,7 +78,7 @@ namespace Storehand.Scripts
                 return table;
             }
             string Text(string table, string key) => Table(table)?.GetEntry(key)?.LocalizedValue;
-            foreach (var provider in registry.Providers.OfType<IFieldProviderV2>())
+            foreach (var provider in registry.Providers)
             {
                 var owner = registry.Owner(provider);
                 var labels = Properties(owner, provider.ProviderId + ".fields." + code);

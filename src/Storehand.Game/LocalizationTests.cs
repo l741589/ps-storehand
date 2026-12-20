@@ -13,7 +13,7 @@ namespace Storehand.Game
 {
     internal static partial class SelfTest
     {
-        private sealed class SortProbe : IFieldProviderV2
+        private sealed class SortProbe : IFieldProvider
         {
             public int Calls;
             public string ProviderId => "probe";
@@ -23,7 +23,6 @@ namespace Storehand.Game
                     new FieldDefinition("rank", FieldKind.Int, true, labelTable: "Mechanic", labelKey: "type_water"),
                     new FieldDefinition("second", FieldKind.Int, true, labelTable: "Mechanic", labelKey: "type_water")
                 };
-            IEnumerable<string> IFieldProvider.Fields => new[] { "rank", "second" };
             public bool Supports(in FieldContext ctx) => true;
             public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
             {
@@ -55,6 +54,13 @@ namespace Storehand.Game
                     return (Take)r.Blocks[0].Statements[0];
                 }
                 void Verify(string id, bool ok, string detail) => Add(suite, ok ? Ok(id, detail) : No(id, detail));
+
+                var liquidSort = TakeFrom(Compile("zh", "max by 液体量 * where 容量 > 0"));
+                Verify("L15", liquidSort.Sort.Path == "liquid" &&
+                    ((CondCompare)liquidSort.Source.Where).Path.Name == "capacity", "item liquid field translations");
+                var dry = items.First(i => !i.IsTag("LIQUID_CONTAINER_TAG"));
+                Verify("L16", !evaluator.EvalItem(Query("liquid = 0"), dry) &&
+                    !evaluator.EvalItem(Query("capacity != 0"), dry), "dry items have no liquid fields");
 
                 var zh = Compile("zh", "max by 物品价值 @医疗品#赃物 where 类型 has '医疗品' and 赃物 from 后台");
                 var localized = TakeFrom(zh);
@@ -234,7 +240,8 @@ namespace Storehand.Game
                 var cn = zh.Blocks[0].Language;
                 Verify("L12", cn.Resolve("field/Item", "是机器") == "is_machine" &&
                     cn.Resolve("field/Item", "是容器") == "is_container" &&
-                    cn.Resolve("field/Liquid", "容量") == "capacity" &&
+                    cn.Resolve("field/Item", "容量") == "capacity" &&
+                    cn.Resolve("field/Item/storehand", "液体量") == "liquid" &&
                     cn.Resolve("field/Container", "空余格数") == "free" &&
                     cn.Resolve("field/Item", "标签") == "标签", "field resources and scope");
                 var pane = TakeFrom(Compile("zh", "* from fridge::冷藏区"));

@@ -37,18 +37,13 @@ namespace Storehand.Providers
         }
     }
 
-    public interface IFieldProviderV2 : IFieldProvider
-    {
-        string ProviderId { get; }
-        new System.Collections.Generic.IReadOnlyList<FieldDefinition> Fields { get; }
-    }
-
     public interface IFieldProvider
     {
+        string ProviderId { get; }
         FieldScope Scope { get; }
 
-        /// <summary>Field names this provider owns. Must not change after registration.</summary>
-        System.Collections.Generic.IEnumerable<string> Fields { get; }
+        /// <summary>Field definitions must not change after registration.</summary>
+        System.Collections.Generic.IReadOnlyList<FieldDefinition> Fields { get; }
 
         /// <summary>Pure predicate over static identity only (id / type / uid).</summary>
         bool Supports(in FieldContext ctx);

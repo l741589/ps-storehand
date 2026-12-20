@@ -36,26 +36,9 @@ namespace Storehand.Providers
                 var key = tag.Substring(Prefix.Length);
                 if (tags.ContainsKey(key)) continue;
                 tags.Add(key, tag);
-                fields.Add(new FieldDefinition(key, FieldKind.Part, sortable: true,
-                    labelTable: "Mechanic", labelKey: LabelKey(key)));
+                fields.Add(new FieldDefinition(key, FieldKind.Part, sortable: true));
             }
             Fields = fields.AsReadOnly();
-        }
-
-        // Liquid.InitLiquid uses these Mechanic keys instead of the identifier.
-        private static string LabelKey(string key)
-        {
-            switch (key)
-            {
-                case "MICROBE": return "liquid_microbes";
-                case "FAT": return "liquid_fat_oil";
-                case "COFFEE_MUSH": return "liquid_coffee_bean_mush";
-                case "CONTRACEPTIVE": return "liquid_contraceptive_hormones";
-                case "METHYLOL": return "liquid_n_methylol_base";
-                case "DEBRIS": return "liquid_insoluble_debris";
-                case "BLACK_POWDER": return "liquid_gunpowder";
-                default: return "liquid_" + key.ToLowerInvariant();
-            }
         }
 
         public bool Supports(in FieldContext ctx) => ctx.Item != null;

@@ -83,9 +83,9 @@ namespace Storehand.Providers
             new FieldDefinition("base_value", FieldKind.Long, sortable: true),
             new FieldDefinition("size", FieldKind.Int, sortable: true),
             new FieldDefinition("depth", FieldKind.Int, translate: false),
-            new FieldDefinition("tag", FieldKind.Set, valueCatalog: "storehand/itemTag", translate: false),
-            new FieldDefinition("type", FieldKind.Set, valueCatalog: "storehand/itemType"),
-            new FieldDefinition("feature", FieldKind.Set, valueCatalog: "storehand/itemFeature", translate: false),
+            new FieldDefinition("tag", FieldKind.Set, valueCatalog: "item/tag", translate: false),
+            new FieldDefinition("type", FieldKind.Set, valueCatalog: "item/type"),
+            new FieldDefinition("feature", FieldKind.Set, valueCatalog: "item/feature", translate: false),
             new FieldDefinition("stolen", FieldKind.Bool),
             new FieldDefinition("contraband", FieldKind.Bool),
             new FieldDefinition("owned", FieldKind.Bool),
@@ -93,7 +93,7 @@ namespace Storehand.Providers
             new FieldDefinition("is_machine", FieldKind.Bool),
             new FieldDefinition("broken", FieldKind.Bool),
             new FieldDefinition("powered", FieldKind.Bool, translate: false),
-            new FieldDefinition("contraband_level", FieldKind.Int, sortable: true, valueCatalog: "storehand/contrabandLevel"),
+            new FieldDefinition("contraband_level", FieldKind.Int, sortable: true, valueCatalog: "item/contrabandLevel"),
         });
 
         public bool Supports(in FieldContext ctx)

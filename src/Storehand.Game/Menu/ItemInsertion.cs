@@ -313,8 +313,8 @@ namespace Storehand.Menu
                         Token = prefix + (Lexer.IsIdentifier(value) ? value : QuoteName(value)) });
                 }
                 if (item.itemTypes != null)
-                    foreach (string type in item.itemTypes) Add("@", "storehand/itemType", type);
-                foreach (string key in enabled) Add("#", "storehand/itemTag", key);
+                    foreach (string type in item.itemTypes) Add("@", "item/type", type);
+                foreach (string key in enabled) Add("#", "item/tag", key);
                 foreach (string expr in FeatureOptions(item, item.itemFeatures, lang, page == 0))
                     selection.Options.Add(new InsertChoice { Page = page, Filter = true, Token = expr });
             }

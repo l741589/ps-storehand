@@ -41,11 +41,11 @@ part:水 >= 95%
 ## 3. 注册、译名与冲突
 
 1. 在游戏初始化 `Liquid.Liquids` 后，从原生目录生成固定字段定义。以 `Liquid.currentPart` 去掉前缀 `CURRENT_PART_` 后的名称作为字段键，例如 `HEAVY_METAL`。不根据存档里当前出现的物品增删字段。
-2. 在其他内置 Provider 之后调用 `registry.Register("part", new PartFieldProvider())`。独立 owner 避免同一 owner 重复声明字段导致注册失败。字段类型为 `FieldKind.Part`，允许排序。
-3. 使用游戏 `Mechanic` 表，按 `Liquid.InitLiquid` 的键映射读取译名，包括 `BLACK_POWDER` 对应的 `liquid_gunpowder`。沿用脚本声明的语言顺序，无需单独维护中文资源。
-4. 裸名冲突时优先使用先注册的 Provider。使用 `part:WATER` 或 `part:水` 显式选择成分字段。译名冲突时也要验证限定名能在指定 owner 内解析。
+2. 在其他内置 Provider 之后调用 `registry.Register(new PartFieldProvider())`。`ProviderId` 为 `part`，字段类型为可排序的 `FieldKind.Part`。
+3. 使用游戏 `Mechanic` 表，通过 `part.fields.keys.properties` 按 `Liquid.InitLiquid` 的键映射读取译名，包括 `BLACK_POWDER` 对应的 `liquid_gunpowder`。沿用脚本声明的语言顺序，无需单独维护中文资源。
+4. 裸名冲突时优先使用先注册的 Provider。使用 `part:WATER` 或 `part:水` 显式选择成分字段。译名冲突时也要验证限定名能在指定 Provider 内解析。
 
-现有注册表对裸名取首个成功读取的 Provider，字段定义则来自首个注册者。实现时需验证前者读取失败、后者类型不同的情况，避免绑定类型与运行时值不一致。
+裸名的字段定义和读取均固定使用第一个注册者。即使该物品无法读取此字段，也不会转向其他 Provider。
 
 `tag.CURRENT_PART_WATER.valueInt` 可直接访问标签整数，不提供占比语义。`feature.xxx` 用于物品特性，保持现有含义。
 

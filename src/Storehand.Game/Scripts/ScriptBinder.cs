@@ -95,13 +95,13 @@ namespace Storehand.Scripts
             }
         }
 
-        private string ResolveKey(string key, string owner, FieldScope scope)
+        private string ResolveKey(string key, string providerId, FieldScope scope)
         {
-            string qualified = owner == null ? key : owner + ":" + key;
+            string qualified = providerId == null ? key : providerId + ":" + key;
             if (fields.Has(scope, qualified)) return qualified;
-            string domain = "field/" + scope + (owner == null ? "" : "/" + owner);
+            string domain = "field/" + scope + (providerId == null ? "" : "/" + providerId);
             string canonical = language.Resolve(domain, key);
-            return owner == null ? canonical : owner + ":" + canonical;
+            return providerId == null ? canonical : providerId + ":" + canonical;
         }
 
         private void Sort(SortKeySpec sort)
@@ -110,10 +110,10 @@ namespace Storehand.Scripts
             string[] parts = sort.Path.Split(':');
             string key = parts[parts.Length - 1];
             if (key.Equals("basevalue", StringComparison.OrdinalIgnoreCase)) key = "base_value";
-            string owner = parts.Length == 2 ? parts[0] : null;
-            string resolved = ResolveKey(key, owner, FieldScope.Item);
+            string providerId = parts.Length == 2 ? parts[0] : null;
+            string resolved = ResolveKey(key, providerId, FieldScope.Item);
             if (!fields.Has(FieldScope.Item, resolved))
-                resolved = ResolveKey(key.ToLowerInvariant(), owner, FieldScope.Item);
+                resolved = ResolveKey(key.ToLowerInvariant(), providerId, FieldScope.Item);
             if (fields.Definition(FieldScope.Item, resolved)?.Sortable != true)
                 file.Diagnostics.Add(Diagnostic.Error(file.Path, sort.Line, sort.Column, "compile.unsortable", sort.Path));
             else sort.Path = resolved;
@@ -157,8 +157,8 @@ namespace Storehand.Scripts
                 catalog = definition?.ValueCatalog;
                 numeric = definition?.Kind == FieldKind.Int;
                 path.Name = key.Substring(key.IndexOf(':') + 1);
-                bool feature = catalog == "storehand/itemFeature";
-                bool tag = catalog == "storehand/itemTag";
+                bool feature = catalog == "item/feature";
+                bool tag = catalog == "item/tag";
                 if (membership)
                 {
                     if (definition?.Kind != FieldKind.Set || path.Key != null ||
@@ -177,7 +177,7 @@ namespace Storehand.Scripts
                         path.Key = language.Resolve(feature ? "featureCategory" : catalog, path.Key);
                     return;
                 }
-                else if (path.Key != null || tag || catalog == "storehand/itemType")
+                else if (path.Key != null || tag || catalog == "item/type")
                 {
                     InvalidQuery(path);
                     return;

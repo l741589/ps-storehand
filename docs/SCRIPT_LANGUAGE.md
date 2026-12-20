@@ -235,7 +235,7 @@ take from back where feature has 破旧
 take from back where feature.破旧.modValue = -75
 ```
 
-模组间同名字段可用 `modid:字段` 限定；裸名按注册顺序取首个成功者。当前 `FieldRegistry` 不负责发注册冲突警告，实际注册的 provider 均内置，没有已实现的外部字段扩展入口。
+可用 `ProviderId:字段` 限定原始键或译名，例如 `world:天数`、`item:value`、`inventory:空余格数`、`part:水`。同一作用域的裸名固定使用首个注册者，读取失败时不切换提供器。排序也可写 `max by item:物品价值`。旧的 `storehand:字段` 不再支持。
 
 ## 6. 事件
 

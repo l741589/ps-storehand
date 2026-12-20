@@ -10,7 +10,8 @@
 
 - 字段的声明、类型与可翻译目录由 provider（或条件求值器直接实现）提供。脚本编译前由 `ScriptBinder` 通过 `FieldRegistry` 校验/绑定字段名、可翻译的值、根/事件别名、栏名等，再交给编译器校验比较符和排序能力。**绑定发生在编译前**，未知字段/不可排序键是加载期错误。条件、路径和提供器共用 `FieldContext`。上下文可同时含有物品、唯一库存、深度与事件快照。仅有库存的根也能读取库存字段。`tag` / `feature` 的成员查询、事件位置和查询深度有专门求值逻辑。
 - 所有字段提供器使用同一接口 `IFieldProvider`，提供 `ProviderId`、`Scope`、`Fields`（`IReadOnlyList<FieldDefinition>`）、`Supports` 和 `TryGet`。注册、类型检查和翻译都使用同一份字段定义。`FieldDefinition` 实际属性是 `Key`、`Kind`、`Sortable`、`ValueCatalog`、`Translate`、`LabelTable`、`LabelKey`，没有旧稿中的 `TextRef Label`/来源枚举。只有 `Int`/`String`/`Set` 可带 `ValueCatalog`；`Sortable` 仅数值或字符串；`LabelKey` 与 `LabelTable` 必须成对，且 `Translate=false` 时不能指定标签。
-- `FieldRegistry.Register(owner, provider)` / `Register(provider)`（owner 默认 `storehand`）建立 `(scope, field) → providers` 索引；`owner:field` 支持限定名。同一 owner 在同一作用域重复声明字段、引用未注册的目录都会导致注册失败。读取成功时会核对返回值类型。不同 owner 裸名冲突按注册顺序取首个成功者，注册表不发告警；非世界字段绑定时先查 Item 再查 Inventory，求值沿用绑定结果，不跨作用域重试。`RegisterCatalog(owner,id,keys)` 可登记只读值键集合，运行时约定读 `owner/<id>.values.<code>.properties`。现有 `ProviderRuntime` 只注册内置 provider，**没有面向第三方 MOD 的公开注册 API 或 JSON provider 加载器**；旧稿的 `Storehand.Api`、`providers/*.json`、`Catalog(...)` DSL 未实现，不能当作可用扩展点。
+- `FieldRegistry.Register(provider)` 使用全局唯一的 `ProviderId`。不同提供器可以声明同名字段。同一作用域中，裸名固定绑定到先注册者，即使读取失败也不回退。限定名 `providerId:字段` 直接选择提供器。非世界字段仍优先绑定 Item，再查 Inventory。
+- `RegisterCatalog(providerId, id, keys)` 注册值目录，内部标识为 `providerId/id`。所有配置读取自 Storehand 的 `config/i18n/`，没有外部 MOD 加载入口。
 - 内置字段按作用域注册 **4 个提供器**。World 有 3 个字段，Item 有 20 个基础字段及原生成分字段，Inventory 有 3 个，游戏 1.0.1.5 的成分目录包含 41 项。`event.location` 由条件求值器直接处理。
 - 液体量和容量由 `ItemFieldProvider` 直接读取，中文译名在 `item.fields.zh.properties`。只有带 `LIQUID_CONTAINER_TAG` 且状态可用的物品支持这两个字段。空液体容器可匹配 `liquid = 0`，普通物品不会匹配。缺少容量标签时 `capacity` 读取失败。
 - `FieldValue` 是闭集值类型：`Int`、`Long`、`Float`、`Bool`、`String`、`Set`、`Object`。普通标量遵循第 5 节的比较规则。字段读取失败时谓词为假。
@@ -31,9 +32,9 @@
 | Item | `base_value` | Long | 是 | 基础价值 | `GetBaseValue()`；旧拼写 `basevalue` 仍映射到它 |
 | Item | `size` | Int | 是 | 占用格数 | `GetItemSize()` |
 | Item | `depth` | Int | 否 | — | 当前搜索深度，不随面板层级增加 |
-| Item | `tag` | Set | 否 | — | `modifiedState ?? state` 中 `valueEnabled` 的标签键；值目录 `itemTag` |
-| Item | `type` | Set | 否 | 类型 | `item.itemTypes`；值目录 `itemType` |
-| Item | `feature` | Set | 否 | — | 当前**可见**特性的 `category`；值目录 `itemFeature`，输出内部类别 ID；可再按类别读状态/属性 |
+| Item | `tag` | Set | 否 | — | `modifiedState ?? state` 中 `valueEnabled` 的标签键；值目录 `item/tag` |
+| Item | `type` | Set | 否 | 类型 | `item.itemTypes`；值目录 `item/type` |
+| Item | `feature` | Set | 否 | — | 当前**可见**特性的 `category`；值目录 `item/feature`，输出内部类别 ID；可再按类别读状态/属性 |
 | Item | `stolen` | Bool | 否 | 赃物 | `STOLEN_TAG` |
 | Item | `contraband` | Bool | 否 | 违禁品 | `CONTRABAND_ITEM_TAG`（注意游戏另有 `CONTRABAND` 类型标签） |
 | Item | `owned` | Bool | 否 | 已拥有 | `IS_OWNED_TAG` |
@@ -41,7 +42,7 @@
 | Item | `is_machine` | Bool | 否 | 是机器 | `IsTag("MACHINE") || HasType("MACHINE")`，不只类型 |
 | Item | `broken` | Bool | 否 | 已报废 | `BROKEN_MACHINE_TAG` |
 | Item | `powered` | Bool | 否 | — | 仅 `is_machinery_powered` 标签启用状态，不是完整供电仿真 |
-| Item | `contraband_level` | Int | 是 | 违禁品等级 | `CONTRABAND_LEVEL` 的 `valueInt`，缺省 0；值目录 `contrabandLevel` 标 1–4 |
+| Item | `contraband_level` | Int | 是 | 违禁品等级 | `CONTRABAND_LEVEL` 的 `valueInt`，缺省 0；值目录 `item/contrabandLevel` 标 1–4 |
 | Item | `liquid` | Long | 是 | 液体量 | 汇总 `CURRENT_PART_*` 的 `valueInt` |
 | Item | `capacity` | Long | 是 | 容量 | `LIQUID_CONTAINER_CAPACITY`；仅带 `LIQUID_CONTAINER_TAG` 的物品支持 |
 | Inventory | `locked` | Bool | 否 | 禁止放入 | `GameInventory.IsInsertLocked()` |
@@ -75,12 +76,12 @@
 | 对象 | 绑定方式 | 范围与边界 |
 |---|---|---|
 | 根、事件 | `alias/root`、`alias/event`；根域只允许公开根名 | 运行时 `RootRegistry.Reload` 总是读基础 `aliases.properties` + 当前玩家 locale 的 `.properties`/`.extra.properties`；`ScriptTranslations` 的脚本绑定仅在 `zh` 读含中文的基表，其余读声明 locale 文件 + `.extra`。当前仓库只有基表，没有各 locale 文件。 |
-| 字段名 | `<providerId>.fields.<code>.properties`；或 `FieldDefinition.LabelTable/LabelKey` 指向游戏表 | 只对 `Translate=true` 的字段。随附仅 `zh` 字段文件；英文等用原始键。`tag`/`feature` 等原始键名不翻译。 |
+| 字段名 | `<providerId>.fields.<code>.properties` 和 `<providerId>.fields.keys.properties` | `Translate=true` 时，直接译名优先，再读 `Mechanic` 键映射。字段定义可另指定游戏表作为后备。 |
 | 类型 `@TYPE`、`type has …` | 游戏 `Mechanic` 表 `type_*`；排除 `ALL_TYPE`、`ALL_TYPE_EXCEPT_CONTRABAND` 两个客户端规则 | 当前 1.0.1.5 中文表给出 62 个候选；内部值是大写类型名。原始 ID 总可用。 |
-| 标签 `#TAG`、`tag has …` | `itemTag.values.<code>.properties` 显式六键 + `Mechanic` `type_*` 中间的共享类型名（45 个） | 显式六键：`STOLEN_TAG`、`CONTRABAND_ITEM_TAG`、`IS_OWNED_TAG`、`BROKEN_MACHINE_TAG`、`CONTAINER_TAG`、`LIQUID_CONTAINER_TAG`，中英各 6 条。共享集合不含 `CONTRABAND` 与 `NOT_FOR_RESALE`；后者仍是可用类型名，但当前没有 `#非卖品` 标签译名。 |
-| 特性类别/状态 | 正常匹配/菜单用 `featureCategory.keys.properties`（15 类）+ `condition.keys.properties`（58 条类别.状态 → Mechanic 键）及原生显示文本 | 只用于当前可见的 `ItemFeature`/Condition；`featureCategory`/`condition` 另有内部名可写。水质等原生文本只在文件语言包含玩家当前语言时参与；揭露前后取对应状态。 |
-| `itemFeature` 目录资源 | `itemFeature.keys.properties`（32 个 ID → Mechanic 键），加载到 `storehand/itemFeature` 索引 | 32 条覆盖 29 个单一候选 + `free`/`shabby`/`second_hand`；33 个同名歧义、2 个多键、`replica` 未映射。**但当前生产路径的 `feature` 条件绑定/菜单匹配并不消费该索引**（仅单测直接查询它），不能据此认为 `feature = 冰镇` 等跨语言靠这 32 键解析；实际按上一行类别/状态映射与原生文本。 |
-| 违禁等级 | Int 目录 `storehand/contrabandLevel`，ID `"1".."4"` 映射 `mech_contraband_low/mid/high/critical` | 支持 `contraband_level in ("高级违禁品", …)`：精确的字符串/标识符被编译成整数再比较；`0` 无确认标签，用数字。这是已实现的整数目录，不再是“待扩展”。 |
+| 标签 `#TAG`、`tag has …` | `item.tag.<code>.properties` 显式六键 + `Mechanic` `type_*` 中间的共享类型名（45 个） | 显式六键：`STOLEN_TAG`、`CONTRABAND_ITEM_TAG`、`IS_OWNED_TAG`、`BROKEN_MACHINE_TAG`、`CONTAINER_TAG`、`LIQUID_CONTAINER_TAG`，中英各 6 条。共享集合不含 `CONTRABAND` 与 `NOT_FOR_RESALE`；后者仍是可用类型名，但当前没有 `#非卖品` 标签译名。 |
+| 特性类别/状态 | 正常匹配/菜单用 `item.featureCategory.keys.properties`（15 类）+ `item.condition.keys.properties`（58 条类别.状态 → Mechanic 键）及原生显示文本 | 只用于当前可见的 `ItemFeature`/Condition；`featureCategory`/`condition` 另有内部名可写。水质等原生文本只在文件语言包含玩家当前语言时参与；揭露前后取对应状态。 |
+| `item/feature` 目录资源 | `item.feature.keys.properties`（32 个 ID → Mechanic 键），加载到 `item/feature` 索引 | 32 条覆盖 29 个单一候选 + `free`/`shabby`/`second_hand`；33 个同名歧义、2 个多键、`replica` 未映射。**但当前生产路径的 `feature` 条件绑定/菜单匹配并不消费该索引**（仅单测直接查询它），不能据此认为 `feature = 冰镇` 等跨语言靠这 32 键解析；实际按上一行类别/状态映射与原生文本。 |
+| 违禁等级 | Int 目录 `item/contrabandLevel`，ID `"1".."4"` 映射 `mech_contraband_low/mid/high/critical` | 支持 `contraband_level in ("高级违禁品", …)`：精确的字符串/标识符被编译成整数再比较；`0` 无确认标签，用数字。这是已实现的整数目录，不再是“待扩展”。 |
 | 物品名/类型名/特性文本 | 游戏 `Item` 表 `item_<id>_name`、`Mechanic` 类型/特性/条件文本 | 优先用声明语言表，缺项规则见上；玩家改名的自定义名保留原文。 |
 | 栏名 | `Mechanic`：`mech_fridge_label_chill/freeze`、`mech_vending_label_power` → role `chill`/`freeze`/`power` | 静态角色可用 `::role` 或对应声明语言显示名，也可 `::序号`（0 起）。没有静态映射的动态栏位可回退原生 `panel.label` 文本，但**仅当文件语言列表包含玩家当前语言**；否则只可用 role/序号/已映射名。 |
 | 地点值 `event.location` | `eventField` 标签来自 `event.fields.zh.properties` 的 `location=地点`；值目录 `location` 取 `ClientName/name_dr._jackson`、`UI/commissary_title`、`UI/ui_transit_dumping_ground` | 触发参数内部值仍是 `dr_jackson/commissary/dumping_ground`；`event.地点 = "配给站"` 等会绑定到内部 ID。`event.` 是语法前缀，不写入资源键。 |
@@ -89,10 +90,11 @@
 
 ## 4. 资源与证据边界
 
-- 当前随附 `mod/config/i18n/`：4 个 `*.fields.zh.properties`（world 3、item 14、inventory 2、event 1）、`itemTag.values.{zh,en}.properties` 各 6 行、3 个键映射文件（featureCategory 15、condition 58、itemFeature 32）。其余语言的字段名通常用英文原始键，类型/物品等仍可从游戏各语言表读取。
-- 归档的 `FIELD_I18N_TABLES.md` 是 1.0.1.5、11 份语言导出、样本 1671 件/46 种物品/579 启用标签的**探测证据附录**，列出游戏表 64 个 `type_*` 键、64 个特性 ID 等；它不等于 Storehand 实际随附的映射子集（62 类型候选、32 个 `itemFeature` 键、51 个可译标签 ID）。旧审计按样本曾命中 47 个同名标签、排除冲突后主张 46 个；当前代码实际共用 45 个（另排除 `NOT_FOR_RESALE`），差异见上。原表随档保存以供复查，不把整份导出或样本隐私数据提交入库。
+- 值目录文件统一为 `<providerId>.<目录>.<语言>.properties` 和 `<providerId>.<目录>.keys.properties`，同一语言的直接译名优先。类型可用 `item.type.zh.properties` 覆盖原生译名。违禁等级映射见 `item.contrabandLevel.keys.properties`。
+- 例如 `part.fields.keys.properties` 中的 `WATER=liquid_water` 会按脚本语言查游戏表，在 `part.fields.zh.properties` 中添加 `WATER=清水` 可单独覆盖中文。原始字段键仍有效。
+- 归档的 `FIELD_I18N_TABLES.md` 是 1.0.1.5、11 份语言导出、样本 1671 件/46 种物品/579 启用标签的**探测证据附录**，列出游戏表 64 个 `type_*` 键、64 个特性 ID 等；它不等于 Storehand 实际随附的映射子集（62 类型候选、32 个 `item/feature` 键、51 个可译标签 ID）。旧审计按样本曾命中 47 个同名标签、排除冲突后主张 46 个；当前代码实际共用 45 个（另排除 `NOT_FOR_RESALE`），差异见上。原表随档保存以供复查，不把整份导出或样本隐私数据提交入库。
 - 旧导出中 it/ko/ptBR 缺少部分 Mechanic 条目是**导出覆盖限制**，不能据此断言游戏永久缺译；当前代码遇到缺译回退 ID/原文。具体标签/候选数量随游戏语言表变化，以运行时表和源码为准。
-- 原生标签仍只把 `valueEnabled` 的键算入 `tag`；`CONTRABAND_LEVEL` 可同时带整数/字符串，`itemFeature` 只收可见状态（禁用/隐藏/伪装处理见 `ItemQuery.Visible`）。`#损坏/#自有` 不是现行标签译名；裸标志词 `损坏/自有/赃物/违禁品/机器` 在 `Selector.MatchesFlag` 中仍有兼容匹配（并有 `已报废`→`broken`、`已拥有`→`owned` 的语言化映射），新脚本优先用原始英文标志或 `stolen`/`owned`/`broken` 字段。
+- 原生标签仍只把 `valueEnabled` 的键算入 `tag`；`CONTRABAND_LEVEL` 可同时带整数/字符串，`item/feature` 只收可见状态（禁用/隐藏/伪装处理见 `ItemQuery.Visible`）。`#损坏/#自有` 不是现行标签译名；裸标志词 `损坏/自有/赃物/违禁品/机器` 在 `Selector.MatchesFlag` 中仍有兼容匹配（并有 `已报废`→`broken`、`已拥有`→`owned` 的语言化映射），新脚本优先用原始英文标志或 `stolen`/`owned`/`broken` 字段。
 - 内置字段中文标签如“物品价值/空余格数”是随附资源里已采用的名称（部分为项目拟名，不全是游戏界面逐字原文）；实现状态以 `BuiltinProviders.cs` 与 `mod/config/i18n/` 为准。`free`、`locked` 已有真实读取并通过 F06/F12 自检，不再处于“未定”状态。
 
 ## 5. 标量比较

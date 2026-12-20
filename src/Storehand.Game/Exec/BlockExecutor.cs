@@ -322,7 +322,7 @@ namespace Storehand.Game
                 var language = _selector.Language;
                 if (language != null && value.Kind == FieldKind.String)
                 {
-                    if ((key == "name" || key == "storehand:name") && !GeneralHelper.HasCustomName(item))
+                    if ((key == "name" || key == "item:name") && !GeneralHelper.HasCustomName(item))
                         value = FieldValue.String(language.Display("item", item.identifier));
                     else if (definition.ValueCatalog != null)
                         value = FieldValue.String(language.Display(definition.ValueCatalog, value.StringValue));

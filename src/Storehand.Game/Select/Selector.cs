@@ -380,11 +380,11 @@ namespace Storehand.Select
         }
 
         private bool MatchesTag(GameItem item, string text) =>
-            item.IsTag(Language?.Resolve("storehand/itemTag", text) ?? text);
+            item.IsTag(Language?.Resolve("item/tag", text) ?? text);
 
         private bool MatchesType(GameItem item, string text)
         {
-            string id = Language?.Resolve("storehand/itemType", text) ?? text;
+            string id = Language?.Resolve("item/type", text) ?? text;
             return item.IsGameItemType(id) || HasType(item, id);
         }
 

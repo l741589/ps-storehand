@@ -12,7 +12,7 @@ namespace Storehand.Game
             registry.Register(new WorldFieldProvider());
             registry.Register(new ItemFieldProvider());
             registry.Register(new InventoryFieldProvider());
-            registry.Register("part", new PartFieldProvider());
+            registry.Register(new PartFieldProvider());
             return registry;
         }
     }

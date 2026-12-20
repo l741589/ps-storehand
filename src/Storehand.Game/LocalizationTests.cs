@@ -39,9 +39,9 @@ namespace Storehand.Game
             {
                 var fields = new FieldRegistry();
                 foreach (var provider in ProviderRuntime.Registry.Providers)
-                    fields.Register(ProviderRuntime.Registry.Owner(provider), provider);
+                    fields.Register(provider);
                 var probe = new SortProbe();
-                fields.Register("testmod", probe);
+                fields.Register(probe);
                 var binder = new ScriptBinder(fields);
                 var selector = new Selector();
                 var executor = new BlockExecutor(selector, new Mover(), fields);
@@ -87,6 +87,17 @@ namespace Storehand.Game
                 Verify("L02", equal, "zh/en selectors and conditions vs IDs, matches=" + count);
                 Cond Query(string expr) => TakeFrom(Compile("zh", "* where " + expr)).Source.Where;
                 var waterSort = TakeFrom(Compile("zh", "max by part:水 * where 水 >= 50%"));
+                var overrides = ScriptTranslations.MergeLabels(
+                    new Dictionary<string, string> { ["WATER"] = "自定义水" },
+                    new Dictionary<string, string> { ["WATER"] = "liquid_water", ["FAT"] = "liquid_fat_oil" },
+                    key => key == "liquid_fat_oil" ? "脂肪" : "水");
+                Verify("NS01", overrides["WATER"] == "自定义水" && overrides["FAT"] == "脂肪",
+                    "locale overrides before Mechanic keys");
+                Verify("NS02", !Compile("zh", "* where storehand:value > 0").Success &&
+                    !Compile("zh", "max by storehand:物品价值 *").Success &&
+                    !Compile("zh", "* where item:WATER > 0").Success &&
+                    TakeFrom(Compile("zh", "max by item:物品价值 * where item:value >= 0")).Sort.Path == "item:value",
+                    "provider namespaces and rejected legacy qualifiers");
                 Verify("Part01", waterSort.Sort.Path == "part:WATER" &&
                     ((CondCompare)waterSort.Source.Where).Path.Name == "WATER" &&
                     !Compile("zh", "* where part:UNKNOWN_PART = 0").Success, "part binding");
@@ -233,10 +244,10 @@ namespace Storehand.Game
                 var sort = TakeFrom(mixed).Sort;
                 var names = mixed.Blocks[0].Language;
                 Verify("L04", names.Primary == "en" && sort.Path == "name" &&
-                    names.Resolve("storehand/itemFeature", "冰镇") == "chilled" &&
+                    names.Resolve("item/feature", "冰镇") == "chilled" &&
                     names.Resolve("location", "配给站") == "commissary" &&
-                    names.Resolve("storehand/itemTag", "违禁品") == "CONTRABAND_ITEM_TAG" &&
-                    names.Resolve("storehand/itemTag", "已报废") == "BROKEN_MACHINE_TAG" &&
+                    names.Resolve("item/tag", "违禁品") == "CONTRABAND_ITEM_TAG" &&
+                    names.Resolve("item/tag", "已报废") == "BROKEN_MACHINE_TAG" &&
                     names.Display("item", "pink_injector") != "奥克西莫注射器" &&
                     zh.Blocks[0].Language.Display("item", "pink_injector") == "奥克西莫注射器", "ordered language and catalogs");
                 var list = items.Take(80).ToList();
@@ -245,7 +256,7 @@ namespace Storehand.Game
                     names.Display("item", i.identifier), StringComparer.Ordinal).ToList();
                 executor.Sort(list, sort, null);
                 Verify("L05", list.Count > 0 && list.SequenceEqual(ordered), "primary language ordering");
-                var custom = TakeFrom(Compile("zh", "max by testmod:rank * where testmod:rank < 0"));
+                var custom = TakeFrom(Compile("zh", "max by probe:rank * where probe:rank < 0"));
                 executor.Sort(list, custom.Sort, null);
                 Verify("L06", probe.Calls == list.Count && list.SequenceEqual(list.OrderBy(i => i.uniqueId)) &&
                     evaluator.EvalItem(custom.Source.Where, list[0]), "provider sorting and qualification");
@@ -255,12 +266,12 @@ namespace Storehand.Game
                     x.Severity == DiagnosticSeverity.Warning), "missing header uses player locale");
                 Verify("L08", binder.Compile("-- lang: zh\nafter 关店 do forget end", "zh").Success &&
                     !binder.Compile("-- lang: en\nafter 关店 do forget end", "en").Success, "event language isolation");
-                var first = TakeFrom(Compile("zh", "max by testmod:水 * where testmod:水 < 0"));
-                Verify("L09", first.Sort.Path == "testmod:rank" &&
+                var first = TakeFrom(Compile("zh", "max by probe:水 * where probe:水 < 0"));
+                Verify("L09", first.Sort.Path == "probe:rank" &&
                     ((CondCompare)first.Source.Where).Path.Name == "rank" &&
-                    TakeFrom(Compile("zh", "max by testmod:second *")).Sort.Path == "testmod:second",
+                    TakeFrom(Compile("zh", "max by probe:second *")).Sort.Path == "probe:second",
                     "same mod, first declared translation wins and raw key remains available");
-                var actual = binder.Compile("-- lang: zh\non 测试 when 天数 >= 0 do take 1 max by 占用格数 * where 物品价值 >= 0 from 随身 end", "bound");
+                var actual = binder.Compile("-- lang: zh\non 测试 when world:天数 >= 0 do take 1 max by item:占用格数 * where item:物品价值 >= 0 from 随身 end", "bound");
                 TakeFrom(actual);
                 var run = executor.Run(actual.Blocks[0]);
                 Verify("L10", !run.Skipped && run.Error == null && run.Stats.Taken == 1 && selector.Language == actual.Blocks[0].Language,
@@ -272,7 +283,7 @@ namespace Storehand.Game
                 Verify("L12", cn.Resolve("field/Item", "是机器") == "is_machine" &&
                     cn.Resolve("field/Item", "是容器") == "is_container" &&
                     cn.Resolve("field/Item", "容量") == "capacity" &&
-                    cn.Resolve("field/Item/storehand", "液体量") == "liquid" &&
+                    cn.Resolve("field/Item/item", "液体量") == "liquid" &&
                     cn.Resolve("field/Inventory", "空余格数") == "free" &&
                     cn.Resolve("field/Item", "标签") == "标签", "field resources and scope");
                 var pane = TakeFrom(Compile("zh", "* from fridge::冷藏区"));
@@ -281,6 +292,8 @@ namespace Storehand.Game
                 var fridge = items.First(i => i.identifier == "fridge" && Selector.PanesOf(i, null).Count > 1);
                 bool Matches(string suffix) => executor.ProbePanel(fridge, null,
                     TakeFrom(Compile("zh", "*" + suffix)).Source.What.Items[0]);
+                Verify("NS03", Matches("::冷藏区[inventory:空余格数 >= 0]") &&
+                    Matches("::chill[inventory:free >= 0]"), "qualified inventory fields");
                 Verify("PAN1", !Matches("[free >= 0]") && !Matches("[locked != true]") &&
                     Matches("[id = fridge]") && Matches("::冷藏区[空余格数 >= 0]"), "unique inventory and owner");
                 Verify("PAN2", Matches(":has(::chill)") && Matches(":has(::0)") &&

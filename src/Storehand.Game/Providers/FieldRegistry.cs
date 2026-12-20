@@ -5,14 +5,14 @@ using Storehand.Core.Fields;
 namespace Storehand.Providers
 {
     /// <summary>
-    /// Dispatch table: (scope, field) -> providers, first successful TryGet wins.
+    /// Dispatch table: (scope, field) -> provider. The first declaration owns the bare name.
     /// Registration is load-time only; evaluation is read-only and allocation free.
     /// </summary>
     public sealed class FieldRegistry
     {
         private readonly List<IFieldProvider> _providers = new List<IFieldProvider>();
-        private readonly Dictionary<string, List<IFieldProvider>> _byScopeField =
-            new Dictionary<string, List<IFieldProvider>>();
+        private readonly Dictionary<string, IFieldProvider> _byScopeField =
+            new Dictionary<string, IFieldProvider>();
 
         public IReadOnlyList<IFieldProvider> Providers
         {
@@ -20,16 +20,15 @@ namespace Storehand.Providers
         }
 
         private readonly Dictionary<string, FieldDefinition> definitions = new Dictionary<string, FieldDefinition>();
-        private readonly Dictionary<IFieldProvider, string> owners = new Dictionary<IFieldProvider, string>();
+        private readonly HashSet<string> providerIds = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string[]> catalogs = new Dictionary<string, string[]>();
         internal IReadOnlyDictionary<string, string[]> Catalogs => catalogs;
-        internal string Owner(IFieldProvider provider) => owners[provider];
 
-        public void RegisterCatalog(string owner, string id, IEnumerable<string> keys)
+        public void RegisterCatalog(string providerId, string id, IEnumerable<string> keys)
         {
-            CheckId(owner);
+            CheckId(providerId);
             CheckId(id);
-            string name = owner + "/" + id;
+            string name = providerId + "/" + id;
             var ids = keys.ToArray();
             if (ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct().Count() != ids.Length || BuiltinCatalog(name))
                 throw new System.ArgumentException("Invalid or duplicate catalog: " + name);
@@ -37,13 +36,13 @@ namespace Storehand.Providers
         }
 
         private static bool BuiltinCatalog(string name) =>
-            name == "storehand/itemType" || name == "storehand/itemTag" ||
-            name == "storehand/itemFeature" || name == "storehand/contrabandLevel";
+            name == "item/type" || name == "item/tag" ||
+            name == "item/feature" || name == "item/contrabandLevel";
 
         private static void CheckId(string id)
         {
-            if (string.IsNullOrEmpty(id) || id.Contains("..") ||
-                !System.Text.RegularExpressions.Regex.IsMatch(id, @"^[a-zA-Z0-9_.-]+$"))
+            if (string.IsNullOrEmpty(id) || id == "fields" ||
+                !System.Text.RegularExpressions.Regex.IsMatch(id, @"^[a-zA-Z_][a-zA-Z0-9_]*$"))
                 throw new System.ArgumentException(nameof(id));
         }
 
@@ -53,40 +52,35 @@ namespace Storehand.Providers
             return field;
         }
 
-        public void Register(IFieldProvider provider) => Register("storehand", provider);
-
-        public void Register(string owner, IFieldProvider provider)
+        public void Register(IFieldProvider provider)
         {
-            if (provider == null) return;
-            CheckId(owner);
-            if (owners.ContainsKey(provider)) throw new System.ArgumentException("Provider already registered");
-            CheckId(provider.ProviderId);
+            if (provider == null) throw new System.ArgumentNullException(nameof(provider));
+            string providerId = provider.ProviderId;
+            CheckId(providerId);
+            if (providerIds.Contains(providerId)) throw new System.ArgumentException("Duplicate provider " + providerId);
             var unique = new HashSet<string>();
             foreach (var d in provider.Fields)
             {
                 if (d.ValueCatalog != null && !BuiltinCatalog(d.ValueCatalog) && !catalogs.ContainsKey(d.ValueCatalog))
                     throw new System.ArgumentException("Register catalog first: " + d.ValueCatalog);
-                if (!unique.Add(d.Key) || Has(provider.Scope, owner + ":" + d.Key))
+                if (d.Key.Contains(":") || !unique.Add(d.Key) || Has(provider.Scope, providerId + ":" + d.Key))
                     throw new System.ArgumentException("Duplicate field " + d.Key);
             }
-            owners.Add(provider, owner);
+            providerIds.Add(providerId);
             _providers.Add(provider);
 
             foreach (var definition in provider.Fields)
             {
                 string field = definition.Key;
                 string key = Key(provider.Scope, field);
-                string qualified = Key(provider.Scope, owner + ":" + field);
-                if (!_byScopeField.ContainsKey(key)) definitions.Add(key, definition);
-                definitions.Add(qualified, definition);
-                List<IFieldProvider> list;
-                if (!_byScopeField.TryGetValue(key, out list))
+                string qualified = Key(provider.Scope, providerId + ":" + field);
+                if (!_byScopeField.ContainsKey(key))
                 {
-                    list = new List<IFieldProvider>();
-                    _byScopeField[key] = list;
+                    definitions.Add(key, definition);
+                    _byScopeField.Add(key, provider);
                 }
-                list.Add(provider);
-                _byScopeField.Add(qualified, new List<IFieldProvider> { provider });
+                definitions.Add(qualified, definition);
+                _byScopeField.Add(qualified, provider);
             }
         }
 
@@ -100,30 +94,15 @@ namespace Storehand.Providers
             var scope = boundScope ?? (ctx.IsWorld ? FieldScope.World :
                 Has(FieldScope.Item, field) ? FieldScope.Item : FieldScope.Inventory);
             string raw = field == null ? null : field.Substring(field.IndexOf(':') + 1);
-            List<IFieldProvider> list;
-            if (field != null && _byScopeField.TryGetValue(Key(scope, field), out list))
+            if (field != null && _byScopeField.TryGetValue(Key(scope, field), out var provider) &&
+                provider.Supports(in ctx) && provider.TryGet(in ctx, raw, out value))
             {
-                for (int i = 0; i < list.Count; i++)
-                {
-                    IFieldProvider provider = list[i];
-                    // A shadowed part is accessible by its qualified name only.
-                    if (i > 0 && provider is PartFieldProvider) continue;
-                    if (!provider.Supports(in ctx)) continue;
-                    if (Read(provider, in ctx, raw, out value)) return true;
-                }
+                if (Definition(scope, field).Kind != value.Kind)
+                    throw new System.InvalidOperationException("Field kind mismatch: " + field);
+                return true;
             }
-
             value = default(FieldValue);
             return false;
-        }
-
-        private bool Read(IFieldProvider provider, in FieldContext ctx, string field, out FieldValue value)
-        {
-            if (!provider.TryGet(in ctx, field, out value)) return false;
-            var definition = Definition(provider.Scope, owners[provider] + ":" + field);
-            if (definition == null || definition.Kind != value.Kind)
-                throw new System.InvalidOperationException("Field kind mismatch: " + field);
-            return true;
         }
 
         public List<string> Candidates(FieldScope scope)

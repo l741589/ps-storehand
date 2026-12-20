@@ -53,13 +53,21 @@ namespace Storehand.Scripts
             return new ScriptLanguage(ordered);
         }
 
-        private static string Read(string owner, string path) =>
-            ModHelper.ModFileExists(owner, path) ? ModHelper.ReadModFileText(owner, path) : null;
+        private static string Read(string path) =>
+            ModHelper.ModFileExists("storehand", path) ? ModHelper.ReadModFileText("storehand", path) : null;
 
-        private static Dictionary<string, string> Properties(string owner, string name)
+        private static Dictionary<string, string> Properties(string name)
         {
             string path = "config/i18n/" + name + ".properties";
-            return TranslationIndex.Properties(owner + "/" + path, Read(owner, path), s => ShLog.Warn(s));
+            return TranslationIndex.Properties("storehand/" + path, Read(path), s => ShLog.Warn(s));
+        }
+
+        internal static Dictionary<string, string> MergeLabels(Dictionary<string, string> labels,
+            Dictionary<string, string> keys, Func<string, string> lookup)
+        {
+            foreach (var pair in keys)
+                if (!labels.ContainsKey(pair.Key)) labels.Add(pair.Key, lookup(pair.Value));
+            return labels;
         }
 
         private LocaleNames Load(string code, Locale locale)
@@ -78,37 +86,40 @@ namespace Storehand.Scripts
                 return table;
             }
             string Text(string table, string key) => Table(table)?.GetEntry(key)?.LocalizedValue;
+            // Direct translations override the game's Mechanic keys for this locale.
+            Dictionary<string, string> Labels(string resource, Dictionary<string, string> keys = null) =>
+                MergeLabels(Properties(resource + "." + code), keys ?? Properties(resource + ".keys"),
+                    key => Text("Mechanic", key));
+
             foreach (var provider in registry.Providers)
             {
-                var owner = registry.Owner(provider);
-                var labels = provider is PartFieldProvider ? null : Properties(owner, provider.ProviderId + ".fields." + code);
+                var labels = Labels(provider.ProviderId + ".fields");
                 foreach (var d in provider.Fields)
                 {
-                    string label = null;
-                    labels?.TryGetValue(d.Key, out label);
+                    if (!labels.TryGetValue(d.Key, out var label) && d.LabelKey != null)
+                        label = Text(d.LabelTable, d.LabelKey);
                     if (!d.Translate) label = null;
-                    else if (d.LabelKey != null) label = Text(d.LabelTable, d.LabelKey);
                     names.Index("field/" + provider.Scope).Add(d.Key, label);
-                    names.Index("field/" + provider.Scope + "/" + owner).Add(d.Key, label);
+                    names.Index("field/" + provider.Scope + "/" + provider.ProviderId).Add(d.Key, label);
                 }
             }
             foreach (var pair in registry.Catalogs)
             {
-                var path = pair.Key.Split('/');
-                var labels = Properties(path[0], path[1] + ".values." + code);
+                var labels = Labels(pair.Key.Replace('/', '.'));
                 foreach (var id in pair.Value)
                 {
                     labels.TryGetValue(id, out var label);
                     names.Index(pair.Key).Add(id, label);
                 }
             }
-            var tags = names.Index("storehand/itemTag");
-            var tagLabels = Properties("storehand", "itemTag.values." + code);
+            var tags = names.Index("item/tag");
+            var tagLabels = Labels("item.tag");
             foreach (var id in TagIds)
             {
                 tagLabels.TryGetValue(id, out var label);
                 tags.Add(id, label);
             }
+            var typeLabels = Labels("item.type");
             var mechanic = Table("Mechanic");
             if (mechanic != null)
                 foreach (var entry in mechanic.Values.OrderBy(e => e.Key, StringComparer.Ordinal))
@@ -116,8 +127,8 @@ namespace Storehand.Scripts
                     if (entry.Key == null || !entry.Key.StartsWith("type_", StringComparison.Ordinal)) continue;
                     string id = entry.Key.Substring(5).ToUpperInvariant();
                     if (id == "ALL_TYPE" || id == "ALL_TYPE_EXCEPT_CONTRABAND") continue;
-                    names.Index("storehand/itemType").Add(id, entry.LocalizedValue);
-                    if (SharedTags.Contains(id)) tags.Add(id, entry.LocalizedValue);
+                    names.Index("item/type").Add(id, typeLabels.TryGetValue(id, out var type) ? type : entry.LocalizedValue);
+                    if (SharedTags.Contains(id)) tags.Add(id, tagLabels.TryGetValue(id, out var tag) ? tag : entry.LocalizedValue);
                 }
             names.Index("pane").Add("chill", Text("Mechanic", "mech_fridge_label_chill"));
             names.Index("pane").Add("freeze", Text("Mechanic", "mech_fridge_label_freeze"));
@@ -131,38 +142,43 @@ namespace Storehand.Scripts
                         && key.EndsWith("_name", StringComparison.Ordinal))
                         names.Index("item").Add(key.Substring(5, key.Length - 10), entry.LocalizedValue);
                 }
-            foreach (var pair in Properties("storehand", "featureCategory.keys"))
-                names.Index("featureCategory").Add(pair.Key, Text("Mechanic", pair.Value));
-            foreach (var pair in Properties("storehand", "condition.keys"))
+            foreach (var pair in Labels("item.featureCategory"))
+                names.Index("featureCategory").Add(pair.Key, pair.Value);
+            var conditionKeys = Properties("item.condition.keys");
+            foreach (var pair in Labels("item.condition", conditionKeys))
             {
                 int split = pair.Key.IndexOf('.');
                 if (split < 1) continue;
                 string category = pair.Key.Substring(0, split);
                 string id = pair.Key.Substring(split + 1);
-                names.Index("condition/" + category).Add(id, Text("Mechanic", pair.Value));
+                names.Index("condition/" + category).Add(id, pair.Value);
                 // Water grades use the current locale's display string as their native ID.
-                if (category == "CATEGORY_WATER_PURITY")
-                    names.Index("waterId").Add(id, LocHelper.GetLocalizedMechanic(pair.Value));
+                if (category == "CATEGORY_WATER_PURITY" && conditionKeys.TryGetValue(pair.Key, out var nativeKey))
+                    names.Index("waterId").Add(id, LocHelper.GetLocalizedMechanic(nativeKey));
             }
-            var featureKeys = Properties("storehand", "itemFeature.keys");
+            var featureKeys = Labels("item.feature");
             foreach (var pair in featureKeys.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
                 // Several locales give buying and selling the same bargaining display name.
                 // Keep both IDs available, exposing the localized input only once.
-                string label = Text("Mechanic", pair.Value);
+                string label = pair.Value;
                 if ((pair.Key == "bargainBuyingDiscount" && label == Text("Mechanic", "item_feature_bargain_discount")) ||
                     (pair.Key == "bargainBuyingMarkup" && label == Text("Mechanic", "item_feature_bargain_markup")))
                     label = null;
-                names.Index("storehand/itemFeature").Add(pair.Key, label);
+                names.Index("item/feature").Add(pair.Key, label);
             }
-            var levels = new[] { "low", "mid", "high", "critical" };
-            for (int i = 0; i < levels.Length; i++)
-                names.Index("storehand/contrabandLevel").Add((i + 1).ToString(), Text("Mechanic", "mech_contraband_" + levels[i]));
+            var levels = Labels("item.contrabandLevel");
+            for (int i = 1; i <= 4; i++)
+            {
+                var id = i.ToString();
+                levels.TryGetValue(id, out var label);
+                names.Index("item/contrabandLevel").Add(id, label);
+            }
             var locations = names.Index("location");
             locations.Add("dr_jackson", Text("ClientName", "name_dr._jackson"));
             locations.Add("commissary", Text("UI", "commissary_title"));
             locations.Add("dumping_ground", Text("UI", "ui_transit_dumping_ground"));
-            Properties("storehand", "event.fields." + code).TryGetValue("location", out var location);
+            Labels("event.fields").TryGetValue("location", out var location);
             names.Index("eventField").Add("location", location);
             LoadAliases(names, code);
             return names;
@@ -173,9 +189,9 @@ namespace Storehand.Scripts
             const string path = "config/aliases/aliases";
             var files = new List<string>();
             // The bundled base file predates locale-specific files and contains Chinese names.
-            if (code == "zh") files.Add(Read("storehand", path + ".properties"));
-            files.Add(Read("storehand", path + "." + code + ".properties"));
-            files.Add(Read("storehand", path + "." + code + ".extra.properties"));
+            if (code == "zh") files.Add(Read(path + ".properties"));
+            files.Add(Read(path + "." + code + ".properties"));
+            files.Add(Read(path + "." + code + ".extra.properties"));
             foreach (var entry in AliasConfig.ParseEntries(files))
                 names.Index("alias/" + entry.Namespace).AddAlias(entry.Canonical, entry.Alias);
         }

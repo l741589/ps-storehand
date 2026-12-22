@@ -15,6 +15,22 @@ namespace Storehand.Core.Lang
             this.warn = warn;
         }
 
+        private readonly Dictionary<string, List<string>> fieldNames = new Dictionary<string, List<string>>();
+
+        public void AddFieldLabel(string scope, string provider, string field, string label)
+        {
+            if (string.IsNullOrEmpty(label)) return;
+            foreach (string prefix in new[] { "", provider })
+            {
+                string key = scope + "/" + prefix + "/" + label;
+                if (!fieldNames.TryGetValue(key, out var names)) fieldNames.Add(key, names = new List<string>());
+                names.Add(provider + ":" + field);
+            }
+        }
+
+        internal List<string> FieldNames(string scope, string provider, string label) =>
+            fieldNames.TryGetValue(scope + "/" + provider + "/" + label, out var names) ? names : null;
+
         public TranslationIndex Index(string domain)
         {
             if (!indexes.TryGetValue(domain, out var index))
@@ -35,6 +51,16 @@ namespace Storehand.Core.Lang
         public IEnumerable<ScriptLanguage> Pages()
         {
             foreach (var locale in locales) yield return new ScriptLanguage(new[] { locale });
+        }
+
+        public IReadOnlyList<string> FieldNames(string scope, string provider, string label)
+        {
+            foreach (var locale in locales)
+            {
+                var names = locale.FieldNames(scope, provider, label);
+                if (names != null) return names;
+            }
+            return Array.Empty<string>();
         }
 
         public string Primary => locales[0].Code;

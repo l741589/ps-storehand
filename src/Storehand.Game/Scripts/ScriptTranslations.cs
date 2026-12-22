@@ -81,8 +81,9 @@ namespace Storehand.Scripts
                     if (!labels.TryGetValue(d.Key, out var label) && d.LabelKey != null)
                         label = Text(d.LabelTable, d.LabelKey);
                     if (!d.Translate) label = null;
-                    names.Index("field/" + provider.Scope).Add(d.Key, label);
-                    names.Index("field/" + provider.Scope + "/" + provider.ProviderId).Add(d.Key, label);
+                    names.AddFieldLabel(provider.Kind, provider.ProviderId, d.Key, label);
+                    names.Index("field/" + provider.Kind).Add(d.Key, label);
+                    names.Index("field/" + provider.Kind + "/" + provider.ProviderId).Add(d.Key, label);
                 }
             }
             foreach (var pair in registry.Catalogs)

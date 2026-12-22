@@ -6,15 +6,20 @@
 > `src/Storehand.Core/{Fields/*,Lang/TranslationIndex,Select/NameSpec}.cs`、`mod/config/i18n/`。
 > 语法见 [SCRIPT_LANGUAGE.md](SCRIPT_LANGUAGE.md)；游戏侧事实见 [GAME_FACTS.md](GAME_FACTS.md)。
 
+> 规划中的物品专属字段见[库存调查与 Provider 规划](ITEM_PROVIDER_PLAN.md)。新增字段尚不能用于脚本。现有及拟议字段的译名依据见[字段译名与计算规则](ITEM_FIELD_I18N.md)。
+
+> [Provider 重构设计](ITEM_MAP_DESIGN.md) 的基础类型与现有字段已接入。新物品字段和 [JSON Provider](JSON_PROVIDER_DESIGN.md) 仍在规划中。
+
 ## 1. 已实现的架构
 
-- 字段的声明、类型与可翻译目录由 provider（或条件求值器直接实现）提供。脚本编译前由 `ScriptBinder` 通过 `FieldRegistry` 校验/绑定字段名、可翻译的值、根/事件别名、栏名等，再交给编译器校验比较符和排序能力。**绑定发生在编译前**，未知字段/不可排序键是加载期错误。条件、路径和提供器共用 `FieldContext`。上下文可同时含有物品、唯一库存、深度与事件快照。仅有库存的根也能读取库存字段。`tag` / `feature` 的成员查询、事件位置和查询深度有专门求值逻辑。
-- 所有字段提供器使用同一接口 `IFieldProvider`，提供 `ProviderId`、`Scope`、`Fields`（`IReadOnlyList<FieldDefinition>`）、`Supports` 和 `TryGet`。注册、类型检查和翻译都使用同一份字段定义。`FieldDefinition` 实际属性是 `Key`、`Kind`、`Sortable`、`ValueCatalog`、`Translate`、`LabelTable`、`LabelKey`，没有旧稿中的 `TextRef Label`/来源枚举。只有 `Int`/`String`/`Set` 可带 `ValueCatalog`；`Sortable` 仅数值或字符串；`LabelKey` 与 `LabelTable` 必须成对，且 `Translate=false` 时不能指定标签。
-- `FieldRegistry.Register(provider)` 使用全局唯一的 `ProviderId`。不同提供器可以声明同名字段。同一作用域中，裸名固定绑定到先注册者，即使读取失败也不回退。限定名 `providerId:字段` 直接选择提供器。非世界字段仍优先绑定 Item，再查 Inventory。
+- 字段的声明、类型与可翻译目录由 provider（或条件求值器直接实现）提供。脚本编译前由 `ScriptBinder` 通过 `FieldRegistry` 校验/绑定字段名、可翻译的值、根/事件别名、栏名等，再交给编译器校验比较符和排序能力。**绑定发生在编译前**，未知字段/不可排序键是加载期错误。`QueryTarget` 持有一个或多个 `FieldValue`，通过 Kind 选择接收者。`FieldContext` 只携带深度、事件和求值缓存。仅有库存的根也能读取库存字段。`tag` / `feature` 的成员查询通过 Kind 绑定成员。事件位置仍读取事件快照，查询深度来自 ItemFieldProvider。
+- 所有类型和字段使用同一基类 `Provider`，由 `Kind` 描述接收者，`ProviderId` 指定命名空间。`Provider<T>` 对引用对象做类型检查，再调用强类型的 `Supports` 和 `TryGet`。注册、类型检查和翻译都使用同一份字段定义。`FieldDefinition` 实际属性是 `Key`、`Kind`、`Sortable`、`ValueCatalog`、`Translate`、`LabelTable`、`LabelKey`，没有旧稿中的 `TextRef Label`/来源枚举。Int、String 和具有 Has 的类型可带值目录。`LabelKey` 与 `LabelTable` 必须成对，且 `Translate=false` 时不能指定标签。
+- 同一 ProviderId 可以在同一接收者 Kind 上注册多组字段。完整字段键必须唯一，裸名和同一语言中的译名冲突报 compile.ambiguous_field。用 providerId:原始键消歧。选择器同时检查 Item、Inventory 和 World，跨类型重名也要消歧。读取失败不回退。
 - `RegisterCatalog(providerId, id, keys)` 注册值目录，内部标识为 `providerId/id`。所有配置读取自 Storehand 的 `config/i18n/`，没有外部 MOD 加载入口。
 - 内置字段按作用域注册 **4 个提供器**。World 有 3 个字段，Item 有 20 个基础字段及原生成分字段，Inventory 有 3 个，游戏 1.0.1.5 的成分目录包含 41 项。`event.location` 由条件求值器直接处理。
 - 液体量和容量由 `ItemFieldProvider` 直接读取，中文译名在 `item.fields.zh.properties`。只有带 `LIQUID_CONTAINER_TAG` 且状态可用的物品支持这两个字段。空液体容器可匹配 `liquid = 0`，普通物品不会匹配。缺少容量标签时 `capacity` 读取失败。
-- `FieldValue` 是闭集值类型：`Int`、`Long`、`Float`、`Bool`、`String`、`Set`、`Object`。普通标量遵循第 5 节的比较规则。字段读取失败时谓词为假。
+- Kind 是字符串，`RegisterKind` 注册唯一的主 Provider，负责转换、比较及可选的 `IOrdered`、`IMembership`、`IProjection` 能力。`Register` 在已有 Kind 上扩展字段。点路径先绑定每段读取器，再按实例依次执行。tag 和 feature 延迟到终点才展开候选值。
+- FieldDefinition.Sortable 可空，缺省继承结果类型的 CompareSame 能力，false 禁用，true 但无比较器时注册失败。排序支持物品、唯一库存和世界根字段，缺失排后，同值稳定。
 
 ## 2. 内置字段清单
 
@@ -22,8 +27,8 @@
 
 | 作用域 | 字段 | Kind | Sortable | 中文资源 | 语义/来源 |
 |---|---|---|---|---|---|
-| World | `day` | Int | — | 天数 | `StoreStation.GetDayCounter()` |
-| World | `cash` | Int | — | 信用点 | `PlayerStore.playerCash` |
+| World | `day` | Int | 是 | 天数 | `StoreStation.GetDayCounter()` |
+| World | `cash` | Int | 是 | 信用点 | `PlayerStore.playerCash` |
 | World | `open` | Bool | — | 营业中 | 卷闸 `!isClosed`；`before open_store` 时已为真 |
 | Item | `id` | String | 是 | — | `GameItem.identifier` 内部资产 ID，区分大小写 |
 | Item | `name` | String | 是 | 名称 | `GetDisplayName(true)`，含玩家改名 |
@@ -32,9 +37,9 @@
 | Item | `base_value` | Long | 是 | 基础价值 | `GetBaseValue()`；旧拼写 `basevalue` 仍映射到它 |
 | Item | `size` | Int | 是 | 占用格数 | `GetItemSize()` |
 | Item | `depth` | Int | 否 | — | 当前搜索深度，不随面板层级增加 |
-| Item | `tag` | Set | 否 | — | `modifiedState ?? state` 中 `valueEnabled` 的标签键；值目录 `item/tag` |
+| Item | `tag` | tag_map | 否 | — | `modifiedState ?? state` 中 `valueEnabled` 的标签键；值目录 `item/tag` |
 | Item | `type` | Set | 否 | 类型 | `item.itemTypes`；值目录 `item/type` |
-| Item | `feature` | Set | 否 | — | 当前**可见**特性的 `category`；值目录 `item/feature`，输出内部类别 ID；可再按类别读状态/属性 |
+| Item | `feature` | feature_map | 否 | — | 当前**可见**特性的 `category`；值目录 `item/feature`，输出内部类别 ID；可再按类别读状态/属性 |
 | Item | `stolen` | Bool | 否 | 赃物 | `STOLEN_TAG` |
 | Item | `contraband` | Bool | 否 | 违禁品 | `CONTRABAND_ITEM_TAG`（注意游戏另有 `CONTRABAND` 类型标签） |
 | Item | `owned` | Bool | 否 | 已拥有 | `IS_OWNED_TAG` |
@@ -46,8 +51,8 @@
 | Item | `liquid` | Long | 是 | 液体量 | 汇总 `CURRENT_PART_*` 的 `valueInt` |
 | Item | `capacity` | Long | 是 | 容量 | `LIQUID_CONTAINER_CAPACITY`；仅带 `LIQUID_CONTAINER_TAG` 的物品支持 |
 | Inventory | `locked` | Bool | 否 | 禁止放入 | `GameInventory.IsInsertLocked()` |
-| Inventory | `kind` | String | 否 | — | 仅 `grid` / `slot` 两值 |
-| Inventory | `free` | Int | 否 | 空余格数 | 网格为面积减已占 `GetItemSize` 之和（下限 0）；单格 0/1 |
+| Inventory | `kind` | String | 是 | — | 仅 `grid` / `slot` 两值 |
+| Inventory | `free` | Int | 是 | 空余格数 | 网格为面积减已占 `GetItemSize` 之和（下限 0）；单格 0/1 |
 | Event | `event.location` | String | 否 | 地点 | 条件求值器直接读只读事件参数；仅旅行/返回四钩子有值 |
 
 库存字段要求当前范围恰有一个独立库存。面板按库存实例去重，锁定或空满不影响数量。包含多个库存时请用 `::` 选栏，或用 `:has(::chill[locked])` 筛选所属物品。详见 [面板与唯一库存](SCRIPT_LANGUAGE.md#面板与唯一库存)。
@@ -57,7 +62,7 @@
 补充：
 
 - **`category` 属于已移除能力，不再作为现行/待实现字段。** 它不在当前 `BuiltinProviders.cs` 注册表中，旧文引用会加载期报未知字段；分类请用游戏的 `type`。
-- [成分字段](PART_FIELD_DESIGN.md)由最后注册的 `PartFieldProvider` 提供，类型为可排序的 `Part`。使用游戏 `Mechanic` 表的成分译名。裸名冲突时保留原字段，`part:WATER` 或 `part:水` 指定成分。百分比只在分母有效时参与比较，其他标量比较使用含量。
+- [成分字段](PART_FIELD_DESIGN.md)由最后注册的 `PartFieldProvider` 提供，类型为可排序的 `percent`。使用游戏 `Mechanic` 表的成分译名。裸名冲突时要求限定名，`part:WATER` 或 `part:水` 指定成分。百分比只在分母有效时参与比较，其他标量比较使用含量。
 - `Item` 的 `type` 是无附加值集合，`feature` 也是集合；两者用 `has`/`has any/all/none`。`feature = 状态` 是允许的简写；`type = …`、`tag = …`、`type in (…)`、`tag in (…)`、`type.X` 都会被加载期拒绝。
 - `tag` 的六字段有效值/多值比较和 `tag.X.valueInt` 等显式属性、`feature.<类别>[.<属性>]` 的可见状态读取由 `ItemQuery`/`CondEvaluator` 实现；语法摘要见 [SCRIPT_LANGUAGE.md §5.1](SCRIPT_LANGUAGE.md#51-typetagfeature-成员)。功能类别/状态可写内部 ID 或译名，属性名固定英文。
 
@@ -67,7 +72,7 @@
 
 - 固定支持 11 个语言代码：`en, zh, ja, de, ru, es, pl, fr, ptBR, ko, it`。文件可声明 `-- lang: zh, en`；未声明只取加载时玩家语言并给 `compile.default_language` 警告；**重复的 `-- lang` 声明或非法代码是加载期错误**，但同一列表里重复写同一代码（如 `zh, zh`）当前被接受并保留重复项。声明后按书写顺序，不读后续玩家语言切换。`disabled` 标头见语言文档。
 - `ScriptTranslations` 为每个加载/检查建立缓存，每种语言加载字段标签、目录、游戏表/属性。`ScriptLanguage.Resolve(domain,text)` 的顺序：① 任一有序语言中它是该域已知原始 ID → 直接返回（**原始 ID 永远最优先**）；② 按声明语言顺序找第一个反查命中的译名；否则保留文本，后续自然匹配不到。
-- 同一域内译名冲突：先登记的映射生效，后续被忽略并告警；每个显示文本/域只告警首次冲突。正向显示与 provider 派发不受反查冲突影响。没有字段别名、没有逐物品语言回退。
+- 除字段名外，同一域内译名冲突：先登记的映射生效，后续被忽略并告警；每个显示文本/域只告警首次冲突。正向显示与 provider 派发不受反查冲突影响。没有字段别名、没有逐物品语言回退。
 - 显示/排序只用**首选语言**（声明列表第一项）；缺译退回 ID。`name` 排序用首选语言的游戏物品名（玩家改名保留自定义原文）；其他可排序的字符串字段若带 `ValueCatalog`，排序值显示为首选语言标签、缺译退回 ID，再按序数比较。运行期取不到排序字段的候选排在后面，键相等保持原稳定顺序。数值按原始值，不受译名影响。
 - 普通 `name` 条件、`like`、`regexp` 针对**实际显示文本**（玩家改名优先）；声明语言含游戏物品名时，引号/裸显示名也可通过游戏 `Item` 表跨语言匹配非自定义名。排序的“首选语言译名”不改变条件对实际文本的语义。
 

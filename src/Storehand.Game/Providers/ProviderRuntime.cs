@@ -9,9 +9,9 @@ namespace Storehand.Game
         private static FieldRegistry Build()
         {
             var registry = new FieldRegistry();
-            registry.Register(new WorldFieldProvider());
-            registry.Register(new ItemFieldProvider());
-            registry.Register(new InventoryFieldProvider());
+            registry.RegisterKind(new WorldFieldProvider());
+            registry.RegisterKind(new ItemFieldProvider());
+            registry.RegisterKind(new InventoryFieldProvider());
             registry.Register(new PartFieldProvider());
             return registry;
         }

@@ -148,13 +148,39 @@ namespace Storehand.Core.Tests
                 Id = "Part01", Description = "成分百分比与零分母", Input = "1981/2000, 0/0, 0/1",
                 Body = t =>
                 {
-                    var dust = FieldValue.Part(1981, 2000);
-                    t.Equal(1981L, dust.AsLong(), "裸数字");
-                    t.Equal(99.05d, dust.PartValue.Percentage, "梦尘");
-                    t.Equal(99.26d, new PartValue(4963, 5000).Percentage, "咖啡因药片");
-                    t.Equal(true, new PartValue(1, 3).Percentage > 33.33d, "保留精度");
-                    t.Equal(false, new PartValue(0, 0).HasPercentage, "空容器");
-                    t.Equal(0d, new PartValue(0, 1).Percentage, "无此成分");
+                    var dust = PercentProvider.Create(1981, 2000);
+                    Provider provider = new PercentProvider();
+                    t.Equal(1981L, provider.AsNumber(dust).Value.Integer, "裸数字");
+                    t.Equal(99.05d, ((PercentValue)dust.Receiver).Percentage, "梦尘");
+                    t.Equal(99.26d, new PercentValue(4963, 5000).Percentage, "咖啡因药片");
+                    t.Equal(true, new PercentValue(1, 3).Percentage > 33.33d, "保留精度");
+                    t.Equal(false, new PercentValue(0, 0).HasPercentage, "空容器");
+                    t.Equal(0d, new PercentValue(0, 1).Percentage, "无此成分");
+                }
+            });
+            cases.Add(new TestCase
+            {
+                Id = "Kind01", Description = "类型排序能力与百分数", Input = "kind",
+                Body = t =>
+                {
+                    var kinds = System.Linq.Enumerable.ToDictionary(Provider.Builtins(), k => k.Kind);
+                    foreach (var id in new[] { FieldKind.Int, FieldKind.Set })
+                    {
+                        var kind = kinds[id];
+                        t.Equal(id == FieldKind.Int, kind.ResolveSortable(new FieldDefinition("a", id)), "继承");
+                        t.Equal(false, kind.ResolveSortable(new FieldDefinition("b", id, false)), "禁用");
+                        bool allowed = false;
+                        try { allowed = kind.ResolveSortable(new FieldDefinition("c", id, true)); }
+                        catch (ArgumentException) { }
+                        t.Equal(id == FieldKind.Int, allowed, "强制开启");
+                    }
+                    var percent = kinds[FieldKind.Percent];
+                    var value = PercentProvider.Create(1.5, 3L);
+                    t.Equal(50d, ((PercentValue)value.Receiver).Percentage, "混合数值");
+                    t.Equal(1.5, percent.Get("amount").Read(value).Value.NumberValue.Real, "保留小数");
+                    t.Equal(false, percent.Get("percentage").Read(PercentProvider.Create(1, 0)).HasValue, "零分母");
+                    t.Equal(true, ((IOrdered)percent).CompareSame(PercentProvider.Create(60,120), PercentProvider.Create(50,50)) > 0, "原量优先");
+                    t.Equal(true, new Number(9007199254740993L).CompareTo(new Number(9007199254740992d)) > 0, "精确整数");
                 }
             });
             cases.Add(new TestCase
@@ -162,13 +188,32 @@ namespace Storehand.Core.Tests
                 Id = "Part02", Description = "成分排序", Input = "10/20, 8/8, 8/10, 0/1, 0/0",
                 Body = t =>
                 {
-                    t.Equal(true, new FieldDefinition("WATER", FieldKind.Part, true).Sortable, "允许排序");
-                    var parts = new[] { new PartValue(10,20), new PartValue(8,8), new PartValue(8,10),
-                        new PartValue(0,1), new PartValue(0,0) };
+                    t.Equal(true, new FieldDefinition("WATER", FieldKind.Percent, true).Sortable.Value, "允许排序");
+                    var parts = new[] { new PercentValue(10,20), new PercentValue(8,8), new PercentValue(8,10),
+                        new PercentValue(0,1), new PercentValue(0,0) };
                     for (int i = 0; i < parts.Length; i++)
                         for (int j = 0; j < parts.Length; j++)
                             t.Equal(Math.Sign(j-i), Math.Sign(parts[i].CompareTo(parts[j])), "排序");
-                    t.Equal(0, new PartValue(0, 5).CompareTo(new PartValue(0, 7)), "稳定平局");
+                    t.Equal(0, new PercentValue(0, 5).CompareTo(new PercentValue(0, 7)), "稳定平局");
+                }
+            });
+
+            cases.Add(new TestCase
+            {
+                Id = "Storage01", Description = "引用载荷和内联数值", Input = "set, string, bool, number",
+                Body = t =>
+                {
+                    var kinds = System.Linq.Enumerable.ToDictionary(Provider.Builtins(), k => k.Kind);
+                    var entries = new[] { "a", "b" };
+                    var set = SetProvider.Create(entries);
+                    t.Equal(true, ReferenceEquals(entries, set.Receiver), "集合不复制");
+                    t.Equal(true, ((IMembership)kinds[set.Kind]).Has(set, "b"), "集合查询");
+                    t.Equal(false, kinds[set.Kind].AsBool(SetProvider.Create(null)), "空集合");
+                    t.Equal("", kinds[FieldKind.String].AsString(FieldValue.String(null)), "空字符串");
+                    t.Equal(1L, kinds[FieldKind.Bool].AsNumber(FieldValue.Bool(true)).Value.Integer, "布尔数值");
+                    var large = FieldValue.Numeric(9007199254740993L);
+                    t.Equal(true, large.Receiver == null, "数值无引用");
+                    t.Equal(9007199254740993L, kinds[large.Kind].AsNumber(large).Value.Integer, "整数精度");
                 }
             });
 

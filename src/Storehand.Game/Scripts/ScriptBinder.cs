@@ -95,13 +95,33 @@ namespace Storehand.Scripts
             }
         }
 
-        private string ResolveKey(string key, string providerId, FieldScope scope)
+        private string ResolveKey(string key, string providerId, bool world, int line, int column, out string kind)
         {
+            kind = null;
             string qualified = providerId == null ? key : providerId + ":" + key;
-            if (fields.Has(scope, qualified)) return qualified;
-            string domain = "field/" + scope + (providerId == null ? "" : "/" + providerId);
-            string canonical = language.Resolve(domain, key);
-            return providerId == null ? canonical : providerId + ":" + canonical;
+            var matches = new List<string>();
+            foreach (var candidate in world ? QueryTarget.Globals : QueryTarget.SelectionKinds)
+            {
+                int before = matches.Count;
+                if (providerId != null && fields.Has(candidate, qualified)) matches.Add(qualified);
+                else
+                {
+                    var names = fields.Matches(candidate, qualified);
+                    if (names.Count == 0) names = language.FieldNames(candidate, providerId, key);
+                    matches.AddRange(names);
+                }
+                if (matches.Count > before) kind = candidate;
+            }
+            if (matches.Count > 1)
+            {
+                file.Diagnostics.Add(Diagnostic.Error(file.Path, line, column, "compile.ambiguous_field",
+                    qualified, string.Join(", ", matches)));
+                return null;
+            }
+            if (matches.Count == 0) return qualified;
+            string canonical = matches[0];
+            string raw = canonical.Substring(canonical.IndexOf(':') + 1);
+            return providerId == null && fields.Has(kind, raw) ? raw : canonical;
         }
 
         private void Sort(SortKeySpec sort)
@@ -111,12 +131,14 @@ namespace Storehand.Scripts
             string key = parts[parts.Length - 1];
             if (key.Equals("basevalue", StringComparison.OrdinalIgnoreCase)) key = "base_value";
             string providerId = parts.Length == 2 ? parts[0] : null;
-            string resolved = ResolveKey(key, providerId, FieldScope.Item);
-            if (!fields.Has(FieldScope.Item, resolved))
-                resolved = ResolveKey(key.ToLowerInvariant(), providerId, FieldScope.Item);
-            if (fields.Definition(FieldScope.Item, resolved)?.Sortable != true)
+            string resolved = ResolveKey(key, providerId, false, sort.Line, sort.Column, out var kind);
+            if (resolved == null) return;
+            if (!fields.Has(kind, resolved))
+                resolved = ResolveKey(key.ToLowerInvariant(), providerId, false, sort.Line, sort.Column, out kind);
+            if (resolved == null) return;
+            if (!fields.Sortable(fields.Definition(kind, resolved)))
                 file.Diagnostics.Add(Diagnostic.Error(file.Path, sort.Line, sort.Column, "compile.unsortable", sort.Path));
-            else sort.Path = resolved;
+            else { sort.Path = resolved; sort.BoundKind = kind; }
         }
 
         private void Condition(Cond cond, bool world = false)
@@ -140,47 +162,53 @@ namespace Storehand.Scripts
             }
             else
             {
-                FieldScope scope = world ? FieldScope.World : FieldScope.Item;
-                var key = ResolveKey(path.Name, path.Scope, scope);
-                if (!world && !fields.Has(scope, key))
-                {
-                    scope = FieldScope.Inventory;
-                    key = ResolveKey(path.Name, path.Scope, scope);
-                }
+                var key = ResolveKey(path.Name, path.Namespace, world, path.Line, path.Column, out var scope);
+                if (key == null) return;
                 if (!fields.Has(scope, key))
                 {
                     file.Diagnostics.Add(Diagnostic.Error(file.Path, path.Line, path.Column, "compile.selector_field", path.Text));
                     return;
                 }
-                path.BoundScope = scope;
+                path.BoundKind = scope;
+                path.Steps.Clear();
+                path.Steps.Add(fields.Bind(scope, key));
                 var definition = fields.Definition(scope, key);
                 catalog = definition?.ValueCatalog;
                 numeric = definition?.Kind == FieldKind.Int;
+                if (key.Contains(":")) path.Namespace = key.Substring(0, key.IndexOf(':'));
                 path.Name = key.Substring(key.IndexOf(':') + 1);
-                bool feature = catalog == "item/feature";
-                bool tag = catalog == "item/tag";
+                var kind = fields.Kind(definition.Kind);
                 if (membership)
                 {
-                    if (definition?.Kind != FieldKind.Set || path.Key != null ||
+                    if (!(kind is IMembership) || path.Key != null ||
                         Array.Exists(((CondIn)cond).Values, v => v.Kind != ValueKind.String && v.Kind != ValueKind.Identifier))
                     {
                         InvalidQuery(path);
                         return;
                     }
-                    if (feature) catalog = "featureCategory";
+                    catalog = kind.KeyCatalog ?? catalog;
                 }
-                else if (feature || (tag && path.Key != null))
+                else
                 {
-                    if (!Storehand.Game.ItemQuery.Valid(path)) { InvalidQuery(path); return; }
-                    path.Language = language;
-                    if (path.Key != null)
-                        path.Key = language.Resolve(feature ? "featureCategory" : catalog, path.Key);
-                    return;
-                }
-                else if (path.Key != null || tag || catalog == "item/type")
-                {
-                    InvalidQuery(path);
-                    return;
+                    for (int i = 0; i < path.Segments.Count; i++)
+                    {
+                        string segment = path.Segments[i];
+                        if (string.IsNullOrWhiteSpace(segment)) { InvalidQuery(path); return; }
+                        if (kind.KeyCatalog != null)
+                            segment = path.Segments[i] = language.Resolve(kind.KeyCatalog, segment);
+                        var step = fields.Bind(kind.Kind, segment);
+                        if (step == null) { InvalidQuery(path); return; }
+                        path.Steps.Add(step);
+                        kind = fields.Kind(step.Kind);
+                        catalog = null;
+                    }
+                    if (kind is IProjection projection)
+                    {
+                        path.Language = language;
+                        path.Projection = value => projection.Project(value, path);
+                        return;
+                    }
+                    if (kind.KeyCatalog != null || catalog == "item/type") { InvalidQuery(path); return; }
                 }
             }
             if (catalog == null) return;

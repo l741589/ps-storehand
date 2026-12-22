@@ -955,19 +955,14 @@ namespace Storehand.Core.Lang
                 name = scoped.Text;
                 Advance();
             }
-            var path = new FieldPath { Scope = scope, Name = name, Line = first.Line, Column = first.Column };
-            if (Current.Kind == TokenKind.Dot)
+            var path = new FieldPath { Namespace = scope, Name = name, Line = first.Line, Column = first.Column };
+            while (Current.Kind == TokenKind.Dot)
             {
                 Advance();
                 if (Current.Kind != TokenKind.Identifier && Current.Kind != TokenKind.String)
                     throw Fail(Current, "parse.field_name_required", Current.Describe());
-                path.Key = Current.Text;
+                path.Segments.Add(Current.Text);
                 Advance();
-                if (Current.Kind == TokenKind.Dot)
-                {
-                    Advance();
-                    path.Member = Expect(TokenKind.Identifier, "parse.field_name_required", Current.Describe()).Text;
-                }
             }
             return path;
         }

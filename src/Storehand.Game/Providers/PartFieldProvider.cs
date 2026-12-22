@@ -17,13 +17,13 @@ namespace Storehand.Providers
         }
     }
 
-    internal sealed class PartFieldProvider : IFieldProvider
+    internal sealed class PartFieldProvider : Provider<GameItem>
     {
         private const string Prefix = "CURRENT_PART_";
         private readonly Dictionary<string, string> tags = new Dictionary<string, string>();
-        public string ProviderId => "part";
-        public FieldScope Scope => FieldScope.Item;
-        public IReadOnlyList<FieldDefinition> Fields { get; }
+        public override string ProviderId => "part";
+        public override string Kind => FieldKind.Item;
+        public override IReadOnlyList<FieldDefinition> Fields { get; }
 
         public PartFieldProvider()
         {
@@ -36,21 +36,19 @@ namespace Storehand.Providers
                 var key = tag.Substring(Prefix.Length);
                 if (tags.ContainsKey(key)) continue;
                 tags.Add(key, tag);
-                fields.Add(new FieldDefinition(key, FieldKind.Part, sortable: true));
+                fields.Add(new FieldDefinition(key, FieldKind.Percent, sortable: true));
             }
             Fields = fields.AsReadOnly();
         }
 
-        public bool Supports(in FieldContext ctx) => ctx.Item != null;
+        protected override bool Supports(GameItem item, in FieldContext context) =>
+            item.modifiedState?.dict != null && (item.IsTag("CHEM_ITEM_TAG") || item.IsTag("LIQUID_CONTAINER_TAG"));
 
-        public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
+        protected override bool TryGet(GameItem item, in FieldContext ctx, string field, out FieldValue value)
         {
             value = default;
-            var item = ctx.Item;
-            if (item == null || item.modifiedState?.dict == null ||
-                (!item.IsTag("CHEM_ITEM_TAG") && !item.IsTag("LIQUID_CONTAINER_TAG")) ||
-                !tags.TryGetValue(field, out var tag)) return false;
-            value = FieldValue.Part(item.ReadTagInt(tag), ctx.Totals?.Get(item) ?? WaterHelper.GetTotalVolume(item));
+            if (!tags.TryGetValue(field, out var tag)) return false;
+            value = PercentProvider.Create(item.ReadTagInt(tag), (ctx.Cache as PartTotals)?.Get(item) ?? WaterHelper.GetTotalVolume(item));
             return true;
         }
     }

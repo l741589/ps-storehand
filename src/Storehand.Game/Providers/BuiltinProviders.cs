@@ -5,23 +5,18 @@ using UnityEngine;
 namespace Storehand.Providers
 {
     /// <summary>day / cash / open.</summary>
-    public sealed class WorldFieldProvider : IFieldProvider
+    public sealed class WorldFieldProvider : Provider<object>
     {
-        public string ProviderId => "world";
-        public FieldScope Scope => FieldScope.World;
-        public IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
+        public override string ProviderId => "world";
+        public override string Kind => FieldKind.World;
+        public override IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
         {
             new FieldDefinition("day", FieldKind.Int),
             new FieldDefinition("cash", FieldKind.Int),
             new FieldDefinition("open", FieldKind.Bool),
         });
 
-        public bool Supports(in FieldContext ctx)
-        {
-            return ctx.IsWorld;
-        }
-
-        public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
+        protected override bool TryGet(object world, in FieldContext ctx, string field, out FieldValue value)
         {
             switch (field)
             {
@@ -68,11 +63,11 @@ namespace Storehand.Providers
     }
 
     /// <summary>Item properties and path depth.</summary>
-    public sealed class ItemFieldProvider : IFieldProvider
+    public sealed class ItemFieldProvider : Provider<GameItem>
     {
-        public string ProviderId => "item";
-        public FieldScope Scope => FieldScope.Item;
-        public IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
+        public override string ProviderId => "item";
+        public override string Kind => FieldKind.Item;
+        public override IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
         {
             new FieldDefinition("liquid", FieldKind.Long, sortable: true),
             new FieldDefinition("capacity", FieldKind.Long, sortable: true),
@@ -82,10 +77,10 @@ namespace Storehand.Providers
             new FieldDefinition("value", FieldKind.Long, sortable: true),
             new FieldDefinition("base_value", FieldKind.Long, sortable: true),
             new FieldDefinition("size", FieldKind.Int, sortable: true),
-            new FieldDefinition("depth", FieldKind.Int, translate: false),
-            new FieldDefinition("tag", FieldKind.Set, valueCatalog: "item/tag", translate: false),
+            new FieldDefinition("depth", FieldKind.Int, sortable: false, translate: false),
+            new FieldDefinition("tag", FieldKind.TagMap, valueCatalog: "item/tag", translate: false),
             new FieldDefinition("type", FieldKind.Set, valueCatalog: "item/type"),
-            new FieldDefinition("feature", FieldKind.Set, valueCatalog: "item/feature", translate: false),
+            new FieldDefinition("feature", FieldKind.FeatureMap, valueCatalog: "item/feature", translate: false),
             new FieldDefinition("stolen", FieldKind.Bool),
             new FieldDefinition("contraband", FieldKind.Bool),
             new FieldDefinition("owned", FieldKind.Bool),
@@ -96,14 +91,8 @@ namespace Storehand.Providers
             new FieldDefinition("contraband_level", FieldKind.Int, sortable: true, valueCatalog: "item/contrabandLevel"),
         });
 
-        public bool Supports(in FieldContext ctx)
+        protected override bool TryGet(GameItem item, in FieldContext ctx, string field, out FieldValue value)
         {
-            return ctx.Item != null;
-        }
-
-        public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
-        {
-            GameItem item = ctx.Item;
             if (item == null)
             {
                 value = default(FieldValue);
@@ -137,38 +126,14 @@ namespace Storehand.Providers
                     value = FieldValue.Int(ctx.Depth);
                     return true;
                 case "tag":
-                {
-                    TagSystem state = item.modifiedState ?? item.state;
-                    if (state == null || state.dict == null)
-                    {
-                        value = FieldValue.Set(null);
-                        return true;
-                    }
-                    var tags = new List<string>(state.dict.Count);
-                    foreach (var pair in state.dict)
-                    {
-                        if (pair.Value != null && pair.Value.valueEnabled) tags.Add(pair.Key);
-                    }
-                    value = FieldValue.Set(tags);
+                    value = FieldValue.Reference(FieldKind.TagMap, item);
                     return true;
-                }
                 case "type":
-                    value = FieldValue.Set(item.itemTypes);
+                    value = SetProvider.Create(item.itemTypes);
                     return true;
                 case "feature":
-                {
-                    var features = new List<string>();
-                    if (item.itemFeatures != null)
-                    {
-                        for (int i = 0; i < item.itemFeatures.Count; i++)
-                        {
-                            ItemFeature f = item.itemFeatures[i];
-                            if (Storehand.Game.ItemQuery.Visible(item, f)) features.Add(f.category);
-                        }
-                    }
-                    value = FieldValue.Set(features);
+                    value = FieldValue.Reference(FieldKind.FeatureMap, item);
                     return true;
-                }
                 case "stolen":
                     value = FieldValue.Bool(item.IsTag("STOLEN_TAG"));
                     return true;
@@ -236,23 +201,20 @@ namespace Storehand.Providers
         }
     }
 
-    public sealed class InventoryFieldProvider : IFieldProvider
+    public sealed class InventoryFieldProvider : Provider<GameInventory>
     {
-        public string ProviderId => "inventory";
-        public FieldScope Scope => FieldScope.Inventory;
-        public IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
+        public override string ProviderId => "inventory";
+        public override string Kind => FieldKind.Inventory;
+        public override IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
         {
             new FieldDefinition("locked", FieldKind.Bool),
             new FieldDefinition("kind", FieldKind.String, translate: false),
             new FieldDefinition("free", FieldKind.Int),
         });
 
-        public bool Supports(in FieldContext ctx) => ctx.Inventory != null;
-
-        public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
+        protected override bool TryGet(GameInventory inventory, in FieldContext ctx, string field, out FieldValue value)
         {
             value = default;
-            var inventory = ctx.Inventory;
             if (inventory == null) return false;
             switch (field)
             {

@@ -1,124 +1,53 @@
-using System.Collections.Generic;
-
 namespace Storehand.Core.Fields
 {
-    public enum FieldScope
+    public static class FieldKind
     {
-        World = 0,
-        Item = 1,
-        Inventory = 2,
-        Event = 4
+        public const string Item = "Item", Inventory = "Inventory", World = "World", Event = "Event";
+        public const string Int = "int", Long = "long", Float = "float", Bool = "bool", String = "string";
+        public const string Number = "number", Set = "set", Percent = "percent", TagMap = "tag_map", FeatureMap = "feature_map";
     }
 
-    public enum FieldKind
+    public readonly struct Number : System.IComparable<Number>
     {
-        Int = 0,
-        Long = 1,
-        Float = 2,
-        Bool = 3,
-        String = 4,
-        Set = 5,
-        Object = 6,
-        Part = 7
-    }
-
-    public readonly struct PartValue : System.IComparable<PartValue>
-    {
-        public readonly long Amount;
-        public readonly long Total;
-        public PartValue(long amount, long total) { Amount = amount; Total = total; }
-        public bool HasPercentage => Total > 0;
-        // Scale the integer first so 1981/2000 compares equal to the literal 99.05%.
-        public double Percentage => HasPercentage ? Amount * 100d / Total : double.NaN;
-
-        public int CompareTo(PartValue other)
+        public readonly long Integer;
+        public readonly double Real;
+        public readonly bool Floating;
+        public Number(long n) { Integer = n; Real = n; Floating = false; }
+        public Number(double n) { Integer = 0; Real = n; Floating = true; }
+        public static implicit operator Number(long n) => new Number(n);
+        public static implicit operator Number(double n) => new Number(n);
+        public int CompareTo(Number b)
         {
-            int amount = Amount.CompareTo(other.Amount);
-            if (amount != 0) return amount;
-            if (!HasPercentage || !other.HasPercentage)
-                return HasPercentage.CompareTo(other.HasPercentage);
-            return Percentage.CompareTo(other.Percentage);
+            if (!Floating && !b.Floating) return Integer.CompareTo(b.Integer);
+            if (Floating && b.Floating) return Real.CompareTo(b.Real);
+            if (Floating) return -b.CompareTo(this);
+            if (double.IsNaN(b.Real) || b.Real < long.MinValue) return 1;
+            if (b.Real >= 9223372036854775808d) return -1;
+            int result = Integer.CompareTo((long)b.Real);
+            return result != 0 ? result : Real.CompareTo(b.Real);
         }
     }
 
-    /// <summary>
-    /// Closed value type shared by the pure core and the game layer. Keeps predicate
-    /// evaluation free of object boxing and makes illegal comparisons detectable at load time.
-    /// </summary>
+    // Only numeric values (including booleans) need inline storage.
     public readonly struct FieldValue
     {
-        public readonly FieldKind Kind;
-        public readonly long LongValue;
-        public readonly double FloatValue;
-        public readonly bool BoolValue;
-        public readonly string StringValue;
-        public readonly IReadOnlyCollection<string> SetValue;
+        public readonly string Kind;
+        public readonly Number NumberValue;
+        public readonly object Receiver;
 
-        private readonly long partTotal;
-        public PartValue PartValue => new PartValue(LongValue, partTotal);
-        public static FieldValue Part(long amount, long total) =>
-            new FieldValue(FieldKind.Part, amount, amount, false, null, null, total);
-
-        private FieldValue(FieldKind kind, long l, double f, bool b, string s, IReadOnlyCollection<string> set, long total = 0)
+        private FieldValue(string kind, Number number, object receiver = null)
         {
-            partTotal = total;
             Kind = kind;
-            LongValue = l;
-            FloatValue = f;
-            BoolValue = b;
-            StringValue = s;
-            SetValue = set;
+            NumberValue = number;
+            Receiver = receiver;
         }
 
-        public static FieldValue Int(long v)
-        {
-            return new FieldValue(FieldKind.Int, v, v, false, null, null);
-        }
-
-        public static FieldValue Long(long v)
-        {
-            return new FieldValue(FieldKind.Long, v, v, false, null, null);
-        }
-
-        public static FieldValue Float(double v)
-        {
-            return new FieldValue(FieldKind.Float, 0L, v, false, null, null);
-        }
-
-        public static FieldValue Bool(bool v)
-        {
-            return new FieldValue(FieldKind.Bool, 0L, 0d, v, null, null);
-        }
-
-        public static FieldValue String(string v)
-        {
-            return new FieldValue(FieldKind.String, 0L, 0d, false, v ?? "", null);
-        }
-
-        public static FieldValue Set(IReadOnlyCollection<string> v)
-        {
-            return new FieldValue(FieldKind.Set, 0L, 0d, false, null, v ?? EmptySet);
-        }
-
-        private static readonly string[] EmptySet = new string[0];
-
-        public bool IsNumeric
-        {
-            get { return Kind == FieldKind.Int || Kind == FieldKind.Long || Kind == FieldKind.Float || Kind == FieldKind.Part; }
-        }
-
-        public double AsDouble()
-        {
-            if (Kind == FieldKind.Float) return FloatValue;
-            if (IsNumeric) return LongValue;
-            return 0d;
-        }
-
-        public long AsLong()
-        {
-            if (Kind == FieldKind.Float) return (long)FloatValue;
-            if (IsNumeric) return LongValue;
-            return 0L;
-        }
+        public static FieldValue Int(long value) => new FieldValue(FieldKind.Int, value);
+        public static FieldValue Long(long value) => new FieldValue(FieldKind.Long, value);
+        public static FieldValue Float(double value) => new FieldValue(FieldKind.Float, value);
+        public static FieldValue Numeric(Number value) => new FieldValue(FieldKind.Number, value);
+        public static FieldValue Bool(bool value) => new FieldValue(FieldKind.Bool, value ? 1L : 0L);
+        public static FieldValue String(string value) => Reference(FieldKind.String, value ?? "");
+        public static FieldValue Reference(string kind, object receiver) => new FieldValue(kind, default, receiver);
     }
 }

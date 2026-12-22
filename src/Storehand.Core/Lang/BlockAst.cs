@@ -115,6 +115,7 @@ namespace Storehand.Core.Lang
     public sealed class SortKeySpec
     {
         public string Path;
+        public string BoundKind;
         public bool Descending;
         public bool Specified;
         public int Line;

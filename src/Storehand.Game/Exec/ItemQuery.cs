@@ -9,20 +9,118 @@ namespace Storehand.Game
 {
     internal static class ItemQuery
     {
-        public static bool Valid(FieldPath path)
+        // Each entry retains its receiver until the terminal projection. A feature
+        // category can expose several conditions, so selecting the first would lose data.
+        internal static IEnumerable<Provider> Kinds()
         {
-            if (path.Key != null && string.IsNullOrWhiteSpace(path.Key)) return false;
-            bool tag = path.Name == "tag";
-            switch (path.Member)
+            yield return new TagMapProvider();
+            yield return new FeatureMapProvider();
+            yield return new TagEntryProvider();
+            yield return new TagSlotProvider();
+            yield return new FeatureEntryProvider();
+            yield return new ConditionProvider();
+        }
+
+        private abstract class MapProvider : Provider, IMembership
+        {
+            public abstract bool Has(FieldValue root, string key);
+            public abstract override BoundMember Get(string key);
+        }
+
+        private sealed class TagMapProvider : MapProvider
+        {
+            public override string Kind => FieldKind.TagMap;
+            public override string KeyCatalog => "item/tag";
+
+            private static TagState Lookup(GameItem item, string key)
             {
-                case null: return true;
-                case "valueBool": case "valueEnabled": case "valueString":
-                case "valueInt": case "valueLong": case "valueFloat": case "valueDouble":
-                    return tag;
-                case "identifier": case "display": case "modValue": case "modValueDisplay":
-                case "customValue": case "compareValue":
-                    return !tag;
-                default: return false;
+                var state = item.modifiedState ?? item.state;
+                return state?.dict != null && state.dict.TryGetValue(key, out var tag) ? tag : null;
+            }
+
+            public override bool Has(FieldValue root, string key) =>
+                Lookup((GameItem)root.Receiver, key)?.valueEnabled == true;
+
+            public override BoundMember Get(string key) =>
+                new BoundMember(TagEntry, (root, _) =>
+                {
+                    var tag = Lookup((GameItem)root.Receiver, key);
+                    if (tag == null) return null;
+                    return FieldValue.Reference(TagEntry, tag);
+                });
+        }
+
+        private sealed class FeatureMapProvider : MapProvider, IProjection
+        {
+            public override string Kind => FieldKind.FeatureMap;
+            public override string KeyCatalog => "featureCategory";
+
+            public override bool Has(FieldValue root, string key)
+            {
+                var item = (GameItem)root.Receiver;
+                if (item.itemFeatures == null) return false;
+                foreach (var f in item.itemFeatures)
+                    if (f != null && f.category == key && Visible(item, f)) return true;
+                return false;
+            }
+
+            public override BoundMember Get(string key) => Forward(FeatureEntry);
+            public IEnumerable<FieldValue> Project(FieldValue value, FieldPath path) => Features(value, path);
+        }
+
+        private const string TagEntry = "tag_entry", FeatureEntry = "feature_entry";
+        private const string TagSlot = "tag_slot", Condition = "feature_condition";
+
+        // The terminal projection uses the resolved key and member stored on the path.
+        private static BoundMember Forward(string kind) =>
+            new BoundMember(kind, (value, _) => FieldValue.Reference(kind, value.Receiver));
+
+        private class TagSlotProvider : Provider, IProjection
+        {
+            public override string Kind => TagSlot;
+            public IEnumerable<FieldValue> Project(FieldValue value, FieldPath path) =>
+                TagValues((TagState)value.Receiver, path.Member);
+        }
+
+        private sealed class TagEntryProvider : TagSlotProvider
+        {
+            public override string Kind => TagEntry;
+            public override BoundMember Get(string member)
+            {
+                switch (member)
+                {
+                    case "valueBool": case "valueEnabled": case "valueString":
+                    case "valueInt": case "valueLong": case "valueFloat": case "valueDouble":
+                        return Forward(TagSlot);
+                    default: return null;
+                }
+            }
+        }
+
+        private static IEnumerable<FieldValue> Features(FieldValue value, FieldPath path)
+        {
+            var item = (GameItem)value.Receiver;
+            return FeatureValues(item, path, item.itemFeatures);
+        }
+
+        private class ConditionProvider : Provider, IProjection
+        {
+            public override string Kind => Condition;
+            public IEnumerable<FieldValue> Project(FieldValue value, FieldPath path) => Features(value, path);
+        }
+
+        private sealed class FeatureEntryProvider : ConditionProvider
+        {
+            public override string Kind => FeatureEntry;
+            public override BoundMember Get(string member)
+            {
+                switch (member)
+                {
+                    case "identifier": case "display": case "modValue": case "modValueDisplay":
+                    case "customValue": case "compareValue":
+                        return Forward(Condition);
+                    default: return null;
+                }
             }
         }
 
@@ -109,28 +207,20 @@ namespace Storehand.Game
 
     internal sealed partial class CondEvaluator
     {
-        private bool EvalMembership(CondIn test, in FieldContext ctx)
+        private bool EvalMembership(CondIn test, in QueryTarget ctx)
         {
-            if (!TryRead(test.Path, in ctx, out var field) || field.Kind != FieldKind.Set) return false;
+            if (!TryRead(test.Path, in ctx, out var field)) return false;
+            if (!(_fields.Kind(field.Kind) is IMembership membership)) return false;
             foreach (var v in test.Values)
             {
-                bool found = SetContains(field, v.Text);
+                bool found = membership.Has(field, v.Text);
                 if (test.Mode == Membership.All && !found) return false;
                 if (test.Mode != Membership.All && found) return test.Mode == Membership.Any;
             }
             return test.Mode != Membership.Any;
         }
 
-        private static bool EvalQuery(Cond cond, FieldPath path, GameItem item)
-        {
-            if (item == null) return false;
-            if (path.Name == "feature") return MatchValues(cond, ItemQuery.FeatureValues(item, path, item.itemFeatures));
-            var state = item.modifiedState ?? item.state;
-            return state?.dict != null && state.dict.TryGetValue(path.Key, out var tag) &&
-                MatchValues(cond, ItemQuery.TagValues(tag, path.Member));
-        }
-
-        internal static bool MatchValues(Cond cond, IEnumerable<FieldValue> values)
+        internal bool MatchValues(Cond cond, IEnumerable<FieldValue> values)
         {
             bool any = false;
             bool negate = cond is CondCompare comparison && comparison.Op == CompareOp.NotEqual;
@@ -148,9 +238,9 @@ namespace Storehand.Game
                 }
                 else if (field.Kind == FieldKind.String)
                 {
-                    if (cond is CondLike like && MatchText(field.StringValue,
+                    if (cond is CondLike like && MatchText((string)field.Receiver,
                         LikePattern(like.Pattern), true)) return true;
-                    if (cond is CondRegexp re && MatchText(field.StringValue, re.Pattern, false)) return true;
+                    if (cond is CondRegexp re && MatchText((string)field.Receiver, re.Pattern, false)) return true;
                 }
             }
             return any && negate;

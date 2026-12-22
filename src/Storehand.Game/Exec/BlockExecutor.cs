@@ -306,8 +306,10 @@ namespace Storehand.Game
         {
             if (sort == null || !sort.Specified) return;
             var key = sort.Path == "basevalue" ? "base_value" : sort.Path;
-            var definition = _fields.Definition(FieldScope.Item, key);
-            if (definition?.Sortable != true) throw new InvalidOperationException("Cannot sort by " + key);
+            var kind = sort.BoundKind ?? FieldKind.Item;
+            var definition = _fields.Definition(kind, key);
+            if (!_fields.Sortable(definition)) throw new InvalidOperationException("Cannot sort by " + key);
+            var ordered = (IOrdered)_fields.Kind(definition.Kind);
             var values = new Dictionary<GameItem, FieldValue>();
             var order = new Dictionary<GameItem, int>();
             for (int i = 0; i < items.Count; i++)
@@ -316,8 +318,9 @@ namespace Storehand.Game
                 order[item] = i;
                 int depth = 0;
                 depths?.TryGetValue(item, out depth);
-                var ctx = new FieldContext(item, null, depth, null, totals);
-                if (!_fields.TryGet(in ctx, key, out var value)) continue;
+                var ctx = kind == FieldKind.Inventory ? QueryTarget.ForItem(item, depth, null, totals)
+                    : QueryTarget.ForSelection(item, null, depth, null, totals);
+                if (!_fields.TryGet(in ctx, key, out var value, kind)) continue;
                 if (value.Kind != definition.Kind) throw new InvalidOperationException("Field kind mismatch: " + key);
                 var language = _selector.Language;
                 if (language != null && value.Kind == FieldKind.String)
@@ -325,7 +328,7 @@ namespace Storehand.Game
                     if ((key == "name" || key == "item:name") && !GeneralHelper.HasCustomName(item))
                         value = FieldValue.String(language.Display("item", item.identifier));
                     else if (definition.ValueCatalog != null)
-                        value = FieldValue.String(language.Display(definition.ValueCatalog, value.StringValue));
+                        value = FieldValue.String(language.Display(definition.ValueCatalog, (string)value.Receiver));
                 }
                 values[item] = value;
             }
@@ -334,12 +337,9 @@ namespace Storehand.Game
                 bool left = values.TryGetValue(a, out var x);
                 bool right = values.TryGetValue(b, out var y);
                 if (left != right) return left ? -1 : 1;
-                int c = definition.Kind == FieldKind.String ? string.CompareOrdinal(x.StringValue, y.StringValue)
-                    : definition.Kind == FieldKind.Part ? x.PartValue.CompareTo(y.PartValue)
-                    : definition.Kind == FieldKind.Float ? x.FloatValue.CompareTo(y.FloatValue)
-                    : x.LongValue.CompareTo(y.LongValue);
-                if (c == 0) return order[a].CompareTo(order[b]);
-                return sort.Descending ? -c : c;
+                if (!left) return order[a].CompareTo(order[b]);
+                int c = sort.Descending ? ordered.CompareSame(y, x) : ordered.CompareSame(x, y);
+                return c == 0 ? order[a].CompareTo(order[b]) : c;
             });
         }
 

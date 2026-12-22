@@ -133,13 +133,13 @@ namespace Storehand.Game
 
             // F01 world fields
             {
-                FieldContext ctx = FieldContext.World();
+                QueryTarget ctx = QueryTarget.World();
                 FieldValue day = default(FieldValue), cash = default(FieldValue), open = default(FieldValue);
                 bool ok = registry.TryGet(in ctx, "day", out day)
                           && registry.TryGet(in ctx, "cash", out cash)
                           && registry.TryGet(in ctx, "open", out open);
                 Add(suite, ok
-                    ? Ok("F01", "world: day=" + day.AsLong() + " cash=" + cash.AsLong() + " open=" + open.BoolValue)
+                    ? Ok("F01", "world: day=" + day.NumberValue.Integer + " cash=" + cash.NumberValue.Integer + " open=" + (open.NumberValue.Integer != 0))
                     : No("F01", "world 字段读取失败: " + Missing(registry, ctx, "day", "cash", "open")));
             }
 
@@ -153,7 +153,7 @@ namespace Storehand.Game
             }
             else
             {
-                FieldContext ctx = FieldContext.ForItem(item, 0);
+                QueryTarget ctx = QueryTarget.ForItem(item, 0);
 
                 // F02 scalars
                 {
@@ -166,9 +166,9 @@ namespace Storehand.Game
                               && registry.TryGet(in ctx, "size", out size)
                               && registry.TryGet(in ctx, "depth", out depth);
                     Add(suite, ok
-                        ? Ok("F02", id.StringValue + " | name=" + name.StringValue + " uid=" + uid.AsLong()
-                              + " value=" + value.AsLong() + " base=" + baseValue.AsLong()
-                              + " size=" + size.AsLong() + " depth=" + depth.AsLong())
+                        ? Ok("F02", (id.Receiver as string) + " | name=" + (name.Receiver as string) + " uid=" + uid.NumberValue.Integer
+                              + " value=" + value.NumberValue.Integer + " base=" + baseValue.NumberValue.Integer
+                              + " size=" + size.NumberValue.Integer + " depth=" + depth.NumberValue.Integer)
                         : No("F02", "标量字段读取失败: " + Missing(registry, ctx, "id", "name", "uid", "value", "base_value", "size", "depth")));
                 }
 
@@ -179,9 +179,9 @@ namespace Storehand.Game
                               && registry.TryGet(in ctx, "type", out types)
                               && registry.TryGet(in ctx, "feature", out features);
                     int typeCount = item.itemTypes != null ? item.itemTypes.Count : 0;
-                    bool typeOk = ok && types.SetValue != null && types.SetValue.Count == typeCount;
+                    bool typeOk = ok && tags.Receiver == item && features.Receiver == item && types.Kind == FieldKind.Set && Count(types) == typeCount;
                     Add(suite, ok && typeOk
-                        ? Ok("F03", "tag=" + Count(tags) + " type=" + Count(types) + " feature=" + Count(features))
+                        ? Ok("F03", "tag/feature receivers and type count=" + Count(types))
                         : No("F03", "集合字段不匹配（itemTypes=" + typeCount + "）"));
                 }
 
@@ -196,9 +196,9 @@ namespace Storehand.Game
                               && registry.TryGet(in ctx, "broken", out broken)
                               && registry.TryGet(in ctx, "powered", out powered);
                     Add(suite, ok
-                        ? Ok("F04", "stolen=" + stolen.BoolValue + " contraband=" + contraband.BoolValue
-                              + " owned=" + owned.BoolValue + " container=" + container.BoolValue
-                              + " machine=" + machine.BoolValue)
+                        ? Ok("F04", "stolen=" + (stolen.NumberValue.Integer != 0) + " contraband=" + (contraband.NumberValue.Integer != 0)
+                              + " owned=" + (owned.NumberValue.Integer != 0) + " container=" + (container.NumberValue.Integer != 0)
+                              + " machine=" + (machine.NumberValue.Integer != 0))
                         : No("F04", "布尔字段读取失败"));
                 }
 
@@ -206,9 +206,9 @@ namespace Storehand.Game
                 {
                     FieldValue level;
                     bool ok = registry.TryGet(in ctx, "contraband_level", out level);
-                    Add(suite, ok && level.AsLong() >= 0 && level.AsLong() <= 4
-                        ? Ok("F05", "contraband_level=" + level.AsLong())
-                        : No("F05", "contraband_level 非法: " + (ok ? level.AsLong().ToString() : "unreadable")));
+                    Add(suite, ok && level.NumberValue.Integer >= 0 && level.NumberValue.Integer <= 4
+                        ? Ok("F05", "contraband_level=" + level.NumberValue.Integer)
+                        : No("F05", "contraband_level 非法: " + (ok ? level.NumberValue.Integer.ToString() : "unreadable")));
                 }
             }
 
@@ -221,19 +221,19 @@ namespace Storehand.Game
                 }
                 else
                 {
-                    FieldContext cctx = FieldContext.ForItem(containerItem, 0);
+                    QueryTarget cctx = QueryTarget.ForItem(containerItem, 0);
                     FieldValue kind = default(FieldValue), locked = default(FieldValue), depth = default(FieldValue);
                     bool ok = registry.TryGet(in cctx, "kind", out kind)
                               && registry.TryGet(in cctx, "locked", out locked)
                               && registry.TryGet(in cctx, "depth", out depth);
                     Add(suite, ok
-                        ? Ok("F06", containerItem.identifier + " kind=" + kind.StringValue + " locked=" + locked.BoolValue)
+                        ? Ok("F06", containerItem.identifier + " kind=" + (kind.Receiver as string) + " locked=" + (locked.NumberValue.Integer != 0))
                         : No("F06", "容器字段读取失败"));
 
                     FieldValue free;
                     bool freeOk = registry.TryGet(in cctx, "free", out free);
-                    Add(suite, freeOk && free.AsLong() >= 0
-                        ? Ok("F12", containerItem.identifier + " free=" + free.AsLong())
+                    Add(suite, freeOk && free.NumberValue.Integer >= 0
+                        ? Ok("F12", containerItem.identifier + " free=" + free.NumberValue.Integer)
                         : No("F12", "容器 free 读取失败"));
                 }
             }
@@ -246,11 +246,11 @@ namespace Storehand.Game
                 }
                 else
                 {
-                    FieldContext cctx = FieldContext.ForItem(containerItem, 0);
+                    QueryTarget cctx = QueryTarget.ForItem(containerItem, 0);
                     FieldValue id;
                     bool ok = registry.TryGet(in cctx, "id", out id);
-                    Add(suite, ok && !string.IsNullOrEmpty(id.StringValue)
-                        ? Ok("F07", "读取所属物品字段: id=" + id.StringValue)
+                    Add(suite, ok && !string.IsNullOrEmpty((id.Receiver as string))
+                        ? Ok("F07", "读取所属物品字段: id=" + (id.Receiver as string))
                         : No("F07", "所属物品读取失败"));
                 }
             }
@@ -264,26 +264,26 @@ namespace Storehand.Game
                 }
                 else
                 {
-                    FieldContext lctx = FieldContext.ForItem(bottle, 0);
-                    var container = FieldContext.ForItem(bottle, 0);
+                    QueryTarget lctx = QueryTarget.ForItem(bottle, 0);
+                    var container = QueryTarget.ForItem(bottle, 0);
                     FieldValue liquid = default(FieldValue), capacity = default(FieldValue);
                     bool ok = registry.TryGet(in lctx, "liquid", out liquid)
                               && registry.TryGet(in lctx, "capacity", out capacity)
                               && registry.TryGet(in container, "item:liquid", out var fallback)
-                              && fallback.AsLong() == liquid.AsLong()
+                              && fallback.NumberValue.Integer == liquid.NumberValue.Integer
                               && liquid.Kind == FieldKind.Long && capacity.Kind == FieldKind.Long;
-                    Add(suite, ok && capacity.AsLong() > 0 && liquid.AsLong() > 0 && liquid.AsLong() <= capacity.AsLong()
-                        ? Ok("F08", bottle.identifier + " liquid=" + liquid.AsLong() + "/" + capacity.AsLong())
+                    Add(suite, ok && capacity.NumberValue.Integer > 0 && liquid.NumberValue.Integer > 0 && liquid.NumberValue.Integer <= capacity.NumberValue.Integer
+                        ? Ok("F08", bottle.identifier + " liquid=" + liquid.NumberValue.Integer + "/" + capacity.NumberValue.Integer)
                         : No("F08", "液体字段读取失败或越界"));
                 }
             }
 
             // F09 unknown field + candidates
             {
-                FieldContext ctx = FieldContext.World();
+                QueryTarget ctx = QueryTarget.World();
                 FieldValue ignored;
                 bool known = registry.TryGet(in ctx, "mana", out ignored);
-                var candidates = registry.Candidates(FieldScope.World);
+                var candidates = registry.Candidates(FieldKind.World);
                 Add(suite, !known && candidates.Count > 0
                     ? Ok("F09", "未知字段被拒绝，候选=" + string.Join(",", candidates.ToArray()))
                     : No("F09", "未知字段处理异常"));
@@ -298,7 +298,7 @@ namespace Storehand.Game
                 }
                 else
                 {
-                    FieldContext ctx = FieldContext.ForItem(probe, 0);
+                    QueryTarget ctx = QueryTarget.ForItem(probe, 0);
                     FieldValue id = default(FieldValue), value = default(FieldValue),
                                tags = default(FieldValue), stolen = default(FieldValue);
                     bool ok = registry.TryGet(in ctx, "id", out id)
@@ -308,10 +308,10 @@ namespace Storehand.Game
                     bool kinds = ok
                                  && id.Kind == FieldKind.String
                                  && (value.Kind == FieldKind.Int || value.Kind == FieldKind.Long)
-                                 && tags.Kind == FieldKind.Set
+                                 && tags.Kind == FieldKind.TagMap
                                  && stolen.Kind == FieldKind.Bool;
                     Add(suite, kinds
-                        ? Ok("F10", "kind: id=String value=Numeric tag=Set stolen=Bool")
+                        ? Ok("F10", "kind: id=String value=Numeric tag=TagMap stolen=Bool")
                         : No("F10", "字段类型不符合预期"));
                 }
             }
@@ -319,44 +319,46 @@ namespace Storehand.Game
             var providers = registry.Providers;
             Add(suite, providers.Count == 4 && providers[0] is WorldFieldProvider &&
                 providers[1] is ItemFieldProvider && providers[2] is InventoryFieldProvider &&
-                providers[3] is PartFieldProvider && registry.Has(FieldScope.Item, "part:WATER")
+                providers[3] is PartFieldProvider && registry.Has(FieldKind.Item, "part:WATER")
                 ? Ok("F13", "World / Item / Inventory / Part") : No("F13", "内置字段提供器注册异常"));
 
-            // F11 registry conflict: first registered wins
+            // F11 registry conflict: reject ambiguous bare keys
             {
                 var probeRegistry = new FieldRegistry();
-                probeRegistry.Register(new WorldFieldProvider());
+                probeRegistry.RegisterKind(new WorldFieldProvider());
                 probeRegistry.Register(new ConflictingWorldProvider());
+                probeRegistry.Register(new ConflictingWorldProvider("extra"));
                 bool rejected = false;
                 try { probeRegistry.Register(new ConflictingWorldProvider()); }
                 catch (ArgumentException) { rejected = true; }
-                FieldContext ctx = FieldContext.World();
+                QueryTarget ctx = QueryTarget.World();
                 FieldValue day = default(FieldValue);
+                Add(suite, probeRegistry.TryGet(in ctx, "other:extra", out var extra) && extra.NumberValue.Integer == 999
+                    ? Ok("Kind02", "shared provider namespace") : No("Kind02", "shared namespace failed"));
                 bool ok = probeRegistry.TryGet(in ctx, "day", out day);
-                bool qualified = probeRegistry.TryGet(in ctx, "other:day", out var other) && other.AsLong() == 999;
-                Add(suite, ok && rejected && qualified && day.AsLong() != 999
-                    ? Ok("F11", "同名字段先注册者胜出: day=" + day.AsLong())
-                    : No("F11", "注册冲突处理异常: day=" + day.AsLong()));
+                bool qualified = probeRegistry.TryGet(in ctx, "other:day", out var other) && other.NumberValue.Integer == 999;
+                Add(suite, !ok && rejected && qualified && probeRegistry.Matches(FieldKind.World, "day").Count == 2
+                    ? Ok("F11", "同名字段需限定: day=" + day.NumberValue.Integer)
+                    : No("F11", "注册冲突处理异常: day=" + day.NumberValue.Integer));
             }
 
             return suite;
         }
 
-        private sealed class ConflictingWorldProvider : IFieldProvider
+        private sealed class ConflictingWorldProvider : Provider<object>
         {
-            public string ProviderId => "other";
-            public FieldScope Scope => FieldScope.World;
-            public IReadOnlyList<FieldDefinition> Fields { get; } = new[] { new FieldDefinition("day", FieldKind.Int) };
-
-            public bool Supports(in FieldContext ctx)
+            public override string ProviderId => "other";
+            public override string Kind => FieldKind.World;
+            public override IReadOnlyList<FieldDefinition> Fields { get; }
+            public ConflictingWorldProvider(string key = "day")
             {
-                return true;
+                Fields = new[] { new FieldDefinition(key, FieldKind.Int) };
             }
 
-            public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
+            protected override bool TryGet(object world, in FieldContext ctx, string field, out FieldValue value)
             {
                 value = FieldValue.Int(999);
-                return field == "day";
+                return field == Fields[0].Key;
             }
         }
 
@@ -2379,10 +2381,10 @@ namespace Storehand.Game
 
         private static int Count(FieldValue value)
         {
-            return value.SetValue != null ? value.SetValue.Count : 0;
+            return value.Receiver is IReadOnlyCollection<string> entries ? entries.Count : -1;
         }
 
-        private static string Missing(FieldRegistry registry, FieldContext ctx, params string[] fields)
+        private static string Missing(FieldRegistry registry, QueryTarget ctx, params string[] fields)
         {
             var missing = new List<string>();
             foreach (string field in fields)

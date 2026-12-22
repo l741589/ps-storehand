@@ -79,12 +79,15 @@ namespace Storehand.Core.Lang
     public sealed class FieldPath
     {
         /// <summary>Optional provider (mod) prefix, e.g. `mymod` in `mymod:mana`.</summary>
-        public string Scope;
+        public string Namespace;
         public string Name;
-        public Fields.FieldScope? BoundScope;
+        public string BoundKind;
         public bool IsEventField;
-        public string Key;
-        public string Member;
+        public readonly List<string> Segments = new List<string>();
+        public string Key { get => Segments.Count == 0 ? null : Segments[0]; set => Segments[0] = value; }
+        public string Member => Segments.Count > 1 ? Segments[1] : null;
+        public readonly List<Fields.BoundMember> Steps = new List<Fields.BoundMember>();
+        public Func<Fields.FieldValue, IEnumerable<Fields.FieldValue>> Projection;
         public ScriptLanguage Language;
         public int Line;
         public int Column;
@@ -93,8 +96,8 @@ namespace Storehand.Core.Lang
         {
             get
             {
-                string prefix = IsEventField ? "event." : (Scope == null ? string.Empty : Scope + ":");
-                return prefix + Name + (Key == null ? "" : "." + Key) + (Member == null ? "" : "." + Member);
+                string prefix = IsEventField ? "event." : (Namespace == null ? string.Empty : Namespace + ":");
+                return prefix + Name + (Segments.Count == 0 ? "" : "." + string.Join(".", Segments));
             }
         }
 

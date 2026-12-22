@@ -197,7 +197,7 @@ value      = ["-"] (INT | DECIMAL) | VOLUME | PERCENT | STRING | NAME | "true" |
 
 | 作用域 | 内置字段 | 使用位置 |
 |---|---|---|
-| World | `day`、`cash`、`open` | `when`；每次触发求值一次 |
+| World | `day`、`cash`、`open` | `when`、选择器过滤、`where` 及排序均可访问 |
 | Item | `id`、`name`、`uid`、`value`、`base_value`、`size`、`depth`、`tag`、`type`、`feature`、`stolen`、`contraband`、`owned`、`is_container`、`is_machine`、`broken`、`powered`、`contraband_level` | `where` / `[]`；面板可读所属物品属性 |
 | Item 液体属性 | 液体容器的 `liquid`、`capacity` | `where` / `[]` |
 | Inventory | `free`、`locked`、`kind` | `[]` 或 `where` 中按能力解析；`kind` 值为 `grid`/`slot` |
@@ -206,6 +206,8 @@ value      = ["-"] (INT | DECIMAL) | VOLUME | PERCENT | STRING | NAME | "true" |
 `category` 已移除，分类请用 `type`。`liquid`、`capacity` 仍只适用于液体容器。
 
 **按成分过滤与排序**　液体容器和带 `CHEM_ITEM_TAG` 的物品均可写 `WATER >= 500mL and WATER >= 95%`。裸数字与 `uL` 表示微升，另支持 `mL` 和 `L`。中文可写 `水`，用 `part:水` 或 `part:WATER` 消除同名冲突。`max by 水`、`min by 水` 先按含量，再按占比排序。
+
+字段名或译名有多个候选时，使用 `providerId:原始字段名` 消歧。成分可显式读取 `part:水.amount`、`part:水.total`、`part:水.percentage`。最后一项是百分号前的数值，分母非正时读取失败。排序仍使用成分根字段。
 
 占比分母是当前全部成分的总量。总量为零时，`水 = 0` 成立，所有直接百分比比较（含 `!=`）均不成立。无成分系统的物品连 `水 = 0` 也不匹配。详见[成分字段](PART_FIELD_DESIGN.md)。
 
@@ -235,7 +237,7 @@ take from back where feature has 破旧
 take from back where feature.破旧.modValue = -75
 ```
 
-可用 `ProviderId:字段` 限定原始键或译名，例如 `world:天数`、`item:value`、`inventory:空余格数`、`part:水`。同一作用域的裸名固定使用首个注册者，读取失败时不切换提供器。排序也可写 `max by item:物品价值`。旧的 `storehand:字段` 不再支持。
+可用 `ProviderId:字段` 限定原始键或译名，例如 `world:天数`、`item:value`、`inventory:空余格数`、`part:水`。裸名在当前可用的接收者中必须唯一。读取失败时不切换提供器。排序也可写 `max by item:物品价值`。旧的 `storehand:字段` 不再支持。
 
 ## 6. 事件
 
@@ -280,7 +282,7 @@ end
 **语句分支 → 层级 → 父容器内 y → x → UID**，均升序；先处理写在前面的分支，每支内由外到内广度优先，同层跨父容器按各自局部行列先上后下、同行左到右，最后 UID 消歧。多格物品用锚点。栏、格子边界、虚拟根不加层级。
 
 1. 搜索过滤得到候选，同一 UID 多次命中保留默认排序最靠前的匹配。
-2. `max by 字段` 按字段降序、`min by 字段` 升序，只看物品本身不累加内容物。主键相等时，场景搜索候选保持完整默认键升序，`max` 不反转平局；**读取暂存（`from memory` / `put`）并显式排序时，平局保持入队顺序**。
+2. `max by 字段` 按字段降序、`min by 字段` 升序，物品字段不累加内容物。`inventory:free` 使用物品唯一的库存空间，无唯一空间时排在有值的候选之后。`world:day` 等世界字段对所有候选相同。主键相等时，场景搜索候选保持完整默认键升序，`max` 不反转平局；**读取暂存（`from memory` / `put`）并显式排序时，平局保持入队顺序**。
 3. 排序后截取数量，不限量也按同一顺序处理。搬出、登记暂存及多物品动作共用。**读取暂存**且未指定排序时保持入队顺序。
 4. 每件从第一个目标依次尝试；只有已直接位于该目标且满足显式落位才可直接完成。已在较后目标不妨碍尝试较前目标。禁止放入自身或后代。父容器先搬走时未入选内容物自然跟随；入选的子物品轮到时仍须独立取出落位。
 5. 单目标放不下试下一目标。全部尝试仍失败/目标集合为空，按当前源物品 `overflow` 处理：`skip`（默认）继续下一件，`stop` 结束整个块。已满足或失败的仍占名次，不递补。已完成操作不回滚。

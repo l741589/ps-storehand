@@ -13,21 +13,45 @@ namespace Storehand.Game
 {
     internal static partial class SelfTest
     {
-        private sealed class SortProbe : IFieldProvider
+        private sealed class NestedProbe : Provider<string>
+        {
+            public override string Kind => "test_receiver";
+            public override IReadOnlyList<FieldDefinition> Fields { get; } = new[]
+            {
+                new FieldDefinition("level", FieldKind.Int, translate: false)
+            };
+
+            protected override bool Supports(string receiver, in FieldContext context) =>
+                receiver.Length > 0 && context.Depth > 0;
+
+            protected override bool TryGet(string receiver, in FieldContext context, string key, out FieldValue result)
+            {
+                result = FieldValue.Int(context.Depth);
+                return key == "level";
+            }
+        }
+
+        private sealed class SortProbe : Provider<GameItem>
         {
             public int Calls;
-            public string ProviderId => "probe";
-            public FieldScope Scope => FieldScope.Item;
-            public IReadOnlyList<FieldDefinition> Fields { get; } = new[]
+            public override string ProviderId => "probe";
+            public override string Kind => FieldKind.Item;
+            public override IReadOnlyList<FieldDefinition> Fields { get; } = new[]
                 {
-                    new FieldDefinition("rank", FieldKind.Int, true, labelTable: "Mechanic", labelKey: "type_water"),
-                    new FieldDefinition("second", FieldKind.Int, true, labelTable: "Mechanic", labelKey: "type_water")
+                    new FieldDefinition("nested", "test_receiver", translate: false),
+                    new FieldDefinition("cash", FieldKind.Int, translate: false),
+                    new FieldDefinition("rank", FieldKind.Int, true, labelTable: "Mechanic", labelKey: "mech_module_stat_performance"),
+                    new FieldDefinition("second", FieldKind.Int, true, labelTable: "Mechanic", labelKey: "mech_module_stat_performance")
                 };
-            public bool Supports(in FieldContext ctx) => true;
-            public bool TryGet(in FieldContext ctx, string field, out FieldValue value)
+            protected override bool TryGet(GameItem item, in FieldContext ctx, string field, out FieldValue value)
             {
+                if (field == "nested")
+                {
+                    value = FieldValue.Reference("test_receiver", item.identifier);
+                    return true;
+                }
                 Calls++;
-                value = FieldValue.Int(-ctx.Item.uniqueId);
+                value = FieldValue.Int(-item.uniqueId);
                 return field == "rank";
             }
         }
@@ -39,7 +63,9 @@ namespace Storehand.Game
             {
                 var fields = new FieldRegistry();
                 foreach (var provider in ProviderRuntime.Registry.Providers)
-                    fields.Register(provider);
+                    if (provider is PartFieldProvider) fields.Register(provider);
+                    else fields.RegisterKind(provider);
+                fields.RegisterKind(new NestedProbe());
                 var probe = new SortProbe();
                 fields.Register(probe);
                 var binder = new ScriptBinder(fields);
@@ -60,6 +86,23 @@ namespace Storehand.Game
                 Verify("L15", liquidSort.Sort.Path == "liquid" &&
                     ((CondCompare)liquidSort.Source.Where).Path.Name == "capacity", "item liquid field translations");
                 var dry = items.First(i => !i.IsTag("LIQUID_CONTAINER_TAG"));
+                var nested = Query("probe:nested.level >= 0");
+                Verify("Kind02", evaluator.Eval(nested, QueryTarget.ForItem(dry, 2)) &&
+                    !evaluator.Eval(nested, QueryTarget.ForItem(dry, 0)) &&
+                    !Compile("zh", "* where probe:nested.day >= 0").Success,
+                    "custom receiver, context propagation and Supports");
+                Verify("World01", evaluator.EvalItem(Query("day >= 0 and world:天数 >= 0"), dry) &&
+                    !Compile("zh", "* where value.day >= 0").Success, "world available only at root");
+                Verify("World04", !Compile("zh", "* where cash >= 0").Success &&
+                    !Compile("zh", "max by cash *").Success &&
+                    Compile("zh", "* where world:cash >= 0 and probe:cash >= 0").Success,
+                    "cross-kind collision requires a namespace");
+                var worldSort = TakeFrom(Compile("zh", "max by world:day *")).Sort;
+                var sorted = items.Take(3).ToList();
+                var initial = sorted.ToArray();
+                executor.Sort(sorted, worldSort, null);
+                Verify("World02", sorted.SequenceEqual(initial) && worldSort.BoundKind == FieldKind.World,
+                    "stable world sort");
                 Verify("L16", !evaluator.EvalItem(Query("liquid = 0"), dry) &&
                     !evaluator.EvalItem(Query("capacity != 0"), dry), "dry items have no liquid fields");
 
@@ -105,12 +148,15 @@ namespace Storehand.Game
                 Verify("Part02", !evaluator.EvalItem(Query("part:WATER = 0"), ordinary) &&
                     !evaluator.EvalItem(Query("水 != 0%"), ordinary), "unsupported items");
                 bool PartMatches(string expr, long amount, long total) =>
-                    CondEvaluator.MatchValues(Query(expr), new[] { FieldValue.Part(amount, total) });
+                    evaluator.MatchValues(Query(expr), new[] { PercentProvider.Create(amount, total) });
                 Verify("Part03", PartMatches("水 = 0", 0, 0) && !PartMatches("水 = 0%", 0, 0) &&
                     PartMatches("水 = 0%", 0, 1) && PartMatches("part:水 in (1mL, 50%)", 2, 4) &&
                     PartMatches("WATER = 0.5L", 500000, 600000) &&
                     PartMatches("DREAM_CAP_EXTRACT = 99.05%", 1981, 2000), "units and percentages");
                 var bottle = items.First(i => i.IsTag("LIQUID_CONTAINER_TAG"));
+                Verify("Kind01", evaluator.EvalItem(Query("part:WATER.amount >= 0 and part:WATER.total >= 0"), bottle)
+                    && !Compile("zh", "* where part:WATER.amount.unknown = 1").Success
+                    && !Compile("zh", "max by depth *").Success, "bound getters and sorting opt-out");
                 var partItems = new List<GameItem> { ordinary, bottle };
                 executor.Sort(partItems, waterSort.Sort, null);
                 Verify("Part04", partItems[0] == bottle && evaluator.EvalItem(Query("水 >= 0uL"), bottle),
@@ -131,7 +177,7 @@ namespace Storehand.Game
                 bool TestTag(string expr)
                 {
                     Cond test = Query("tag.TEST" + expr);
-                    return CondEvaluator.MatchValues(test, ItemQuery.TagValues(tag, (test as CondCompare)?.Path.Member));
+                    return evaluator.MatchValues(test, ItemQuery.TagValues(tag, (test as CondCompare)?.Path.Member));
                 }
                 tag.Enable();
                 Verify("Q01", TestTag(" = 0") && TestTag(" = false") && TestTag(" = ''") &&
@@ -154,7 +200,7 @@ namespace Storehand.Game
                 bool Feature(string expr)
                 {
                     var c = (CondCompare)Query("feature" + expr);
-                    return CondEvaluator.MatchValues(c, ItemQuery.FeatureValues(sample, c.Path, new[] { fixture }));
+                    return evaluator.MatchValues(c, ItemQuery.FeatureValues(sample, c.Path, new[] { fixture }));
                 }
                 Verify("Q06", Feature(".免疫宁真伪 = 正品") && !Feature(" = 已过期") &&
                     Feature(".CATEGORY_GENUINE_INJECTOR = genuineInjector"), "public condition only");
@@ -173,7 +219,7 @@ namespace Storehand.Game
                 fixture.SetConditions(ItemConditionList.CreatePureWater(), ItemConditionList.CreatePureWater());
                 var water = (CondCompare)TakeFrom(Compile("en", "* where feature.CATEGORY_WATER_PURITY = 'Pure Water'")).Source.Where;
                 Verify("Q10", Feature(".水质纯度 = 纯水") &&
-                    CondEvaluator.MatchValues(water, ItemQuery.FeatureValues(sample, water.Path, new[] { fixture })),
+                    evaluator.MatchValues(water, ItemQuery.FeatureValues(sample, water.Path, new[] { fixture })),
                     "water in zh/en");
                 var oldWater = fixture.GetCurrentItemCondition();
                 oldWater.identifier = "旧标识";
@@ -181,7 +227,7 @@ namespace Storehand.Game
                 bool WaterMatches(string suffix)
                 {
                     var query = (CondCompare)TakeFrom(Compile("en", "* where feature.CATEGORY_WATER_PURITY" + suffix)).Source.Where;
-                    return CondEvaluator.MatchValues(query, ItemQuery.FeatureValues(sample, query.Path, new[] { fixture }));
+                    return evaluator.MatchValues(query, ItemQuery.FeatureValues(sample, query.Path, new[] { fixture }));
                 }
                 Verify("WaterLocale", WaterMatches(" = 'Pure Water'") && WaterMatches(" = '旧标识'") &&
                     WaterMatches(" = '旧显示'") && WaterMatches(".identifier = '旧标识'") &&
@@ -218,7 +264,7 @@ namespace Storehand.Game
                     items.All(i => evaluator.EvalItem(sets, i) == i.IsTag("CONTAINER_TAG")), "live tags and sets");
                 var numeric = new TagState("TEST");
                 numeric.Enable().SetLong(9007199254740993L).SetDouble(0.125).SetFloat(-1.5f);
-                bool Numeric(string comparison) => CondEvaluator.MatchValues(Query("tag.TEST " + comparison),
+                bool Numeric(string comparison) => evaluator.MatchValues(Query("tag.TEST " + comparison),
                     ItemQuery.TagValues(numeric, null));
                 Verify("Q13", Numeric("= 9007199254740993") && !Numeric("= 9007199254740992") &&
                     Numeric("= 0.125") && Numeric("= -1.5"), "integer precision and signed decimals");
@@ -226,7 +272,7 @@ namespace Storehand.Game
                 Verify("Q14", items.All(i => evaluator.EvalItem(compound, i) == i.IsTag("CONTAINER_TAG")),
                     "bare bool member and negative membership");
                 bool Match(FieldValue value, string expr) =>
-                    CondEvaluator.MatchValues(Query("tag.TEST" + expr), new[] { value });
+                    evaluator.MatchValues(Query("tag.TEST" + expr), new[] { value });
                 Verify("CMP1", !Match(FieldValue.Int(9), " > '50'") && Match(FieldValue.Int(1), " = true")
                     && Match(FieldValue.Bool(true), " > 0") && !Match(FieldValue.Bool(true), " > 1")
                     && !Match(FieldValue.Bool(false), " = 'false'"), "boolean and numeric ordering");
@@ -277,11 +323,10 @@ namespace Storehand.Game
                     x.Severity == DiagnosticSeverity.Warning), "missing header uses player locale");
                 Verify("L08", binder.Compile("-- lang: zh\nafter 关店 do forget end", "zh").Success &&
                     !binder.Compile("-- lang: en\nafter 关店 do forget end", "en").Success, "event language isolation");
-                var first = TakeFrom(Compile("zh", "max by probe:水 * where probe:水 < 0"));
-                Verify("L09", first.Sort.Path == "probe:rank" &&
-                    ((CondCompare)first.Source.Where).Path.Name == "rank" &&
+                Verify("L09", !Compile("zh", "max by probe:性能 *").Success &&
+                    !Compile("zh", "* where probe:性能 < 0").Success &&
                     TakeFrom(Compile("zh", "max by probe:second *")).Sort.Path == "probe:second",
-                    "same mod, first declared translation wins and raw key remains available");
+                    "ambiguous translated fields require raw keys");
                 var actual = binder.Compile("-- lang: zh\non 测试 when world:天数 >= 0 do take 1 max by item:占用格数 * where item:物品价值 >= 0 from 随身 end", "bound");
                 TakeFrom(actual);
                 var run = executor.Run(actual.Blocks[0]);
@@ -311,9 +356,11 @@ namespace Storehand.Game
                     Matches(":has(::* >= 2)") && Matches(":not(:has(::missing))") &&
                     !Matches(":not(:has(::chill))"), "panel membership and negation");
                 var chill = Selector.PanesOf(fridge, "chill").Single();
+                Verify("World03", evaluator.Eval(Query("world:day >= 0 and inventory:free >= 0"),
+                    QueryTarget.ForSelection(null, chill, 0)), "world and inventory without item");
                 Verify("PAN3", Matches(":has(::chill[locked=true])") == chill.IsInsertLocked() &&
                     Matches(":has(::chill[not locked])") != chill.IsInsertLocked() &&
-                    evaluator.Eval(Query("free >= 0"), new FieldContext(null, chill, 0)),
+                    evaluator.Eval(Query("free >= 0"), QueryTarget.ForSelection(null, chill, 0)),
                     "actual lock and inventory without item");
                 var group = new Selector.Panel();
                 var inner = new Selector.Panel { Index = 0 };

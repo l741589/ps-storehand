@@ -41,9 +41,9 @@ part:水 >= 95%
 ## 3. 注册、译名与冲突
 
 1. 在游戏初始化 `Liquid.Liquids` 后，从原生目录生成固定字段定义。以 `Liquid.currentPart` 去掉前缀 `CURRENT_PART_` 后的名称作为字段键，例如 `HEAVY_METAL`。不根据存档里当前出现的物品增删字段。
-2. 在其他内置 Provider 之后调用 `registry.Register(new PartFieldProvider())`。`ProviderId` 为 `part`，字段类型为可排序的 `FieldKind.Part`。
+2. 在其他内置 Provider 之后调用 `registry.Register(new PartFieldProvider())`。`ProviderId` 为 `part`，字段类型为可排序的 `FieldKind.Percent`。
 3. 使用游戏 `Mechanic` 表，通过 `part.fields.keys.properties` 按 `Liquid.InitLiquid` 的键映射读取译名，包括 `BLACK_POWDER` 对应的 `liquid_gunpowder`。沿用脚本声明的语言顺序，无需单独维护中文资源。
-4. 裸名冲突时优先使用先注册的 Provider。使用 `part:WATER` 或 `part:水` 显式选择成分字段。译名冲突时也要验证限定名能在指定 Provider 内解析。
+4. 裸名冲突时报歧义。使用 `part:WATER` 或 `part:水` 显式选择成分字段。译名冲突时也要验证限定名能在指定 Provider 内解析。
 
 裸名的字段定义和读取均固定使用第一个注册者。即使该物品无法读取此字段，也不会转向其他 Provider。
 
@@ -61,17 +61,17 @@ part:水 >= 95%
 | `ChemicalProductHelper.GradeProduct` | 有效成分量除以总量再乘 100，作为占比计算依据 |
 | `WaterHelper.GetContaminantPercentage` | 分母为水量，计算污染程度，不适用于通用成分占比 |
 
-在 Core 定义只读的 `PartValue`，保存 `Amount` 和 `Total` 两个整数值，提供 `HasPercentage`（`Total > 0`）。仅在分母有效时计算 `Amount * 100d / Total`，先放大整数以避免 `1981 / 2000` 与 `99.05%` 的浮点等值误差。游戏纯度格式化方法显示两位小数，比较沿用原生评级的完整精度。其他成分展示界面的舍入规则仍待核对。
+在 Core 定义只读的 `PercentValue`，保存 `Amount` 和 `Total` 两个数值，成分来源为整数，提供 `HasPercentage`（`Total > 0`）。仅在分母有效时计算 `Amount * 100d / Total`，先放大整数以避免 `1981 / 2000` 与 `99.05%` 的浮点等值误差。游戏纯度格式化方法显示两位小数，比较沿用原生评级的完整精度。其他成分展示界面的舍入规则仍待核对。
 
-保持 `IFieldProvider.TryGet` 签名不变。游戏层读取数据，Core 不引用游戏类型。`CondEvaluator.Compare` 在普通标量转换前处理 `FieldKind.Part`，保留右侧字面量的单位信息。
+保持 `IFieldProvider.TryGet` 签名不变。游戏层读取数据，Core 不引用游戏类型。`CondEvaluator.Compare` 在普通标量转换前处理 `FieldKind.Percent`，保留右侧字面量的单位信息。
 
 - 数字和体积按含量比较，复用现有微升换算。
 - 百分比按占比比较，`95%` 对应数值 95。其他字段的比较规则不变。
-- `in` 的每个候选值独立选择比较方式，同一次读取可复用同一个 `PartValue`。
+- `in` 的每个候选值独立选择比较方式，同一次读取可复用同一个 `PercentValue`。
 
 ## 5. 排序与查询缓存
 
-`PartValue` 实现 `IComparable<PartValue>`，并在 `BlockExecutor` 的排序分派中显式调用。仅实现接口不会改变现有排序逻辑。
+`PercentValue` 是实现 `IComparable<PercentValue>` 的不可变引用类型，由 `PercentProvider.Create` 创建并存入 `FieldValue.Receiver`。排序时 `BlockExecutor` 通过 `IOrdered.CompareSame` 比较已读取的值。
 
 1. 先比较含量，含量相等再比较占比。`max by` 两项均降序，`min by` 两项均升序。
 2. 含量相同且仅一方有分母时，将有定义的占比视为较大。双方均无分母或占比相等时沿用现有稳定顺序。
@@ -79,7 +79,7 @@ part:水 >= 95%
 
 例如 `max by 咖啡因` 的顺序为 10 mL（50%）、8 mL（100%）、8 mL（80%）。纯度只在含量相同时决定顺序。
 
-原生总量方法每次都遍历成分目录，目前未发现通用的预计算总量。`take`、`put` 在各自单次查询内按物品实例缓存总量，供过滤和排序共享。首次读取即可构造完整的 `PartValue`，代价是只比较含量也会计算一次总量。查询结束即丢弃缓存，搬运或倾倒后的新查询必须重新读取。
+原生总量方法每次都遍历成分目录，目前未发现通用的预计算总量。`take`、`put` 在各自单次查询内按物品实例缓存总量，供过滤和排序共享。首次读取即可构造完整的 `PercentValue`，代价是只比较含量也会计算一次总量。查询结束即丢弃缓存，搬运或倾倒后的新查询必须重新读取。
 
 ## 6. 实现时的验收重点
 

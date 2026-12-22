@@ -65,7 +65,7 @@ namespace Storehand.Game
             }
 
             public override BoundMember Get(string key) => Forward(FeatureEntry);
-            public IEnumerable<FieldValue> Project(FieldValue value, FieldPath path) => Features(value, path);
+            public IEnumerable<FieldValue> Project(FieldValue value, ProjectionKey path) => Features(value, path);
         }
 
         private const string TagEntry = "tag_entry", FeatureEntry = "feature_entry";
@@ -78,7 +78,7 @@ namespace Storehand.Game
         private class TagSlotProvider : Provider, IProjection
         {
             public override string Kind => TagSlot;
-            public IEnumerable<FieldValue> Project(FieldValue value, FieldPath path) =>
+            public IEnumerable<FieldValue> Project(FieldValue value, ProjectionKey path) =>
                 TagValues((TagState)value.Receiver, path.Member);
         }
 
@@ -97,7 +97,7 @@ namespace Storehand.Game
             }
         }
 
-        private static IEnumerable<FieldValue> Features(FieldValue value, FieldPath path)
+        private static IEnumerable<FieldValue> Features(FieldValue value, ProjectionKey path)
         {
             var item = (GameItem)value.Receiver;
             return FeatureValues(item, path, item.itemFeatures);
@@ -106,7 +106,7 @@ namespace Storehand.Game
         private class ConditionProvider : Provider, IProjection
         {
             public override string Kind => Condition;
-            public IEnumerable<FieldValue> Project(FieldValue value, FieldPath path) => Features(value, path);
+            public IEnumerable<FieldValue> Project(FieldValue value, ProjectionKey path) => Features(value, path);
         }
 
         private sealed class FeatureEntryProvider : ConditionProvider
@@ -167,7 +167,7 @@ namespace Storehand.Game
             return id == value ? condition.identifier : id;
         }
 
-        internal static IEnumerable<FieldValue> FeatureValues(GameItem item, FieldPath path, IEnumerable<ItemFeature> features)
+        internal static IEnumerable<FieldValue> FeatureValues(GameItem item, ProjectionKey path, IEnumerable<ItemFeature> features)
         {
             if (features == null) yield break;
             foreach (var f in features)
@@ -205,46 +205,4 @@ namespace Storehand.Game
         }
     }
 
-    internal sealed partial class CondEvaluator
-    {
-        private bool EvalMembership(CondIn test, in QueryTarget ctx)
-        {
-            if (!TryRead(test.Path, in ctx, out var field)) return false;
-            if (!(_fields.Kind(field.Kind) is IMembership membership)) return false;
-            foreach (var v in test.Values)
-            {
-                bool found = membership.Has(field, v.Text);
-                if (test.Mode == Membership.All && !found) return false;
-                if (test.Mode != Membership.All && found) return test.Mode == Membership.Any;
-            }
-            return test.Mode != Membership.Any;
-        }
-
-        internal bool MatchValues(Cond cond, IEnumerable<FieldValue> values)
-        {
-            bool any = false;
-            bool negate = cond is CondCompare comparison && comparison.Op == CompareOp.NotEqual;
-            foreach (var field in values)
-            {
-                any = true;
-                if (cond is CondCompare cmp)
-                {
-                    if (cmp.ImplicitTrue ? ToBool(field) : Compare(field, negate ? CompareOp.Equal : cmp.Op, cmp.Value)) return !negate;
-                }
-                else if (cond is CondIn list)
-                {
-                    foreach (var v in list.Values)
-                        if (Compare(field, CompareOp.Equal, v)) return true;
-                }
-                else if (field.Kind == FieldKind.String)
-                {
-                    if (cond is CondLike like && MatchText((string)field.Receiver,
-                        LikePattern(like.Pattern), true)) return true;
-                    if (cond is CondRegexp re && MatchText((string)field.Receiver, re.Pattern, false)) return true;
-                }
-            }
-            return any && negate;
-        }
-
-    }
 }

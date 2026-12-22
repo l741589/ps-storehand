@@ -91,6 +91,7 @@ ps-storage-task/
 | [docs/CUSTOM_UI_API.md](docs/CUSTOM_UI_API.md) | Probably Stolen 1.0.1.5 CustomUI 组件族结构与 IL 行为参考（正文保留，开头已注明局限性） | 需要游戏原生 UI API 结构时 |
 | [docs/DOC_CLEANUP_REPORT.md](docs/DOC_CLEANUP_REPORT.md) | 2026-12-20 文档整理：操作清单、哈希校验、旧文档与源码不一致项、第二轮决策/可行性评估与未决说明 | 想了解为何归档/重写、哪些旧说法已失效、哪些决定已关闭 |
 | [docs/TODO.md](docs/TODO.md) | 待补的验收场景与 ROADMAP | 接手后续工作时先看；不要把 TODO/提案当已实现 |
+| [脚本委托编译设计](docs/DELEGATE_COMPILER_DESIGN.md) | 从已绑定 AST 迁移到委托执行的设计、边界与验收 | 已实现，差分测试仅开发版启用 |
 | [docs/归档/README.md](docs/归档/README.md) | 19 篇旧文档 + 3 张截图的只读索引与去向 | 仅追溯历史；不要当现状 |
 
 工具独立说明：[tools/Dump/README.md](tools/Dump/README.md)（反编译/IL 检索）、[tools/roottree/README.md](tools/roottree/README.md)（逐实例根树导出，在线需显式桥 URL）。工具参数以其 README 和脚本 `--help` 为准。
@@ -106,7 +107,7 @@ ps-storage-task/
 ### 常用命令（Core 测试、玩家/dev 只构建、dev 完整循环已于 2026-12-20 实测；直接部署玩家版前请按需自行确认游戏目录）
 
 ```powershell
-# Core 单元测试（不启动游戏，当前 76 项）
+# Core 单元测试（不启动游戏，当前 78 项）
 dotnet build tests\Storehand.Core.Tests\Storehand.Core.Tests.csproj -c Release
 dotnet tests\Storehand.Core.Tests\bin\Release\netcoreapp3.1\Storehand.Core.Tests.dll
 

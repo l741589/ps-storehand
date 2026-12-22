@@ -20,13 +20,13 @@ namespace Storehand.Providers
     internal sealed class PartFieldProvider : Provider<GameItem>
     {
         private const string Prefix = "CURRENT_PART_";
-        private readonly Dictionary<string, string> tags = new Dictionary<string, string>();
         public override string ProviderId => "part";
         public override string Kind => FieldKind.Item;
         public override IReadOnlyList<FieldDefinition> Fields { get; }
 
         public PartFieldProvider()
         {
+            var keys = new HashSet<string>();
             var fields = new List<FieldDefinition>();
             foreach (var liquid in Liquid.Liquids)
             {
@@ -34,22 +34,15 @@ namespace Storehand.Providers
                 if (tag == null || !tag.StartsWith(Prefix, StringComparison.Ordinal) || tag.Length == Prefix.Length)
                     continue;
                 var key = tag.Substring(Prefix.Length);
-                if (tags.ContainsKey(key)) continue;
-                tags.Add(key, tag);
-                fields.Add(new FieldDefinition(key, FieldKind.Percent, sortable: true));
+                if (!keys.Add(key)) continue;
+                fields.Add(Field(key, FieldKind.Percent, (item, ctx) =>
+                    PercentProvider.Create(item.ReadTagInt(tag),
+                        (ctx.Cache as PartTotals)?.Get(item) ?? WaterHelper.GetTotalVolume(item))));
             }
             Fields = fields.AsReadOnly();
         }
 
         protected override bool Supports(GameItem item, in FieldContext context) =>
             item.modifiedState?.dict != null && (item.IsTag("CHEM_ITEM_TAG") || item.IsTag("LIQUID_CONTAINER_TAG"));
-
-        protected override bool TryGet(GameItem item, in FieldContext ctx, string field, out FieldValue value)
-        {
-            value = default;
-            if (!tags.TryGetValue(field, out var tag)) return false;
-            value = PercentProvider.Create(item.ReadTagInt(tag), (ctx.Cache as PartTotals)?.Get(item) ?? WaterHelper.GetTotalVolume(item));
-            return true;
-        }
     }
 }

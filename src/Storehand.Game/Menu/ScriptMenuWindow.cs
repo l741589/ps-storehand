@@ -613,11 +613,11 @@ namespace Storehand.Menu
             int errors = 0;
             foreach (var result in ScriptRuntime.LastResults)
             {
-                if (result.File == null) continue;
+                if (result.Path == null) continue;
                 string state = !result.Success ? (MenuText.Chinese ? "加载失败" : "Failed") :
-                    result.File.Disabled ? (MenuText.Chinese ? "已禁用" : "Disabled") :
-                    ScriptRuntime.BlockCounts(result.File.Path);
-                lines.Add(result.File.Path + " — " + state);
+                    result.Disabled ? (MenuText.Chinese ? "已禁用" : "Disabled") :
+                    ScriptRuntime.BlockCounts(result.Path);
+                lines.Add(result.Path + " — " + state);
                 foreach (var d in result.Diagnostics)
                     if (d.Severity == Storehand.Core.Lang.DiagnosticSeverity.Error)
                     {

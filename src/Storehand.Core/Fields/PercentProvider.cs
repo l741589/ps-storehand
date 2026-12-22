@@ -32,10 +32,11 @@ namespace Storehand.Core.Fields
         protected override bool AsBool(PercentValue value) => value.Amount.Real != 0;
         protected override int CompareSame(PercentValue a, PercentValue b) => a.CompareTo(b);
 
-        protected override bool? Compare(PercentValue value, CompareOp op, ValueLiteral literal)
+        protected override System.Func<PercentValue, bool> CompileTypedCompare(CompareOp op, ValueLiteral right)
         {
-            if (literal.Kind != ValueKind.Percent) return null;
-            return value.HasPercentage && Apply(value.Percentage.CompareTo(literal.Number), op);
+            if (right.Kind != ValueKind.Percent) return null;
+            var threshold = right.Number;
+            return value => value.HasPercentage && Apply(value.Percentage.CompareTo(threshold), op);
         }
 
         public override BoundMember Get(string key)

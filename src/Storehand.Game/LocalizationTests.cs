@@ -18,17 +18,12 @@ namespace Storehand.Game
             public override string Kind => "test_receiver";
             public override IReadOnlyList<FieldDefinition> Fields { get; } = new[]
             {
-                new FieldDefinition("level", FieldKind.Int, translate: false)
+                Field("level", FieldKind.Int, (_, ctx) => FieldValue.Int(ctx.Depth), translate: false)
             };
 
             protected override bool Supports(string receiver, in FieldContext context) =>
                 receiver.Length > 0 && context.Depth > 0;
 
-            protected override bool TryGet(string receiver, in FieldContext context, string key, out FieldValue result)
-            {
-                result = FieldValue.Int(context.Depth);
-                return key == "level";
-            }
         }
 
         private sealed class SortProbe : Provider<GameItem>
@@ -36,23 +31,22 @@ namespace Storehand.Game
             public int Calls;
             public override string ProviderId => "probe";
             public override string Kind => FieldKind.Item;
-            public override IReadOnlyList<FieldDefinition> Fields { get; } = new[]
-                {
-                    new FieldDefinition("nested", "test_receiver", translate: false),
-                    new FieldDefinition("cash", FieldKind.Int, translate: false),
-                    new FieldDefinition("rank", FieldKind.Int, true, labelTable: "Mechanic", labelKey: "mech_module_stat_performance"),
-                    new FieldDefinition("second", FieldKind.Int, true, labelTable: "Mechanic", labelKey: "mech_module_stat_performance")
-                };
-            protected override bool TryGet(GameItem item, in FieldContext ctx, string field, out FieldValue value)
+            public override IReadOnlyList<FieldDefinition> Fields { get; }
+
+            public SortProbe()
             {
-                if (field == "nested")
+                Fields = new[]
                 {
-                    value = FieldValue.Reference("test_receiver", item.identifier);
-                    return true;
-                }
-                Calls++;
-                value = FieldValue.Int(-item.uniqueId);
-                return field == "rank";
+                    Field("nested", "test_receiver", (item, _) => FieldValue.Reference("test_receiver", item.identifier), translate: false),
+                    Field("cash", FieldKind.Int, (item, _) => null, translate: false),
+                    Field("rank", FieldKind.Int, (item, _) =>
+                    {
+                        Calls++;
+                        return FieldValue.Int(-item.uniqueId);
+                    }, true, labelTable: "Mechanic", labelKey: "mech_module_stat_performance"),
+                    Field("second", FieldKind.Int, (item, _) => null, true,
+                        labelTable: "Mechanic", labelKey: "mech_module_stat_performance")
+                };
             }
         }
 
@@ -86,6 +80,27 @@ namespace Storehand.Game
                 Verify("L15", liquidSort.Sort.Path == "liquid" &&
                     ((CondCompare)liquidSort.Source.Where).Path.Name == "capacity", "item liquid field translations");
                 var dry = items.First(i => !i.IsTag("LIQUID_CONTAINER_TAG"));
+                var shortCircuit = evaluator.Compile(Query("size < 0 and probe:rank > 0"));
+                var shortOr = evaluator.Compile(Query("size >= 0 or probe:rank > 0"));
+                var dryTarget = QueryTarget.ForItem(dry, 0);
+                Verify("Delegate01", !shortCircuit(dryTarget) && shortOr(dryTarget) && probe.Calls == 0,
+                    "short-circuit skips the right getter");
+
+                var mutable = Compile("zh", "1 max by value * where size >= 0").Blocks[0];
+                var entry = executor.Compile(mutable, releaseScene: true);
+                var statement = (Take)mutable.Statements[0];
+                ((CondCompare)statement.Source.Where).Path.Steps.Clear();
+                ((CondCompare)statement.Source.Where).Value.IntValue = long.MaxValue;
+                statement.Source.What.Items[0].Filter = new CondCompare();
+                statement.Count = 0;
+                mutable.Statements.Clear();
+                var firstRun = entry.Execute(null);
+                var nextRun = entry.Execute(null);
+                Verify("Delegate02", firstRun.Error == null && nextRun.Error == null &&
+                    firstRun.Stats.Taken == 1 && nextRun.Stats.Taken == 1 && !selector.Active,
+                    "detached syntax, fresh memory and released roots");
+                selector.RebuildRoots();
+
                 var nested = Query("probe:nested.level >= 0");
                 Verify("Kind02", evaluator.Eval(nested, QueryTarget.ForItem(dry, 2)) &&
                     !evaluator.Eval(nested, QueryTarget.ForItem(dry, 0)) &&
@@ -200,7 +215,7 @@ namespace Storehand.Game
                 bool Feature(string expr)
                 {
                     var c = (CondCompare)Query("feature" + expr);
-                    return evaluator.MatchValues(c, ItemQuery.FeatureValues(sample, c.Path, new[] { fixture }));
+                    return evaluator.MatchValues(c, ItemQuery.FeatureValues(sample, new ProjectionKey(c.Path), new[] { fixture }));
                 }
                 Verify("Q06", Feature(".免疫宁真伪 = 正品") && !Feature(" = 已过期") &&
                     Feature(".CATEGORY_GENUINE_INJECTOR = genuineInjector"), "public condition only");
@@ -219,7 +234,7 @@ namespace Storehand.Game
                 fixture.SetConditions(ItemConditionList.CreatePureWater(), ItemConditionList.CreatePureWater());
                 var water = (CondCompare)TakeFrom(Compile("en", "* where feature.CATEGORY_WATER_PURITY = 'Pure Water'")).Source.Where;
                 Verify("Q10", Feature(".水质纯度 = 纯水") &&
-                    evaluator.MatchValues(water, ItemQuery.FeatureValues(sample, water.Path, new[] { fixture })),
+                    evaluator.MatchValues(water, ItemQuery.FeatureValues(sample, new ProjectionKey(water.Path), new[] { fixture })),
                     "water in zh/en");
                 var oldWater = fixture.GetCurrentItemCondition();
                 oldWater.identifier = "旧标识";
@@ -227,7 +242,7 @@ namespace Storehand.Game
                 bool WaterMatches(string suffix)
                 {
                     var query = (CondCompare)TakeFrom(Compile("en", "* where feature.CATEGORY_WATER_PURITY" + suffix)).Source.Where;
-                    return evaluator.MatchValues(query, ItemQuery.FeatureValues(sample, query.Path, new[] { fixture }));
+                    return evaluator.MatchValues(query, ItemQuery.FeatureValues(sample, new ProjectionKey(query.Path), new[] { fixture }));
                 }
                 Verify("WaterLocale", WaterMatches(" = 'Pure Water'") && WaterMatches(" = '旧标识'") &&
                     WaterMatches(" = '旧显示'") && WaterMatches(".identifier = '旧标识'") &&

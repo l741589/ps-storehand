@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using Block = Storehand.Game.BlockExecutor.CompiledBlock;
 using System.Collections.Generic;
 using Storehand.Core.Lang;
 using Storehand.Events;
@@ -9,24 +11,39 @@ namespace Storehand.Scripts
     /// <summary>Owns the compiled v0.41 blocks and dispatches native hooks to them.</summary>
     internal static class ScriptRuntime
     {
-        private static readonly List<Block> Blocks = new List<Block>();
-        private static readonly HashSet<Block> Disabled = new HashSet<Block>();
-        private static Storehand.Select.Selector _selector;
-        private static Storehand.Select.Mover _mover;
-        private static BlockExecutor _executor;
-
-        public static int BlockCount
+        internal sealed class LoadSummary
         {
-            get { return Blocks.Count; }
+            public string Path;
+            public bool Disabled;
+            public bool Success;
+            public Diagnostic[] Diagnostics;
         }
 
-        private static readonly List<CompileResult> LastCompiled = new List<CompileResult>();
-
-        /// <summary>Results of the latest compile pass (for the script manager diagnostics).</summary>
-        public static List<CompileResult> LastResults
+        private sealed class Generation
         {
-            get { return LastCompiled; }
+            public readonly List<Block> Blocks = new List<Block>();
+            public readonly HashSet<Block> Disabled = new HashSet<Block>();
+            public readonly List<LoadSummary> Reports = new List<LoadSummary>();
+            public readonly Dictionary<string, List<Block>> Hooks = new Dictionary<string, List<Block>>();
+
+            public void Publish(Block block)
+            {
+                Blocks.Add(block);
+                foreach (var hook in block.Hooks)
+                {
+                    if (!Hooks.TryGetValue(hook, out var entries))
+                        Hooks.Add(hook, entries = new List<Block>());
+                    entries.Add(block);
+                }
+            }
         }
+
+        private static Generation current = new Generation();
+        private static bool loaded;
+        private static List<Block> Blocks => current.Blocks;
+        private static HashSet<Block> Disabled => current.Disabled;
+        public static int BlockCount => Blocks.Count;
+        public static IReadOnlyList<LoadSummary> LastResults => current.Reports;
 
         /// <summary>Number of blocks that ran in the latest TriggerTestEvent call.</summary>
         public static int LastTestBlockCount { get; private set; }
@@ -41,21 +58,34 @@ namespace Storehand.Scripts
         {
             Storehand.Select.RootRegistry.Reload();
             results = ScriptLoader.CheckAll();
-            LastCompiled.Clear();
-            LastCompiled.AddRange(results);
-            Blocks.Clear();
-            Disabled.Clear();
-            for (int i = 0; i < results.Count; i++)
+            var next = new Generation();
+            var executor = new BlockExecutor(new Storehand.Select.Selector(false), new Storehand.Select.Mover(),
+                ProviderRuntime.Registry);
+            foreach (var result in results)
             {
-                if (!results[i].Success) continue;
-                Blocks.AddRange(results[i].ValidBlocks());
+                if (result.Success)
+                {
+                    var compiled = new List<Block>();
+                    foreach (var block in result.ValidBlocks())
+                    {
+                        try { compiled.Add(executor.Compile(block, releaseScene: true)); }
+                        catch (Exception error)
+                        {
+                            result.Diagnostics.Add(new Diagnostic(block.Path, block.Line, block.Column,
+                                DiagnosticSeverity.Error, error.Message));
+                            break;
+                        }
+                    }
+                    if (result.Success) foreach (var block in compiled) next.Publish(block);
+                }
+                next.Reports.Add(new LoadSummary
+                {
+                    Path = result.File?.Path, Disabled = result.File?.Disabled == true,
+                    Success = result.Success, Diagnostics = result.Diagnostics.ToArray()
+                });
             }
-            if (_executor == null)
-            {
-                _selector = new Storehand.Select.Selector();
-                _mover = new Storehand.Select.Mover();
-                _executor = new BlockExecutor(_selector, _mover, ProviderRuntime.Registry);
-            }
+            current = next;
+            loaded = true;
             return Blocks.Count;
         }
 
@@ -69,17 +99,16 @@ namespace Storehand.Scripts
             LastTestBlockCount = 0;
             string wanted = NormalizeScriptName(scriptName);
             if (wanted.Length == 0) return 0;
-            if (_executor == null) Load();
-            if (_selector != null) _selector.RebuildRoots();
+            if (!loaded) Load();
 
+            var snapshot = current;
+            if (!snapshot.Hooks.TryGetValue(GameEvent.TestHook, out var entries)) return 0;
             int moved = 0;
-            for (int i = 0; i < Blocks.Count; i++)
+            foreach (var block in entries)
             {
-                Block block = Blocks[i];
-                if (Disabled.Contains(block)) continue;
-                if (!block.Hooks.Contains(GameEvent.TestHook)) continue;
+                if (snapshot.Disabled.Contains(block)) continue;
                 if (!string.Equals(NormalizeScriptName(block.Path), wanted, StringComparison.Ordinal)) continue;
-                moved += RunOne(block, false, GameEvent.Test);
+                moved += RunOne(snapshot, block, false, GameEvent.Test);
                 LastTestBlockCount++;
             }
             return moved;
@@ -120,16 +149,14 @@ namespace Storehand.Scripts
         public static int HandleEvent(GameEvent evt)
         {
             if (evt == null || string.IsNullOrEmpty(evt.Hook)) return 0;
-            if (Blocks.Count == 0 || _executor == null) return 0;
-            if (_selector != null) _selector.RebuildRoots();
 
+            var snapshot = current;
+            if (!snapshot.Hooks.TryGetValue(evt.Hook, out var entries)) return 0;
             int moved = 0;
-            for (int i = 0; i < Blocks.Count; i++)
+            foreach (var block in entries)
             {
-                Block block = Blocks[i];
-                if (Disabled.Contains(block)) continue;
-                if (!block.Hooks.Contains(evt.Hook)) continue;
-                moved += RunOne(block, false, evt);
+                if (snapshot.Disabled.Contains(block)) continue;
+                moved += RunOne(snapshot, block, false, evt);
             }
             return moved;
         }
@@ -159,23 +186,23 @@ namespace Storehand.Scripts
             if (index < 0 || index >= Blocks.Count) return false;
             Block block = Blocks[index];
             if (Disabled.Contains(block)) return false;
-            RunOne(block, true, null);
+            RunOne(current, block, true, null);
             return Disabled.Contains(block);
         }
 
-        private static int RunOne(Block block, bool injectFault, GameEvent evt)
+        private static int RunOne(Generation snapshot, Block block, bool injectFault, GameEvent evt)
         {
             try
             {
                 if (injectFault) throw new InvalidOperationException("injected fault (I07 harness)");
-                BlockExecutor.RunResult result = _executor.Run(block, evt);
+                BlockExecutor.RunResult result = block.Execute(evt);
                 ShLog.Info("[exec] " + block + " " + (result.Skipped ? "条件未满足" : result.Stats.Summary));
                 for (int i = 0; i < result.Stats.Notes.Count; i++) ShLog.Info("[exec] " + result.Stats.Notes[i]);
                 return result.Stats.Moved;
             }
             catch (Exception e)
             {
-                Disabled.Add(block);
+                snapshot.Disabled.Add(block);
                 ShLog.Warn("[exec] 块已禁用（运行时异常）: " + block + " -> " + e.Message);
                 return 0;
             }
@@ -197,14 +224,13 @@ namespace Storehand.Scripts
         public static bool RunBlock(int index, out string summary)
         {
             summary = "";
-            if (_executor == null) Load();
+            if (!loaded) Load();
             if (index < 0 || index >= Blocks.Count)
             {
                 summary = "块编号超出范围";
                 return false;
             }
-            if (_selector != null) _selector.RebuildRoots();
-            BlockExecutor.RunResult result = _executor.Run(Blocks[index]);
+            BlockExecutor.RunResult result = Blocks[index].Execute(null);
             summary = (result.Skipped ? "条件未满足" : result.Stats.Summary);
             return !result.Skipped;
         }

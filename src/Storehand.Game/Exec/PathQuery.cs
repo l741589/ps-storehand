@@ -51,15 +51,15 @@ namespace Storehand.Game
         private static bool Occupies(GameItem item, CellSpec cell) =>
             item?.modifiedShape != null && item.modifiedShape.Intersects(cell.X, cell.Y);
 
-        private bool MatchesFilter(Hit hit, Cond cond, Context ctx)
+        private bool MatchesFilter(Hit hit, TargetPredicate cond, Context ctx)
         {
             if (cond == null) return true;
             var inventory = hit.Spaces.Count == 1 ? hit.Spaces[0] : null;
-            return _conds.Eval(cond, QueryTarget.ForSelection(hit.Item, inventory, hit.Depth, ctx.Event, ctx.Totals));
+            return cond(QueryTarget.ForSelection(hit.Item, inventory, hit.Depth, ctx.Event, ctx.Totals));
         }
 
         // Evaluate the filters on each side of :: against their respective targets.
-        private IEnumerable<Hit> SelectPanels(Hit hit, NameSpec step, Context ctx)
+        private IEnumerable<Hit> SelectPanels(Hit hit, PathStep step, Context ctx)
         {
             if (step.Pane == null)
             {
@@ -81,33 +81,33 @@ namespace Storehand.Game
         {
             var ctx = new Context(null);
             ctx.Memory.Add(item);
-            return Collect(new[] { new Addr { Memory = true } }, reference.What, reference.Where, ctx).Contains(item);
+            return Collect(MemorySource, Selection(reference.What), Filter(reference.Where), ctx).Contains(item);
         }
 
         internal int ProbeScope(Addr address)
         {
             var ctx = new Context(null);
-            return Expand(new[] { address }, Scope(ctx), ctx).SelectMany(h => h.Spaces).Distinct().Count();
+            return Expand(new[] { Address(address) }, Scope(ctx), ctx).SelectMany(h => h.Spaces).Distinct().Count();
         }
 
         internal bool ProbePanel(GameItem item, Selector.Panel panel, NameSpec path)
         {
             var hit = new Hit { Item = item, Panel = panel, Spaces = panel?.Spaces ?? Selector.PanesOf(item, null) };
-            return SelectPanels(hit, path, new Context(null)).Any();
+            return SelectPanels(hit, Path(path), new Context(null)).Any();
         }
 #endif
 
-        private bool MatchesPath(Hit hit, NameSpec path, Context ctx)
+        private bool MatchesPath(Hit hit, PathStep path, Context ctx)
         {
-            var steps = new List<NameSpec>();
+            var steps = new List<PathStep>();
             for (var n = path; n != null; n = n.Next) steps.Add(n);
             return MatchAncestor(hit, steps, steps.Count - 1, ctx);
         }
 
-        private bool MatchAncestor(Hit hit, List<NameSpec> steps, int index, Context ctx)
+        private bool MatchAncestor(Hit hit, List<PathStep> steps, int index, Context ctx)
         {
             var step = steps[index];
-            if (hit.Item == null || !_selector.Matches(hit.Item, step) || !SelectPanels(hit, step, ctx).Any()) return false;
+            if (hit.Item == null || !step.Match(hit.Item) || !SelectPanels(hit, step, ctx).Any()) return false;
             if (index == 0) return true;
             for (var parent = hit.Parent; parent != null; parent = parent.Parent)
             {
@@ -117,7 +117,7 @@ namespace Storehand.Game
             return false;
         }
 
-        private bool Check(Hit hit, NameSpec n, Context ctx)
+        private bool Check(Hit hit, PathStep n, Context ctx)
         {
             if (n.At.HasValue && !Occupies(hit.Item, n.At.Value)) return false;
             if (n.Pane != null && hit.Spaces.Count == 0) return false;
@@ -128,29 +128,27 @@ namespace Storehand.Game
             if (n.Has != null)
             {
                 if (n.Has.Panels)
-                    return CountFits(SelectPanels(hit, n.Has.What.Items[0], ctx).Count(), n.Has);
+                    return n.Has.Accept(SelectPanels(hit, n.Has.What.Items[0], ctx).Count());
                 if (hit.Spaces.Count == 0) return false;
                 int count = n.Has.What.Items.SelectMany(p => Query(p, new[] {hit}, ctx, false))
                     .Where(h => h.Item != null).Select(h => h.Item.uniqueId).Distinct().Count();
-                if (!CountFits(count, n.Has)) return false;
+                if (!n.Has.Accept(count)) return false;
             }
             return true;
         }
 
-        private List<Hit> Query(NameSpec path, IEnumerable<Hit> scope, Context ctx, bool roots = true)
+        private List<Hit> Query(PathStep path, IEnumerable<Hit> scope, Context ctx, bool roots = true)
         {
             var current = scope.ToList();
             for (var n = path; n != null; n = n.Next)
             {
                 var hits = new List<Hit>();
-                string root = "default";
-                if (n == path && roots && (n.Global || (n.Link == Relation.Inherit &&
-                    n.Kind == NameKind.Bare && RootNames.TryResolve(n.Text, out root, !n.LanguageBound))))
+                string root = n.Root;
+                if (n == path && roots && root != null)
                 {
                     var item = root == "backpack" ? _selector.EquippedBag() : _selector.Fixture(root);
                     var spaces = _selector.Root(root);
-                    if (n.Modifiers.Length > 0 && (item == null ||
-                        !_selector.Matches(item, NameSpec.AnyName().With(n.Modifiers)))) return new List<Hit>();
+                    if (n.RootMatch != null && !n.RootMatch(item)) return new List<Hit>();
                     if (item != null || spaces.Count > 0)
                         hits.Add(new Hit { Item = item, Spaces = spaces });
                 }
@@ -159,7 +157,7 @@ namespace Storehand.Game
                     foreach (var parent in current)
                     foreach (var candidate in Walk(parent, n.Link))
                     {
-                        if (!_selector.Matches(candidate.Item, n)) continue;
+                        if (!n.Match(candidate.Item)) continue;
                         hits.Add(new Hit { Item = candidate.Item, Parent = candidate.Parent, Depth = candidate.Depth, Branch = candidate.Branch,
                             Spaces = candidate.Spaces });
                     }
@@ -179,7 +177,7 @@ namespace Storehand.Game
             return current;
         }
 
-        private List<Hit> Expand(Addr[] addresses, List<Hit> scope, Context ctx)
+        private List<Hit> Expand(AddressPlan[] addresses, List<Hit> scope, Context ctx)
         {
             var result = new List<Hit>();
             int branch = 0;
@@ -204,7 +202,7 @@ namespace Storehand.Game
                 new List<Hit> { new Hit { Spaces = _selector.DefaultRoots() } };
         }
 
-        private List<GameItem> Collect(Addr[] addresses, SelectorSpec what, Cond where, Context ctx)
+        private List<GameItem> Collect(AddressPlan[] addresses, SelectionPlan what, TargetPredicate where, Context ctx)
         {
             var scope = Scope(ctx);
             if (addresses.Length > 0 && addresses[0].Memory)
@@ -212,18 +210,18 @@ namespace Storehand.Game
                 {
                     var hit = new Hit { Item = i, Spaces = Selector.PanesOf(i, null) };
                     return what == null ? MatchesFilter(hit, where, ctx) :
-                        what.Items.Any(n => _selector.Matches(i, n) &&
+                        what.Items.Any(n => n.Match(i) &&
                             SelectPanels(hit, n, ctx).Any(h => MatchesFilter(h, where, ctx)));
                 }).ToList();
             if (addresses.Length > 0) scope = Expand(addresses, scope, ctx);
             return SelectItems(scope, what, where, ctx);
         }
 
-        private List<GameItem> SelectItems(List<Hit> scope, SelectorSpec what, Cond where, Context ctx)
+        private List<GameItem> SelectItems(List<Hit> scope, SelectionPlan what, TargetPredicate where, Context ctx)
         {
             var result = new List<GameItem>();
             var seen = new HashSet<int>();
-            foreach (var path in what?.Items ?? new[] { NameSpec.AnyName() })
+            foreach (var path in what?.Items ?? AnyPath)
             foreach (var hit in Query(path, scope, ctx))
                 if (hit.Item != null && MatchesFilter(hit, where, ctx) && seen.Add(hit.Item.uniqueId))
                 {

@@ -59,6 +59,7 @@ namespace Storehand.Providers
             new BoundMember(member.Kind, (target, context) =>
                 provider.Supports(target, context) ? member.Read(target, context) : null);
 
+        internal IEnumerable<Provider> Kinds => kinds.Values;
         public Provider Kind(string id) => kinds[id];
         public bool Sortable(FieldDefinition d) => d != null && sortable.Contains(d);
         public IReadOnlyList<string> Matches(string scope, string field) =>
@@ -113,7 +114,7 @@ namespace Storehand.Providers
                     throw new System.ArgumentException("Register catalog first: " + d.ValueCatalog);
                 if (d.Key.Contains(":") || !unique.Add(d.Key) || Has(provider.Kind, providerId + ":" + d.Key))
                     throw new System.ArgumentException("Duplicate field " + d.Key);
-                var reader = provider.Get(d.Key);
+                var reader = d.Reader;
                 if (reader == null || reader.Kind != d.Kind)
                     throw new System.ArgumentException("Invalid getter " + d.Key);
                 getters.Add(d.Key, Guard(provider, reader));

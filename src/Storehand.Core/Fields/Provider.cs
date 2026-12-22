@@ -24,9 +24,22 @@ namespace Storehand.Core.Fields
         bool Has(FieldValue value, string key);
     }
 
+    public readonly struct ProjectionKey
+    {
+        public readonly string Key, Member;
+        public readonly ScriptLanguage Language;
+
+        public ProjectionKey(FieldPath path)
+        {
+            Key = path.Key;
+            Member = path.Member;
+            Language = path.Language;
+        }
+    }
+
     public interface IProjection
     {
-        IEnumerable<FieldValue> Project(FieldValue value, FieldPath path);
+        IEnumerable<FieldValue> Project(FieldValue value, ProjectionKey path);
     }
 
     public interface IOrdered
@@ -47,7 +60,7 @@ namespace Storehand.Core.Fields
         public virtual Number? AsNumber(FieldValue value) => null;
         public virtual string AsString(FieldValue value) => null;
         public virtual bool AsBool(FieldValue value) => false;
-        public virtual bool? Compare(FieldValue value, CompareOp op, ValueLiteral literal) => null;
+        public virtual Func<FieldValue, bool> CompileCompare(CompareOp op, ValueLiteral right) => null;
 
         public bool ResolveSortable(FieldDefinition field)
         {
@@ -88,20 +101,11 @@ namespace Storehand.Core.Fields
 
         protected virtual bool Supports(T receiver, in FieldContext context) => true;
 
-        public override BoundMember Get(string key)
-        {
-            foreach (var field in Fields)
-                if (field.Key == key)
-                    return new BoundMember(field.Kind, (value, context) =>
-                        TryGet((T)value.Receiver, context, key, out var result) ? result : (FieldValue?)null);
-            return null;
-        }
-
-        protected virtual bool TryGet(T receiver, in FieldContext context, string key, out FieldValue result)
-        {
-            result = default;
-            return false;
-        }
+        protected static FieldDefinition Field(string key, string kind, Func<T, FieldContext, FieldValue?> read,
+            bool? sortable = null, string valueCatalog = null, bool translate = true,
+            string labelTable = null, string labelKey = null) =>
+            new FieldDefinition(key, kind, sortable, valueCatalog, translate, labelTable, labelKey,
+                (value, ctx) => read((T)value.Receiver, ctx));
 
         protected static BoundMember Member(string kind, Func<T, FieldValue?> read) =>
             new BoundMember(kind, (value, _) => read((T)value.Receiver));
@@ -109,13 +113,17 @@ namespace Storehand.Core.Fields
         public sealed override Number? AsNumber(FieldValue value) => AsNumber((T)value.Receiver);
         public sealed override string AsString(FieldValue value) => AsString((T)value.Receiver);
         public sealed override bool AsBool(FieldValue value) => AsBool((T)value.Receiver);
-        public sealed override bool? Compare(FieldValue value, CompareOp op, ValueLiteral literal) =>
-            Compare((T)value.Receiver, op, literal);
+        public sealed override Func<FieldValue, bool> CompileCompare(CompareOp op, ValueLiteral right)
+        {
+            var predicate = CompileTypedCompare(op, right);
+            if (predicate == null) return null;
+            return value => predicate((T)value.Receiver);
+        }
 
         protected virtual Number? AsNumber(T value) => null;
         protected virtual string AsString(T value) => null;
         protected virtual bool AsBool(T value) => false;
-        protected virtual bool? Compare(T value, CompareOp op, ValueLiteral literal) => null;
+        protected virtual Func<T, bool> CompileTypedCompare(CompareOp op, ValueLiteral literal) => null;
     }
 
     public abstract class OrderedProvider<T> : Provider<T>, IOrdered where T : class

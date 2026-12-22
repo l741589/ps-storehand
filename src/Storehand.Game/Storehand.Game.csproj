@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <Compile Include="**/*.cs" Exclude="obj/**;bin/**" />
+    <Compile Include="../../tests/Storehand.Game.Tests/**/*.cs" Condition="'$(StorehandDevBuild)' == 'true'" />
     <ProjectReference Include="..\Storehand.Core\Storehand.Core.csproj" />
     <Reference Include="$(GameManaged)/*.dll"><Private>false</Private></Reference>
   </ItemGroup>

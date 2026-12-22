@@ -86,4 +86,4 @@
 
 - [ ] 评估 `FieldValue` 的传递成本。在游戏运行环境中对比只读结构体按值传递、热点路径使用 `in` 和改用 class 的耗时与分配量。另评估 `Number` 共享整数与浮点存储，保留大整数精度和混合数值比较语义。
 - [ ] 统一 Catalog 的解析与显示规则。梳理 `ValueCatalog` 的比较值翻译、`KeyCatalog` 的成员键翻译，以及排序时的本地化显示和缺译回退。
-- [ ] 评估将谓词 `Compare` 改名为 `TryCompare`，明确 `null` 表示交给通用比较逻辑，`false` 表示已处理且条件不成立。保留排序专用的 `CompareSame`。
+- [x] 委托编译已将比较分派移到加载阶段。用 `CompileCompare` 返回专用谓词或 null，返回 null 时生成通用谓词。排序保留 `CompareSame`。

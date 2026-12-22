@@ -8,7 +8,7 @@
 - `Provider<T>` 负责引用类型的强类型读取、转换和比较。可排序引用类型继承 `OrderedProvider<T>`。集合直接复用原集合引用，`PercentProvider.Create` 每次分配一个不可变的 `PercentValue`。新增复合类型无需改动 `FieldValue`。
 
 - Kind 用稳定字符串注册，主 Provider 和扩展 Provider 共用基类，原 Scope 已由接收者 Kind 取代。ProviderId 保留为脚本命名空间。字段按接收者、命名空间和字段名唯一注册，同一个命名空间可以由多组 JSON 和 C# Provider 提供。
-- Get 绑定成员并返回读取器，Has 判断单键，Compare 处理终点谓词，AsNumber、AsBool、AsString 提供转换。可排序类型额外实现 CompareSame。能力从已注册操作推导，编译期诊断不支持的操作，运行时用 Try 表示实例缺失。
+- Get 绑定成员并返回读取器，Has 判断单键，CompileCompare 生成终点谓词，AsNumber、AsBool、AsString 提供转换。可排序类型额外实现 CompareSame。能力从已注册操作推导，编译期诊断不支持的操作，运行时用 Try 表示实例缺失。
 - tag、feature 和领域 Map 共享逐段求值，保留各自的键目录、可见性、多值和默认比较规则。PartValue 泛化为 PercentValue，脚本保留 part 命名空间。
 - 显式右侧字段引用和点路径排序是后续扩展，语法尚未确定。配置契约见 [JSON Provider 设计](JSON_PROVIDER_DESIGN.md)，物品实现分批记录在 [TODO-04](TODO.md#todo-04)。
 
@@ -64,7 +64,7 @@
 |---|---|---|
 | Kind | 对外用稳定字符串，如 item、int、percent、game.tag_entry | 内置名保留，自定义名带命名空间。加载时解析为 KindId 或描述符引用，未知或重复定义报错 |
 | 类型行为 | 每个 Kind 一个语义处理器 | 定义可用成员、动态键、默认比较、集合能力、排序能力，可复用通用实现 |
-| 字段提供器 | 同一接收者允许多个 Provider 贡献字段 | 保留同名 JSON 与 C# 分组，重复完整字段键拒绝。类型行为由唯一处理器负责，避免按注册顺序重写 Compare |
+| 字段提供器 | 同一接收者允许多个 Provider 贡献字段 | 保留同名 JSON 与 C# 分组，重复完整字段键拒绝。类型行为由唯一处理器负责，避免按注册顺序重写 CompileCompare |
 | 值存储 | 有限的内部存储类别，如整数、浮点、文本、原生引用、复合数值 | 可保留内部枚举。新增业务类型无需修改公共枚举。Core 不引用 GameItem 等游戏类型 |
 | Map | 一类共享行为，有键目录、元素 Kind、按键查询与成员判定 | TagMap、FeatureMap、IngredientMap 可各有自己的 Kind 和默认比较。无需构造完整字典 |
 
@@ -81,7 +81,7 @@ JSON 的 kind 是配置声明。int、string 等可直接指向同名类型。do
 | AsNumber | 可选转换 | 返回保留整数或浮点类别的数值。AsFloat 由此派生 |
 | AsBool | 可选转换 | 兼作裸谓词判断，不再另设 IsTrue |
 | AsString | 可选转换 | 只输出单个语义文本。多值由现有候选枚举逐个转换 |
-| Compare | 默认标量比较器，特殊类型可覆盖 | 接收操作符和右值，返回谓词结果，允许不可用 |
+| CompileCompare | 主 Provider 可提供专用比较 | 编译时接收操作符和字面量，返回谓词或 null。null 交给通用比较器 |
 | CompareSame | 可选的同类型三向比较器 | 定义有效值之间的默认顺序。注册即声明类型具备排序能力，默认同型条件比较也复用它 |
 
 #### 能力与失败
@@ -113,7 +113,7 @@ delegate bool ReadValue(in EvalContext context, in Value receiver, out Value res
 
 **由 Kind 提供可选的 CompareSame(left, right) → int。** 输入为同一 Kind 的两个有效值，返回负数、零、正数分别表示小于、并列、大于。比较器本身定义顺序，不能只返回自身作为排序键。整数按整数比较，字符串按序数比较，复合类型可组合已有比较器或自行比较，不要求拆成下层字段。
 
-类型 Provider 的 Sortable 是只读计算属性。委托方案用 `CompareSame != null`，接口方案用 `this is IComparableKind`，实现时二选一。无需另存布尔状态。FieldDefinition.Sortable 使用 bool?，默认 null。
+类型 Provider 的 Sortable 是只读计算属性。当前实现用 `this is IOrdered`。无需另存布尔状态。FieldDefinition.Sortable 使用 bool?，默认 null。
 
 | 字段声明 | 类型有 CompareSame | 类型无 CompareSame |
 |---|---|---|

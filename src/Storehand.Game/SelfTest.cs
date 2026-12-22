@@ -61,6 +61,9 @@ namespace Storehand.Game
             if (requested.StartsWith("rootmove:", StringComparison.Ordinal) &&
                 int.TryParse(requested.Substring(9), out int expected) && expected >= 0)
                 suites.Add(RunRootMove(expected));
+            if (all || requested == "diff") suites.Add(RunDifferential());
+            if (requested == "diff-old" || requested == "diff-new")
+                suites.Add(RunWriteComparison(requested == "diff-old"));
             if (all || requested == "s0") suites.Add(RunS0());
             if (all || requested == "i18n") suites.Add(RunLocalization());
             if (all || requested == "provider" || requested == "i18n") suites.Add(RunProvider());
@@ -352,14 +355,9 @@ namespace Storehand.Game
             public override IReadOnlyList<FieldDefinition> Fields { get; }
             public ConflictingWorldProvider(string key = "day")
             {
-                Fields = new[] { new FieldDefinition(key, FieldKind.Int) };
+                Fields = new[] { Field(key, FieldKind.Int, (world, ctx) => FieldValue.Int(999)) };
             }
 
-            protected override bool TryGet(object world, in FieldContext ctx, string field, out FieldValue value)
-            {
-                value = FieldValue.Int(999);
-                return field == Fields[0].Key;
-            }
         }
 
         // ----------------------------------------------------------- selector

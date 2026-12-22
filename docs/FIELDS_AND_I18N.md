@@ -13,12 +13,12 @@
 ## 1. 已实现的架构
 
 - 字段的声明、类型与可翻译目录由 provider（或条件求值器直接实现）提供。脚本编译前由 `ScriptBinder` 通过 `FieldRegistry` 校验/绑定字段名、可翻译的值、根/事件别名、栏名等，再交给编译器校验比较符和排序能力。**绑定发生在编译前**，未知字段/不可排序键是加载期错误。`QueryTarget` 持有一个或多个 `FieldValue`，通过 Kind 选择接收者。`FieldContext` 只携带深度、事件和求值缓存。仅有库存的根也能读取库存字段。`tag` / `feature` 的成员查询通过 Kind 绑定成员。事件位置仍读取事件快照，查询深度来自 ItemFieldProvider。
-- 所有类型和字段使用同一基类 `Provider`，由 `Kind` 描述接收者，`ProviderId` 指定命名空间。`Provider<T>` 对引用对象做类型检查，再调用强类型的 `Supports` 和 `TryGet`。注册、类型检查和翻译都使用同一份字段定义。`FieldDefinition` 实际属性是 `Key`、`Kind`、`Sortable`、`ValueCatalog`、`Translate`、`LabelTable`、`LabelKey`，没有旧稿中的 `TextRef Label`/来源枚举。Int、String 和具有 Has 的类型可带值目录。`LabelKey` 与 `LabelTable` 必须成对，且 `Translate=false` 时不能指定标签。
+- 所有类型和字段使用同一基类 `Provider`，由 `Kind` 描述接收者，`ProviderId` 指定命名空间。`Provider<T>` 对引用对象做类型检查，每次读取先检查 `Supports`。静态字段通过 `Field` 创建强类型读取器，注册时直接索引 `FieldDefinition.Reader`。动态成员通过 `Get(key)` 绑定。注册、类型检查和翻译都使用同一份字段定义。`FieldDefinition` 实际属性是 `Reader`、`Key`、`Kind`、`Sortable`、`ValueCatalog`、`Translate`、`LabelTable`、`LabelKey`，没有旧稿中的 `TextRef Label`/来源枚举。Int、String 和具有 Has 的类型可带值目录。`LabelKey` 与 `LabelTable` 必须成对，且 `Translate=false` 时不能指定标签。
 - 同一 ProviderId 可以在同一接收者 Kind 上注册多组字段。完整字段键必须唯一，裸名和同一语言中的译名冲突报 compile.ambiguous_field。用 providerId:原始键消歧。选择器同时检查 Item、Inventory 和 World，跨类型重名也要消歧。读取失败不回退。
 - `RegisterCatalog(providerId, id, keys)` 注册值目录，内部标识为 `providerId/id`。所有配置读取自 Storehand 的 `config/i18n/`，没有外部 MOD 加载入口。
 - 内置字段按作用域注册 **4 个提供器**。World 有 3 个字段，Item 有 20 个基础字段及原生成分字段，Inventory 有 3 个，游戏 1.0.1.5 的成分目录包含 41 项。`event.location` 由条件求值器直接处理。
 - 液体量和容量由 `ItemFieldProvider` 直接读取，中文译名在 `item.fields.zh.properties`。只有带 `LIQUID_CONTAINER_TAG` 且状态可用的物品支持这两个字段。空液体容器可匹配 `liquid = 0`，普通物品不会匹配。缺少容量标签时 `capacity` 读取失败。
-- Kind 是字符串，`RegisterKind` 注册唯一的主 Provider，负责转换、比较及可选的 `IOrdered`、`IMembership`、`IProjection` 能力。`Register` 在已有 Kind 上扩展字段。点路径先绑定每段读取器，再按实例依次执行。tag 和 feature 延迟到终点才展开候选值。
+- Kind 是字符串，`RegisterKind` 注册唯一的主 Provider，负责转换、比较及可选的 `IOrdered`、`IMembership`、`IProjection` 能力。`Register` 在已有 Kind 上扩展字段。点路径先绑定每段读取器，再按实例依次执行。主 Provider 可用 `CompileCompare` 预选比较谓词，返回 null 时由编译器选择通用比较逻辑。tag 和 feature 延迟到终点才展开候选值。
 - FieldDefinition.Sortable 可空，缺省继承结果类型的 CompareSame 能力，false 禁用，true 但无比较器时注册失败。排序支持物品、唯一库存和世界根字段，缺失排后，同值稳定。
 
 ## 2. 内置字段清单

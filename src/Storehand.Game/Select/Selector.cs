@@ -26,9 +26,11 @@ namespace Storehand.Select
             Flag
         }
 
-        public Selector()
+        public Selector() : this(true) { }
+
+        internal Selector(bool bindScene)
         {
-            RebuildRoots();
+            if (bindScene) RebuildRoots();
         }
 
         private string[] _scene = new string[0];
@@ -356,6 +358,45 @@ namespace Storehand.Select
                 if (Matches(item, names[i])) return true;
             }
             return false;
+        }
+
+        // Bind the spelling once. Bare words still depend on the live game's name index.
+        internal Func<GameItem, bool> CompileName(NameSpec spec, Storehand.Core.Lang.ScriptLanguage language, bool modifiersOnly = false)
+        {
+            string text = spec.Text;
+            Func<GameItem, bool> core;
+            switch (modifiersOnly ? NameKind.Any : spec.Kind)
+            {
+                case NameKind.Any: core = _ => true; break;
+                case NameKind.Backtick:
+                    if (!spec.IsUid) core = item => item.identifier == text;
+                    else
+                    {
+                        bool valid = int.TryParse(text, out int uid);
+                        core = item => valid && item.uniqueId == uid;
+                    }
+                    break;
+                case NameKind.Quoted: core = item => DisplayMatches(item, text); break;
+                default: core = item => TryResolveBare(text, out var kind) && MatchesBare(item, text, kind); break;
+            }
+            var modifiers = new Modifier[spec.Modifiers?.Length ?? 0];
+            for (int i = 0; i < modifiers.Length; i++)
+            {
+                var m = spec.Modifiers[i];
+                var catalog = m.Kind == ModifierKind.Tag ? "item/tag" : "item/type";
+                modifiers[i] = new Modifier(m.Kind, language?.Resolve(catalog, m.Value) ?? m.Value);
+            }
+            return item =>
+            {
+                if (item == null) return false;
+                foreach (var m in modifiers)
+                {
+                    bool found = m.Kind == ModifierKind.Tag ? item.IsTag(m.Value) :
+                        item.IsGameItemType(m.Value) || HasType(item, m.Value);
+                    if (!found) return false;
+                }
+                return core(item);
+            };
         }
 
         public bool Matches(GameItem item, NameSpec spec)

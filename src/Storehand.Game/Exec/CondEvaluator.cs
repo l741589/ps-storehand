@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -9,12 +11,9 @@ using Storehand.Providers;
 
 namespace Storehand.Game
 {
-    /// <summary>
-    /// Evaluates `when` / `where` / `with` conditions against the field registry. Shared by the
-    /// runtime executor; kept separate from execution so the interpreter has no dependency on
-    /// the old block executor.
-    /// </summary>
-    internal sealed partial class CondEvaluator
+    internal delegate bool TargetPredicate(QueryTarget target);
+
+    internal sealed class CondEvaluator
     {
         private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
         private readonly FieldRegistry _fields;
@@ -24,6 +23,8 @@ namespace Storehand.Game
             _fields = fields;
         }
 
+
+#if STOREHAND_DEV_BUILD
         public bool EvalWorld(Cond cond)
         {
             return EvalWorld(cond, null);
@@ -57,149 +58,207 @@ namespace Storehand.Game
             return Eval(cond, QueryTarget.ForSelection(owner, inventory, 0, evt));
         }
 
-        public bool Eval(Cond cond, in QueryTarget ctx)
+        public bool Eval(Cond cond, in QueryTarget ctx) => Compile(cond)(ctx);
+
+        internal bool MatchValues(Cond cond, IEnumerable<FieldValue> values) => CompileProjection(cond)(values);
+#endif
+
+        internal TargetPredicate Compile(Cond cond)
         {
-            if (cond == null) return true;
-
-            var and = cond as CondAnd;
-            if (and != null) return Eval(and.Left, in ctx) && Eval(and.Right, in ctx);
-
-            var or = cond as CondOr;
-            if (or != null) return Eval(or.Left, in ctx) || Eval(or.Right, in ctx);
-
-            var not = cond as CondNot;
-            if (not != null) return !Eval(not.Inner, in ctx);
+            if (cond == null) return _ => true;
+            if (cond is CondAnd and)
+            {
+                var left = Compile(and.Left);
+                var right = Compile(and.Right);
+                return target => left(target) && right(target);
+            }
+            if (cond is CondOr or)
+            {
+                var left = Compile(or.Left);
+                var right = Compile(or.Right);
+                return target => left(target) || right(target);
+            }
+            if (cond is CondNot not)
+            {
+                var inner = Compile(not.Inner);
+                return target => !inner(target);
+            }
 
             var path = (cond as CondCompare)?.Path ?? (cond as CondIn)?.Path ??
                 (cond as CondLike)?.Path ?? (cond as CondRegexp)?.Path;
-            if (cond is CondIn membership && membership.Mode != Membership.In)
-                return EvalMembership(membership, in ctx);
-            if (path?.Projection != null)
-                return TryRead(path, in ctx, out var root) && MatchValues(cond, path.Projection(root));
-
-            var cmp = cond as CondCompare;
-            if (cmp != null) return EvalCompare(cmp, in ctx);
-
-            var like = cond as CondLike;
-            if (like != null) return EvalLike(like, in ctx);
-
-            var regexp = cond as CondRegexp;
-            if (regexp != null) return EvalRegexp(regexp, in ctx);
-
-            var @in = cond as CondIn;
-            if (@in != null) return EvalIn(@in, in ctx);
-
-            return false;
-        }
-
-        private bool EvalCompare(CondCompare cmp, in QueryTarget ctx)
-        {
-            FieldValue value;
-            if (!TryRead(cmp.Path, in ctx, out value)) return false;
-            if (cmp.ImplicitTrue) return _fields.Kind(value.Kind).AsBool(value) == true;
-            return Compare(value, cmp.Op, cmp.Value, _fields.Kind(value.Kind));
-        }
-
-        private bool EvalLike(CondLike like, in QueryTarget ctx)
-        {
-            FieldValue value;
-            if (!TryRead(like.Path, in ctx, out value)) return false;
-            string pattern = LikePattern(like.Pattern);
-            return MatchString(value, pattern, true);
-        }
-
-        private bool EvalRegexp(CondRegexp regexp, in QueryTarget ctx)
-        {
-            FieldValue value;
-            if (!TryRead(regexp.Path, in ctx, out value)) return false;
-            return MatchString(value, regexp.Pattern, false);
-        }
-
-        private bool EvalIn(CondIn @in, in QueryTarget ctx)
-        {
-            FieldValue value;
-            if (!TryRead(@in.Path, in ctx, out value)) return false;
-            for (int i = 0; i < @in.Values.Length; i++)
+            var read = CompileReader(path);
+            var project = path.Projection;
+            Func<FieldValue, bool> test;
+            if (project != null)
             {
-                if (Compare(value, CompareOp.Equal, @in.Values[i], _fields.Kind(value.Kind))) return true;
+                var match = CompileProjection(cond);
+                test = value => match(project(value));
             }
-            return false;
+            else
+            {
+                var kind = path.IsEventField ? FieldKind.String : path.Steps.LastOrDefault()?.Kind;
+                test = kind == null ? Dispatch(cond, false) : CompileValue(cond, _fields.Kind(kind), false);
+            }
+            return target => read(target) is FieldValue value && test(value);
         }
 
-        private bool TryRead(FieldPath path, in QueryTarget ctx, out FieldValue value)
+        private Func<QueryTarget, FieldValue?> CompileReader(FieldPath path)
         {
-            value = default(FieldValue);
-            if (path == null) return false;
             if (path.IsEventField)
             {
-                // Event fields are read from this run's snapshot only; without an event
-                // context or for an unsupported field the condition stays false.
-                if (ctx.Event == null) return false;
-                switch (path.Name)
-                {
-                    case "location":
-                        // Only the four afterhour arrive/leave hooks expose event.location;
-                        // every other event/test has no event fields and stays false.
-                        if (!ctx.Event.HasLocation) return false;
-                        value = FieldValue.String(ctx.Event.Location);
-                        return true;
-                    default:
-                        return false;
-                }
+                if (path.Name != "location") return _ => null;
+                return t => t.Event?.HasLocation == true ? FieldValue.String(t.Event.Location) : (FieldValue?)null;
             }
-
-            if (path.BoundKind == null)
-                return _fields.TryGet(in ctx, path.Namespace == null ? path.Name : path.Namespace + ":" + path.Name, out value);
-            if (!ctx.TryResolve(path.BoundKind, out value)) return false;
-            foreach (var step in path.Steps)
+            string root = path.BoundKind;
+            if (root == null)
             {
-                var next = step.Read(value, ctx.Context);
-                if (!next.HasValue) return false;
-                value = next.Value;
+#if STOREHAND_DEV_BUILD
+                // Core-only probes can supply paths without game binding.
+                string key = path.Namespace == null ? path.Name : path.Namespace + ":" + path.Name;
+                return t => _fields.TryGet(t, key, out var field) ? field : (FieldValue?)null;
+#else
+                throw new InvalidOperationException("Unbound field: " + path.Text);
+#endif
             }
-            return true;
+            var steps = path.Steps.ToArray();
+            return target =>
+            {
+                if (!target.TryResolve(root, out var value)) return null;
+                foreach (var step in steps)
+                {
+                    var next = step.Read(value, target.Context);
+                    if (!next.HasValue) return null;
+                    value = next.Value;
+                }
+                return value;
+            };
         }
 
-        private bool Compare(FieldValue field, CompareOp op, ValueLiteral literal, Provider kind = null)
+        private Func<IEnumerable<FieldValue>, bool> CompileProjection(Cond cond)
         {
-            if (literal == null) return false;
+            bool negate = cond is CondCompare cmp && cmp.Op == CompareOp.NotEqual;
+            var test = Dispatch(cond, negate);
+            return values =>
+            {
+                bool any = false;
+                foreach (var value in values)
+                {
+                    any = true;
+                    if (test(value)) return !negate;
+                }
+                return any && negate;
+            };
+        }
 
-            kind ??= _fields.Kind(field.Kind);
-            bool? custom = kind.Compare(field, op, literal);
-            if (custom.HasValue) return custom.Value;
+        private Func<FieldValue, bool> Dispatch(Cond cond, bool negate)
+        {
+            if (cond is CondLike || cond is CondRegexp)
+            {
+                var match = CompileValue(cond, _fields.Kind(FieldKind.String), false);
+                return value => value.Kind == FieldKind.String && match(value);
+            }
+            var tests = new Dictionary<string, Func<FieldValue, bool>>();
+            foreach (var kind in _fields.Kinds)
+                tests.Add(kind.Kind, CompileValue(cond, kind, negate));
+            return value => tests[value.Kind](value);
+        }
+
+        private static Func<FieldValue, bool> CompileValue(Cond cond, Provider kind, bool negate)
+        {
+            if (cond is CondCompare cmp)
+            {
+                if (cmp.ImplicitTrue) return kind.AsBool;
+                return Comparison(kind, negate ? CompareOp.Equal : cmp.Op, cmp.Value);
+            }
+            if (cond is CondIn list)
+            {
+                var mode = list.Mode;
+                if (mode == Membership.In)
+                {
+                    var tests = list.Values.Select(v => Comparison(kind, CompareOp.Equal, v)).ToArray();
+                    return value =>
+                    {
+                        foreach (var test in tests) if (test(value)) return true;
+                        return false;
+                    };
+                }
+                if (!(kind is IMembership membership)) return _ => false;
+                var keys = list.Values.Select(v => v.Text).ToArray();
+                return value =>
+                {
+                    foreach (var key in keys)
+                    {
+                        bool found = membership.Has(value, key);
+                        if (mode == Membership.All && !found) return false;
+                        if (mode != Membership.All && found) return mode == Membership.Any;
+                    }
+                    return mode != Membership.Any;
+                };
+            }
+            var pattern = cond is CondLike like ? LikePattern(like.Pattern) : "^(?:" + ((CondRegexp)cond).Pattern + ")$";
+            Regex regex;
+            try { regex = new Regex(pattern, RegexOptions.None, RegexTimeout); }
+            catch (ArgumentException) { return _ => false; }
+            bool Match(string text)
+            {
+                try { return text != null && regex.IsMatch(text); }
+                catch (RegexMatchTimeoutException) { return false; }
+            }
+            if (kind.Kind == FieldKind.Set)
+                return value =>
+                {
+                    foreach (var text in (IReadOnlyCollection<string>)value.Receiver)
+                        if (Match(text)) return true;
+                    return false;
+                };
+            return value => Match(kind.AsString(value));
+        }
+
+        private static Func<FieldValue, bool> Comparison(Provider kind, CompareOp op, ValueLiteral literal)
+        {
+            if (literal == null) return _ => false;
+            var custom = kind.CompileCompare(op, literal);
+            if (custom != null) return custom;
+            string text = literal.Text;
             if (kind is IMembership membership)
             {
-                bool found = membership.Has(field, literal.Text);
-                return op == CompareOp.Equal ? found : op == CompareOp.NotEqual && !found;
+                if (op == CompareOp.Equal) return v => membership.Has(v, text);
+                if (op == CompareOp.NotEqual) return v => !membership.Has(v, text);
+                return _ => false;
             }
-
             bool rightText = literal.Kind == ValueKind.String || literal.Kind == ValueKind.Identifier;
             if (kind is IOrdered ordered)
             {
-                if (kind.Kind == FieldKind.String && rightText)
-                    return Provider.Apply(ordered.CompareSame(field, FieldValue.String(literal.Text)), op);
-                if (kind.Kind == FieldKind.Int && literal.Kind == ValueKind.Int)
-                    return Provider.Apply(ordered.CompareSame(field, FieldValue.Int(literal.IntValue)), op);
-                if (kind.Kind == FieldKind.Float && literal.Kind == ValueKind.Decimal)
-                    return Provider.Apply(ordered.CompareSame(field, FieldValue.Float(literal.Number)), op);
+                if (rightText && kind.Kind == FieldKind.String)
+                    return Ordered(ordered, op, FieldValue.String(text));
+                if (literal.Kind == ValueKind.Int && kind.Kind == FieldKind.Int)
+                    return Ordered(ordered, op, FieldValue.Int(literal.IntValue));
+                if (literal.Kind == ValueKind.Decimal && kind.Kind == FieldKind.Float)
+                    return Ordered(ordered, op, FieldValue.Float(literal.Number));
             }
-            var text = kind.AsString(field);
-            if (text != null && rightText)
-                return Provider.Apply(string.CompareOrdinal(text, literal.Text), op);
-
-            Number a, b;
-            if (kind.AsNumber(field) is Number number) a = number;
-            else if (text == null) return false;
-            else if (!TryNumber(text, out a)) return op == CompareOp.NotEqual;
-            if (rightText)
+            Number right;
+            bool valid = true;
+            if (rightText) valid = TryNumber(text, out right);
+            else if (literal.Kind == ValueKind.Int) right = new Number(literal.IntValue);
+            else if (literal.Kind == ValueKind.Bool) right = new Number(literal.BoolValue ? 1L : 0L);
+            else right = new Number(LiteralNumber(literal));
+            return value =>
             {
-                if (!TryNumber(literal.Text, out b)) return op == CompareOp.NotEqual;
-            }
-            else if (literal.Kind == ValueKind.Int) b = new Number(literal.IntValue);
-            else if (literal.Kind == ValueKind.Bool) b = new Number(literal.BoolValue ? 1L : 0L);
-            else b = new Number(LiteralNumber(literal));
-            return Provider.Apply(a.CompareTo(b), op);
+                if (rightText && kind.AsString(value) is string label)
+                    return Provider.Apply(string.CompareOrdinal(label, text), op);
+                Number left;
+                if (kind.AsNumber(value) is Number n) left = n;
+                else if (kind.AsString(value) is string str)
+                {
+                    if (!TryNumber(str, out left)) return op == CompareOp.NotEqual;
+                }
+                else return false;
+                return valid ? Provider.Apply(left.CompareTo(right), op) : op == CompareOp.NotEqual;
+            };
         }
+
+        private static Func<FieldValue, bool> Ordered(IOrdered ordered, CompareOp op, FieldValue right) =>
+            value => Provider.Apply(ordered.CompareSame(value, right), op);
 
         private static bool TryNumber(string text, out Number value)
         {
@@ -246,35 +305,6 @@ namespace Storehand.Game
                     }
                 case ValueKind.Percent: return literal.Number;
                 default: return 0d;
-            }
-        }
-
-        private bool ToBool(FieldValue value) => _fields.Kind(value.Kind).AsBool(value) == true;
-
-        private bool MatchString(FieldValue value, string pattern, bool isLike)
-        {
-            if (value.Kind == FieldKind.Set && value.Receiver is System.Collections.Generic.IReadOnlyCollection<string> entries)
-            {
-                foreach (string item in entries)
-                {
-                    if (MatchText(item, pattern, isLike)) return true;
-                }
-                return false;
-            }
-            return MatchText(_fields.Kind(value.Kind).AsString(value), pattern, isLike);
-        }
-
-        private static bool MatchText(string text, string pattern, bool isLike)
-        {
-            if (text == null) return false;
-            try
-            {
-                if (isLike) return Regex.IsMatch(text, pattern, RegexOptions.None, RegexTimeout);
-                return Regex.IsMatch(text, "^(?:" + pattern + ")$", RegexOptions.None, RegexTimeout);
-            }
-            catch (Exception)
-            {
-                return false;
             }
         }
     }

@@ -23,13 +23,15 @@
 
 effects 合并两个效果槽的 ID，保留 effect1、effect2 和独立说明 additional_effect。参见[集合字段盘点](JSON_PROVIDER_DESIGN.md#set-fields)。
 
+首版 JSON Set 用 values 收集 module:effects，用 enabled 映射 animal:statuses 和 gunmod:slot 的成员 ID。document:permit_tags、recipe:required_machines 和全部领域 Map 由 C# 实现。
+
 模组类型实测为通用、水培、DNA 编辑、蒸发、打印、熔炉、化学。MODULE_EFFECT1_TAG 是效果 ID，不能当百分比。机器供电标志复用 item:powered。专机次期按需补 machine 下的 cage_health、cage_max_health、cage_size、tank_width_upgrades、tank_height_upgrades、stored_kcal、feed_target_pct、auto_blend、butcher_last_count、butcher_last_roe、dna_operation、dna_trait、dna_success、keep_disk。自动屠宰机的年龄、体重上下限和留种配置独立于动物实际属性。
 
 ## 2. 养殖
 
 | 优先级 | Provider 与证据 | 建议字段 |
 |---|---|---|
-| P0 | animal，57 只老鼠，ANIMAL_ITEM_TAG | species、sex、age、weight、health、max_health、hunger、max_hunger、dead、diseased、mark、pregnant、pregnancy_progress、gestation_period、mating_count、max_mating_count、current_fertility、fertility、growth_rate、hunger_rate、immunity、litter_size、litter_variance、longevity |
+| P0 | animal，57 只老鼠，ANIMAL_ITEM_TAG | species、sex、age、weight、health、max_health、hunger、max_hunger、dead、diseased、mark、pregnant、statuses★、pregnancy_progress、gestation_period、mating_count、max_mating_count、current_fertility、fertility、growth_rate、hunger_rate、immunity、litter_size、litter_variance、longevity |
 | P0 | fish，52 条单鱼、4 组卵、2 组鱼苗 | species、stage★、weight★、sex、age、growth_progress、group_count、fertilized、health、hunger、dead、belly_up、meat_diet、industrial_diet、kcal_{eaten,grown,industrial,pellet}、recent_{kcal,industrial,meat}、carcass_kcal、carcass_max_kcal |
 
 - 保留 animal，原生 AnimalSpecies.Rat 表示老鼠，HusbandryHelper.ANIMAL_ITEM_TAG 是动物通用标记。老鼠性别原键拼作 ANIMAL_SEXE_TAG，体重为 float。育种再展开 fertility、growth_rate、hunger_rate、immunity、litter_size、longevity、max_health 各自的 _allele_a、_allele_b、_partner_allele_a、_partner_allele_b。缺失配偶数据不能当零。
@@ -43,7 +45,7 @@ effects 合并两个效果槽的 ID，保留 effect1、effect2 和独立说明 a
 | P1 | dna，20 件 DNA_DISK_TAG | trait、rank、uses |
 | P0 | berry，40 颗 BERRY_TAG | condition、visual_variant |
 
-traits 从 PlantGeneticsHelper.GetTraits 收集已注册且等级为正的特性 ID，分级值另按 trait_<id> 暴露，先核对等级含义。DNA 盘要覆盖空盘。荧光莓实测 condition 仅 1、2，不能据此推定成熟顺序。莓种子走 plant。
+traits 从 PlantGeneticsHelper.GetTraits 收集已注册且等级为正的特性 ID，通过 traits Map 按 ID 读取等级，默认成员为 rank，先核对等级含义。DNA 盘要覆盖空盘。荧光莓实测 condition 仅 1、2，不能据此推定成熟顺序。莓种子走 plant。
 
 ## 4. 发酵、食品与化学
 
@@ -70,7 +72,7 @@ traits 从 PlantGeneticsHelper.GetTraits 收集已注册且等级为正的特性
 
 | 优先级 | Provider 与证据 | 建议字段 |
 |---|---|---|
-| P1 | recipe，17 件 PRINTER_CHIP_TAG，另有进度物品 | output_id、output_count、required_machines★、ingredient_ids★、ingredient_kinds、ingredient_<n>_id、ingredient_<n>_count、required_progress、additional_items |
+| P1 | recipe，17 件 PRINTER_CHIP_TAG，另有进度物品 | output_id、output_count、required_machines★、ingredients★（按 ID 查 count、in_uses）、ingredient_kinds、required_progress、additional_items |
 | P1 | usage，7 件 USE_COUNT_ITEM_TAG，另有滤芯、工具 | uses、max_uses、refill_days、refill_progress、transferable、destroy_on_empty、durability、filter_size、cooldown_days |
 | P2 | document，武器许可证、手册 | permit_level、permit_count、permit_tags★、book_id、page |
 | P1 | 扩展 item，跨品类通用 | bought_price、stolen_value、manufacturer、pinned、custom_named、hidden、not_for_resale、toggle_on、lock_id、lock_status、scanned |
@@ -80,6 +82,6 @@ traits 从 PlantGeneticsHelper.GetTraits 收集已注册且等级为正的特性
 ## 实施与验收
 
 1. P0 先做 module、animal、fish、berry、wine、gun。字段归属按标签能力组合，同一物品允许多个 Provider。复用 item:type、tag、feature，避免把所有标签都再包装为布尔字段。
-2. 优先读取有效实例状态。区分标签启用位和实际 bool 值。先判断物品适用性，再解释可选状态缺失是否代表 false。无关物品、缺失数值、分母为零、隐藏属性均读取失败。保留合法的 0。
-3. 数值支持排序，百分比按 100 × 当前量 / 总量计算，允许超出 100%，集合只做成员匹配。枚举保留原生 ID 并建值目录与中文译名。age、health、species、state 等重名字段用限定名，如 fish:age 与 animal:age，验证裸名歧义诊断。
+2. 优先读取有效实例状态。区分标签启用位和实际 bool 值。先判断物品适用性，再解释可选状态缺失是否代表 false。无关物品、缺失数值、隐藏属性均读取失败。保留合法的 0。Percent 分母非正时保留原量，比例不可用。
+3. 数值支持排序，百分比按 100 × 当前量 / 总量计算，允许超出 100%，Set 做成员匹配，Map 另可按键读取。枚举保留原生 ID 并建值目录与中文译名。age、health、species、state 等重名字段用限定名，如 fish:age 与 animal:age，按[拟议规则](JSON_PROVIDER_DESIGN.md)验证裸名选择首个适用者。
 4. 首批回归覆盖节点与普通模组、怀孕与死亡老鼠、受精和未受精卵、鱼苗群、莓与种子、酒瓶与普通酒、枪械当前与基础值。P1 再覆盖空盘、电量零、纯度小数、多材料配方。P2 补金属锭鉴定样本。

@@ -18,18 +18,21 @@
 
 ## TODO-04｜实现各类物品 Provider
 
-共 21 个新命名空间，另扩展现有 item。以[库存调查](ITEM_PROVIDER_PLAN.md)和[逐字段表](ITEM_FIELD_I18N.md)核对标签、计算逻辑与译名。逐字段表中的 Set 和下标访问是早期方案，配方与植物的接口以[Provider 重构设计](ITEM_MAP_DESIGN.md)为准。
+共 21 个新命名空间，另扩展现有 item。以[库存调查](ITEM_PROVIDER_PLAN.md)和[逐字段表](ITEM_FIELD_I18N.md)核对标签、计算逻辑与译名。配方材料与植物特性按 [Map 设计](ITEM_MAP_DESIGN.md)实现。
 
 ### 实现前置与共用验收
 
-- [ ] 落实 Kind 注册、逐段 Get、Has、默认比较、转换和 CompareSame。覆盖 Sortable 继承、强制启用失败、显式禁用、同型比较与排序一致性。回归 tag、feature、part。
-- [ ] 按 [JSON Provider 设计](JSON_PROVIDER_DESIGN.md) 实现显式 kind、supports 任一标签、同命名空间多组注册。简单字段走 JSON，原生计算、鉴定和动态键走 C#。完整字段名冲突拒绝注册，裸名歧义提示限定名。
+- [x] 已有 Kind 注册、逐段 Get、Has、终点比较、转换、CompareSame 和 Sortable 继承。已支持同命名空间多组注册、完整键冲突拒绝、自定义值目录和 PercentValue。
+- [ ] 回归排序继承、强制启用失败、显式禁用、同型比较与排序一致性，以及 tag、feature、part。调整 F13，去掉固定实例数量和顺序假设。
+- [ ] 按[裸名分派草案](JSON_PROVIDER_DESIGN.md)调整条件、排序和 F11。裸名重名时保留候选，运行时按注册顺序选择首个适用者，限定名精确绑定。当前仍在加载时报歧义。
+- [ ] 保留标量 `enabled`，与 `tag has` 共用启用判断。实现 [JSON Set 的两种来源](JSON_PROVIDER_DESIGN.md#set-fields)，`values` 收集字符串值，`enabled` 收集映射的成员 ID。覆盖缺失、禁用、空集和多成员。动态编号、原生方法、鉴定可见性和领域 Map 用 C#。
+- [ ] 实现 [JSON 加载器](JSON_PROVIDER_DESIGN.md)。显式 kind 编译为读取委托，supports 命中任一启用标签即可。简单字段走 JSON，原生计算、鉴定和动态键走 C#。验证整包失败回退及菜单与脚本使用一致的字段定义。
 - [ ] 每批补齐玩家可见字段的游戏 key、中文短名和值目录。验证中英文绑定、菜单插入、条件和排序，区分缺失、禁用、零值、false 与空集合。同步更新现行文档和测试记录。
 
 ### P0｜首批 6 个命名空间
 
-- [ ] `module` 覆盖普通模组与节点、等级、三项加成、临时值、自学习上限和卡住状态。保留 effect1、effect2，effects 合并非空 ID，additional_effect 独立。验证空槽和交换槽位。
-- [ ] `animal` 覆盖老鼠健康、饥饿、年龄、体重、性别、繁殖及自身和配偶等位基因。验证怀孕进度、配偶信息缺失和健康超过上限。
+- [ ] `module` 覆盖普通模组与节点、等级、三项加成、临时值、自学习上限和卡住状态。保留 effect1、effect2，effects 用 JSON Set 的 values 合并非空 ID，additional_effect 独立。验证空槽和交换槽位。
+- [ ] `animal` 覆盖老鼠健康、饥饿、年龄、体重、性别、繁殖及自身和配偶等位基因。statuses 用 JSON Set 的 enabled 聚合死亡、患病和怀孕，保留独立布尔字段。验证多状态、怀孕进度、配偶信息缺失和健康超过上限。
 - [ ] `fish` 拆分单鱼、鱼卵、鱼苗和群组。接入原生阶段与重量，补饮食和尸体肉量。fertilized 仅适用于鱼卵，区分未受精与不适用。
 - [ ] `berry` 读取状态和外观变体，核对发霉、未熟、正常与较小图示，排除种子。
 - [ ] `wine` 区分酒瓶、酵母与普通酒。核对发酵剩余天数、评分分档、陈化和配方千分比，防止泄露未鉴定真伪。
@@ -46,7 +49,7 @@
 - [ ] `dna` 实现盘内特性、等级和剩余次数，覆盖空白盘。
 - [ ] `food` 覆盖热量、肉类、饮料和生活用品计分，验证非食品生活用品。
 - [ ] `chem` 保留纯度小数，核实注射器各属性的鉴定可见性。
-- [ ] `gunmod` 按槽位白名单和配件属性读取，排除非槽位标签。
+- [ ] `gunmod` 的 slot 用 JSON Set 的 enabled 将槽位白名单映射到成员 ID。验证多槽并排除功能标签，另读配件属性。
 - [ ] `ammo` 提供弹种及口径，制造商复用 item。
 - [ ] `recipe` 实现产出、工作量、主机器和附加要求。ingredients Map 支持成员检查、数量和 in_uses，验证重复 ID、混合单位和缺键。
 - [ ] `usage` 覆盖次数、补充、耐久、滤芯和冷却，按能力分组，验证耗尽与无此能力的区别。
@@ -57,7 +60,7 @@
 - [ ] `document` 覆盖许可证等级、类别集合、书籍编号和页码。许可类别从下标 1 读取。
 - [ ] `ingot` 补充金属锭实物，分别核验已鉴定、未判定和伪造状态，确认纯度 ID、等级及可见性。当前库存仅有矿石样本。
 
-另行评估 animal:statuses、fish:statuses、chem:injector_issues 和 item:parts。它们是可选聚合查询，不列入上述首轮验收。
+后续候选不列入首轮验收。暂缓 fish:statuses（JSON enabled 集合）和 item:parts（C# Map）。chem:injector_issues 由 C# 核实玩家可见性后再开放。
 
 ## ROADMAP
 

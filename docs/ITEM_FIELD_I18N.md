@@ -8,11 +8,14 @@
 
 ## 表格读法
 
-类型是 Storehand.Core 的 FieldKind。Int、Long、Float 分别由 32 位整数、64 位整数、双精度数承载。Bool 是布尔值，String 是字符串。Set 的元素是字符串，Part 是成分量与总量的组合。下方各表紧接着列出集合成员、特殊值域和复合结构。枚举样本只说明实测范围。
+类型是 Storehand.Core 的 FieldKind。Int、Long、Float 分别由 32 位整数、64 位整数、双精度数承载。Bool 是布尔值，String 是字符串。Set 的元素是字符串，Percent 保存原量和总量，Map 泛指按键查询的领域类型。下方各表紧接着列出集合成员、特殊值域和复合结构。枚举样本只说明实测范围。
 
 读取列是实现路径和伪代码。点开头表示当前 GameItem，tag.KEY 表示从 .modifiedState ?? .state 查到的 TagState，feature 表示 .itemFeatures 中的单个 ItemFeature。valueEnabled 对应原生 IsTag 判定，valueBool 是独立的布尔值槽。先判断物品适用性，再读值，不能由数值为零推断字段不存在。尖括号是动态部分，不能逐字写入脚本。
 
-**拟议 Percent 结构** 见[JSON 配置与数值规则](JSON_PROVIDER_DESIGN.md)。Amount 和 Total 各自保留整数或浮点，HasPercentage 表示比例有效，Percentage 为 100 × Amount / Total。普通数字比较 Amount，百分数字面量比较 Percentage。分母非正时仅保留绝对量。以下规划表用 Percent 表示该组合，已有 part 表仍按当前源码标为 Part。JSON 标量的 kind 显式指定，与来源列中 valueInt、valueFloat、valueDouble、valueBool、valueEnabled 等分别对应 int、float、double、bool、enabled。tag 只填原始键。
+**现有 Percent 结构** 见[JSON 配置与数值规则](JSON_PROVIDER_DESIGN.md)。Amount 和 Total 各自保留整数或浮点，HasPercentage 表示比例有效，Percentage 为 100 × Amount / Total。普通数字比较 Amount，百分数字面量比较 Percentage。分母非正时仅保留绝对量。规划字段与已有 part 均用 Percent 表示该组合。JSON 标量的 kind 显式指定，与来源列中 valueInt、valueFloat、valueDouble、valueBool、valueEnabled 等分别对应 int、float、double、bool、enabled。tag 只填原始键。
+
+[集合读取分工](JSON_PROVIDER_DESIGN.md#set-fields)已确定，尚未实现。JSON Set 的 values 收集固定槽的字符串值，enabled 收集启用标签映射的成员 ID。标量 enabled 返回 Bool，两者均按 tag has 判定启用。适用且状态字典有效时，缺失或禁用标记对应 false 或跳过该成员。不适用或字典不可用时字段缺失。动态编号、原生方法、鉴定过滤和领域 Map 使用 C#。
+
 
 ## 规划字段
 
@@ -39,7 +42,7 @@
 
 **类型与来源**
 
-effects 的 SetValue 是字符串集合，最多两个不同 ID，无槽位、顺序或次数语义。effect1、effect2 保留原槽位。三个字段共用 module/effect 值目录，additional_effect 是独立说明文本。例：顶部挂载与优质同时存在时，集合包含 MODULE_EFFECT_TOP_MOUNT 和 MODULE_EFFECT_PREMIUM，交换槽位不会改变集合。
+effects 是字符串集合，最多两个不同 ID，无槽位、顺序或次数语义。effect1、effect2 保留原槽位。三个字段共用 module/effect 值目录，additional_effect 是独立说明文本。例：顶部挂载与优质同时存在时，集合包含 MODULE_EFFECT_TOP_MOUNT 和 MODULE_EFFECT_PREMIUM，交换槽位不会改变集合。
 
 module_type 为 String，实测 MODULE_TYPE_ 后缀有 UNIVERSAL、HYDROPONIC、DNA_MANIPULATOR、EVAPORATOR、PRINTER、FURNACE、CHEM。effect1 与 effect2 各保存一个效果 ID。原生常量包括 NODE_EFFECT_SUPPORT 和 MODULE_EFFECT_ 加 PREMIUM、INFERIOR、RECEIVER、TOP_MOUNT、SIDE_MOUNT、OVERVOLTED、DEGRADING、LEARNING_ALGORITHM、NEGATIVE_FEEDBACK。additional_effect 另存文本。
 
@@ -151,6 +154,7 @@ CurrentConverterHelper 使用 tag.CURRENT_CONVERTER_TAG。on 读开关值，rate
 | `diseased` | Bool | 患病 | `husbandry_status_diseased` | 患病 | `tag.ANIMAL_DISEASED_TAG.valueEnabled` |
 | `mark` | String | 标记 | 本地 `animal.fields.zh.properties#mark` | — | `tag.ANIMAL_MARK_STRING.valueString` |
 | `pregnant` | Bool | 怀孕 | `husbandry_status_pregnant` | 怀孕 | `tag.ANIMAL_PREGNANT_TAG.valueEnabled` |
+| `statuses` | Set | 动物状态 | 本地 `animal.fields.zh.properties#statuses` | — | JSON enabled 映射 dead、diseased、pregnant 对应的三个标签。值目录 `animal/status` 使用死亡、患病、怀孕，保留各自 Bool 字段 |
 | `pregnancy_progress` | Percent | 怀孕进度 | `husbandry_tooltip_pregnancy` | 怀孕期： | `限 ANIMAL_PREGNANT_TAG，Amount = tag.ANIMAL_PREGNANT_PROGRESS_TAG.valueFloat，Total = tag.ANIMAL_GESTATION_PERIOD_TAG.valueFloat` |
 | `gestation_period` | Float | 怀孕期天数 | `husbandry_tooltip_pregnancy_days` | （{0}/{1}天） | `tag.ANIMAL_GESTATION_PERIOD_TAG.valueFloat` |
 | `mating_count` | Percent | 交配次数 | 本地 `animal.fields.zh.properties#mating_count` | — | `Amount = tag.ANIMAL_CURRENT_MATING_COUNT_TAG.valueInt，Total = tag.ANIMAL_MAX_MATING_COUNT_TAG.valueFloat` |
@@ -233,8 +237,7 @@ species 实测 FISH_TILAPIA、FISH_GUTTER_TILAPIA、FISH_EEL。sex 有 MALE、FE
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
 | `plant_id` | String | 作物编号 | 本地 `plant.fields.zh.properties#plant_id` | — | `tag.PLANT_ID_STRING.valueString` |
-| `traits` | Set | 植物特性 | 本地 `plant.fields.zh.properties#traits` | — | `PlantGeneticsHelper.GetTraits(item) 中等级大于 0 的已注册特性 ID` |
-| `trait_<id>` | Int | 特性等级 | 本地 `plant.fields.zh.properties#trait_<id>` | — | `tag.PLANT_TRAIT_<id>.valueInt` |
+| `traits` | Map | 植物特性 | 本地 `plant.fields.zh.properties#traits` | — | PlantGeneticsHelper.GetTraits 中已注册的正等级特性，按 ID 取 rank（Int） |
 | `genetic_heat` | Int | 基因热度 | `mech_dna_readout_header_heat` | 基因（复杂度{0}，热度+{1}）： | `tag.GENETIC_HEAT_INT.valueInt` |
 | `harvest_id` | String | 收获物编号 | 本地 `plant.fields.zh.properties#harvest_id` | — | `tag.HARVEST_ITEM_ID.valueString` |
 | `harvest_quantity` | Int | 收获数量 | `plant_stat_harvest_quantity` | 收获数量 | `tag.HARVEST_QUANTITY.valueInt` |
@@ -253,7 +256,7 @@ species 实测 FISH_TILAPIA、FISH_GUTTER_TILAPIA、FISH_EEL。sex 有 MALE、FE
 
 **类型与来源**
 
-traits 是 Set，每个元素为 String 类型的特性 ID，例如 bountiful、perennial、production_caffeine。等级来自同一键的 valueInt，通过 `trait_<id>` 单独读取。集合本身不保存等级。
+traits 与 DNA 共用 plant/trait 键目录。`plant:traits.bountiful >= 2` 默认比较等级，等价于 `plant:traits.bountiful.rank >= 2`。等级来源为 `tag.PLANT_TRAIT_<id>.valueInt`。
 
 ### dna
 
@@ -361,7 +364,7 @@ caliber 为 Int，实测 10、22。每组指标有当前值与基础值，REPAIR
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `slot` | Set | 配件槽位 | 本地 `gunmod.fields.zh.properties#slot` | — | `筛选下方 tag.MOD_* 槽位白名单，收集 valueEnabled 为真的键` |
+| `slot` | Set | 配件槽位 | 本地 `gunmod.fields.zh.properties#slot` | — | JSON enabled 按下方白名单收集已启用的槽位成员 ID |
 | `accuracy` | Int | 精准度 | `mech_gun_accuracy` | 精准度 | `tag.MOD_BASE_ACCURACY_TAG.valueInt` |
 | `ergonomics` | Int | 人机工效 | `mech_gun_ergonomics` | 人机工效 | `tag.MOD_BASE_ERGONOMICS_TAG.valueInt` |
 | `firepower` | Int | 火力 | `mech_gun_firepower` | 火力 | `tag.MOD_BASE_FIREPOWER_TAG.valueInt` |
@@ -371,7 +374,7 @@ caliber 为 Int，实测 10、22。每组指标有当前值与基础值，REPAIR
 
 **类型与来源**
 
-slot 是 Set。每个元素为 String 类型的槽位标签键。拟采用 MOD_RAIL_TAG、MOD_UNDER_RAIL_TAG、MOD_BARREL_TAG、MOD_MAGAZINE_TAG、MOD_STOCK_TAG、MOD_SPECIAL_TAG。实测有弹匣和下挂，特殊槽编号待实物核对。MOD_SUPPRESSOR_TAG 是功能标志，不据此推断槽位。
+slot 的值目录为 `gunmod/slot`。建议成员映射为 rail → MOD_RAIL_TAG、underbarrel → MOD_UNDER_RAIL_TAG、barrel → MOD_BARREL_TAG、magazine → MOD_MAGAZINE_TAG、stock → MOD_STOCK_TAG、special → MOD_SPECIAL_TAG。实测有弹匣和下挂，特殊槽编号待实物核对。MOD_SUPPRESSOR_TAG 是功能标志，排除在槽位白名单外。
 
 ### ammo
 
@@ -403,16 +406,14 @@ purity 为 String。INGOT_PURITY_ 后缀 VERY_LOW、LOW、FAIR、HIGH、VERY_HIG
 | `output_id` | String | 产出物 | `mech_printer_label_output` | 输出 | `tag.PROGRESS_ITEM_TARGET_ITEM_ID_TAG.valueString` |
 | `output_count` | Int | 产出数量 | 本地 `recipe.fields.zh.properties#output_count` | — | `tag.PROGRESS_ITEM_TARGET_ITEM_COUNT_TAG.valueInt` |
 | `required_machines` | Set | 所需机器 | 本地 `recipe.fields.zh.properties#required_machines` | — | `MachineProgressHelper.GetRequiredMachineTags(item) 合并启用的 tag.PROGRESS_ITEM_REQUIRED_MACHINE_TAG.valueString 与 tag.PROGRESS_ITEM_REQUIRED_MACHINE_TAG_<n>.valueString，n 从 0 至 tag.PROGRESS_ITEM_REQUIRED_MACHINE_TAG_COUNT.valueInt − 1，去空去重` |
-| `ingredient_ids` | Set | 材料集合 | 本地 `recipe.fields.zh.properties#ingredient_ids` | — | `MachineProgressHelper.GetAdditionalRequiredItems(item) 返回的有效材料 ID 去重` |
+| `ingredients` | Map | 配方材料 | 本地 `recipe.fields.zh.properties#ingredients` | — | 按物品 ID 取 count（Int，默认）与 in_uses（Bool） |
 | `ingredient_kinds` | Int | 材料种类数 | 本地 `recipe.fields.zh.properties#ingredient_kinds` | — | `tag.REQUIRED_ITEM_TYPE_COUNT_TAG.valueInt` |
-| `ingredient_<n>_id` | String | 材料编号 | 本地 `recipe.fields.zh.properties#ingredient_<n>_id` | — | `tag.REQUIRED_ITEM_ID_<n>.valueString` |
-| `ingredient_<n>_count` | Int | 材料数量 | 本地 `recipe.fields.zh.properties#ingredient_<n>_count` | — | `tag.REQUIRED_ITEM_COUNT_<n>.valueInt` |
 | `required_progress` | Int | 需求工作量 | `mech_seed_required_work` | 需求工作量：{0} | `tag.PROGRESS_ITEM_TARGET_TAG.valueInt` |
 | `additional_items` | Bool | 需要额外材料 | 本地 `recipe.fields.zh.properties#additional_items` | — | `tag.PROGRESS_ITEM_USE_ADDITIONAL_ITEMS.valueEnabled` |
 
 **类型与来源**
 
-required_machines 是 Set，元素为原生要求字符串，样本包括 CNC Module 和 Metal Printing Module。ingredient_ids 是 Set，元素为物品 ID。每项材料按零基下标展开为 `ingredient_<n>_id`（String）与 `ingredient_<n>_count`（Int），例如下标 0 的 metal_ingot 与数量 2。集合去重后不保留数量或顺序。原生明细按下标配对，仅保留非空 ID 且数量为正的行。计量可能为件数或使用次数，见 MachineProgressHelper.IsRequiredItemCountedInUses。ingredient_kinds 是原始行数，不保证等于唯一 ID 数。
+required_machines 是 Set，元素为原生要求字符串，样本包括 CNC Module 和 Metal Printing Module。ingredients 按零基下标配对 REQUIRED_ITEM_ID_n、REQUIRED_ITEM_COUNT_n 和 REQUIRED_ITEM_IN_USES_n，仅保留非空 ID 且数量为正的行。ingredient_kinds 是原始行数。同 ID 同单位求和，溢出时 count 不可读。混合单位仍能用 has 查键，count 与 in_uses 均不可读。下标用于核对原始明细。
 
 ### usage
 
@@ -497,9 +498,9 @@ kind 是 String，取 grid 或 slot。free 表示格数，无法保证连续空�
 | `base_value` | Long | 基础价值 | `mech_tooltip_est_value` | 预估价值：{0}，基础价值：{1} | `.GetBaseValue()` |
 | `size` | Int | 占用格数 | 本地 `item.fields.zh.properties#size` | — | `.GetItemSize()` |
 | `depth` | Int | 搜索深度 | 本地 `item.fields.zh.properties#depth` | — | `ctx.Depth` |
-| `tag` | Set | 标签 | 本地 `item.fields.zh.properties#tag` | — | `tag.*.valueEnabled 为真时收集该键` |
+| `tag` | TagMap | 标签 | 本地 `item.fields.zh.properties#tag` | — | `tag.*.valueEnabled 为真时收集该键` |
 | `type` | Set | 类型 | 本地 `item.fields.zh.properties#type` | — | `.itemTypes` |
-| `feature` | Set | 特性 | 本地 `item.fields.zh.properties#feature` | — | `遍历 .itemFeatures，ItemQuery.Visible(item, feature) 为真时收集 feature.category` |
+| `feature` | FeatureMap | 特性 | 本地 `item.fields.zh.properties#feature` | — | `遍历 .itemFeatures，ItemQuery.Visible(item, feature) 为真时收集 feature.category` |
 | `stolen` | Bool | 赃物 | 本地 `item.fields.zh.properties#stolen` | — | `tag.STOLEN_TAG.valueEnabled` |
 | `contraband` | Bool | 违禁品 | `type_contraband` | 违禁品 | `tag.CONTRABAND_ITEM_TAG.valueEnabled` |
 | `owned` | Bool | 已拥有 | 本地 `item.fields.zh.properties#owned` | — | `tag.IS_OWNED_TAG.valueEnabled` |
@@ -513,7 +514,7 @@ kind 是 String，取 grid 或 slot。free 表示格数，无法保证连续空�
 
 **类型与来源**
 
-tag、type、feature 的 SetValue 均为 `IReadOnlyCollection<string>`，元素依次是标签键、物品类型 ID、可见特性类别 ID。集合不存嵌套对象。以下成员由 ItemQuery 回到原生对象读取。
+type 使用字符串 Set。tag 和 feature 分别使用 TagMap 和 FeatureMap，持有当前物品引用，由 ItemQuery 处理成员检查、键查找和多值读取。
 
 | 成员路径 | 类型 | 含义与来源 |
 |---|---|---|
@@ -537,51 +538,51 @@ tag、type、feature 的 SetValue 均为 `IReadOnlyCollection<string>`，元素�
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `WATER` | Part | 水 | `liquid_water` | 水 | `tag.CURRENT_PART_WATER.valueInt → Amount，Total 见表后` |
-| `HEAVY_METAL` | Part | 重金属 | `liquid_heavy_metal` | 重金属 | `tag.CURRENT_PART_HEAVY_METAL.valueInt → Amount，Total 见表后` |
-| `ORGANIC_WASTE` | Part | 有机废物 | `liquid_organic_waste` | 有机废物 | `tag.CURRENT_PART_ORGANIC_WASTE.valueInt → Amount，Total 见表后` |
-| `MICROPLASTIC` | Part | 微塑料 | `liquid_microplastic` | 微塑料 | `tag.CURRENT_PART_MICROPLASTIC.valueInt → Amount，Total 见表后` |
-| `MICROBE` | Part | 微生物 | `liquid_microbes` | 微生物 | `tag.CURRENT_PART_MICROBE.valueInt → Amount，Total 见表后` |
-| `CHEMICAL_CONTAMINANT` | Part | 化学污染物 | `liquid_chemical_contaminant` | 化学污染物 | `tag.CURRENT_PART_CHEMICAL_CONTAMINANT.valueInt → Amount，Total 见表后` |
-| `PHYSICAL_CONTAMINANT` | Part | 物理污染物 | `liquid_physical_contaminant` | 物理污染物 | `tag.CURRENT_PART_PHYSICAL_CONTAMINANT.valueInt → Amount，Total 见表后` |
-| `MINERAL` | Part | 矿物质 | `liquid_mineral` | 矿物质 | `tag.CURRENT_PART_MINERAL.valueInt → Amount，Total 见表后` |
-| `DREAM_CAP_MUSH` | Part | 梦帽菇糊 | `liquid_dream_cap_mush` | 梦帽菇糊 | `tag.CURRENT_PART_DREAM_CAP_MUSH.valueInt → Amount，Total 见表后` |
-| `DREAM_CAP_EXTRACT` | Part | 梦帽菇萃取液 | `liquid_dream_cap_extract` | 梦帽菇萃取液 | `tag.CURRENT_PART_DREAM_CAP_EXTRACT.valueInt → Amount，Total 见表后` |
-| `PLANT_MATTER` | Part | 植物质 | `liquid_plant_matter` | 植物质 | `tag.CURRENT_PART_PLANT_MATTER.valueInt → Amount，Total 见表后` |
-| `ALCOHOL` | Part | 酒精 | `liquid_alcohol` | 酒精 | `tag.CURRENT_PART_ALCOHOL.valueInt → Amount，Total 见表后` |
-| `CAFFEINE` | Part | 咖啡因 | `liquid_caffeine` | 咖啡因 | `tag.CURRENT_PART_CAFFEINE.valueInt → Amount，Total 见表后` |
-| `PROTEIN` | Part | 蛋白质 | `liquid_protein` | 蛋白质 | `tag.CURRENT_PART_PROTEIN.valueInt → Amount，Total 见表后` |
-| `FAT` | Part | 脂肪/油脂 | `liquid_fat_oil` | 脂肪/油脂 | `tag.CURRENT_PART_FAT.valueInt → Amount，Total 见表后` |
-| `STARCH` | Part | 淀粉 | `liquid_starch` | 淀粉 | `tag.CURRENT_PART_STARCH.valueInt → Amount，Total 见表后` |
-| `SUGAR` | Part | 糖 | `liquid_sugar` | 糖 | `tag.CURRENT_PART_SUGAR.valueInt → Amount，Total 见表后` |
-| `COFFEE_MUSH` | Part | 咖啡豆糊 | `liquid_coffee_bean_mush` | 咖啡豆糊 | `tag.CURRENT_PART_COFFEE_MUSH.valueInt → Amount，Total 见表后` |
-| `CONTRACEPTIVE` | Part | 避孕激素 | `liquid_contraceptive_hormones` | 避孕激素 | `tag.CURRENT_PART_CONTRACEPTIVE.valueInt → Amount，Total 见表后` |
-| `ZYANIDE` | Part | 山奈德 | `liquid_zyanide` | 山奈德 | `tag.CURRENT_PART_ZYANIDE.valueInt → Amount，Total 见表后` |
-| `NIGHTMARE_EXTRACT` | Part | 梦魇帽菇萃取液 | `liquid_nightmare_extract` | 梦魇帽菇萃取液 | `tag.CURRENT_PART_NIGHTMARE_EXTRACT.valueInt → Amount，Total 见表后` |
-| `NIGHTMARE_CAP_MUSH` | Part | 梦魇帽菇糊 | `liquid_nightmare_cap_mush` | 梦魇帽菇糊 | `tag.CURRENT_PART_NIGHTMARE_CAP_MUSH.valueInt → Amount，Total 见表后` |
-| `CHLORINE` | Part | 氯 | `liquid_chlorine` | 氯 | `tag.CURRENT_PART_CHLORINE.valueInt → Amount，Total 见表后` |
-| `SYNAPREST` | Part | 赛纳普斯 | `liquid_synaprest` | 赛纳普斯 | `tag.CURRENT_PART_SYNAPREST.valueInt → Amount，Total 见表后` |
-| `FANTA` | Part | 芬太 | `liquid_fanta` | 芬太 | `tag.CURRENT_PART_FANTA.valueInt → Amount，Total 见表后` |
-| `METHYLOL` | Part | N-羟甲基碱 | `liquid_n_methylol_base` | N-羟甲基碱 | `tag.CURRENT_PART_METHYLOL.valueInt → Amount，Total 见表后` |
-| `REDUCING_AGENT` | Part | 还原剂 | `liquid_reducing_agent` | 还原剂 | `tag.CURRENT_PART_REDUCING_AGENT.valueInt → Amount，Total 见表后` |
-| `ACID` | Part | 酸 | `liquid_acid` | 酸 | `tag.CURRENT_PART_ACID.valueInt → Amount，Total 见表后` |
-| `BASE` | Part | 碱 | `liquid_base` | 碱 | `tag.CURRENT_PART_BASE.valueInt → Amount，Total 见表后` |
-| `STABILIZING_AGENT` | Part | 稳定剂 | `liquid_stabilizing_agent` | 稳定剂 | `tag.CURRENT_PART_STABILIZING_AGENT.valueInt → Amount，Total 见表后` |
-| `DEBRIS` | Part | 不溶性碎屑 | `liquid_insoluble_debris` | 不溶性碎屑 | `tag.CURRENT_PART_DEBRIS.valueInt → Amount，Total 见表后` |
-| `LIPOBOND_AGENT` | Part | 脂合剂 | `liquid_lipobond_agent` | 脂合剂 | `tag.CURRENT_PART_LIPOBOND_AGENT.valueInt → Amount，Total 见表后` |
-| `LIVESTOCK_STEROID` | Part | 牲畜类固醇血清 | `liquid_livestock_steroid` | 牲畜类固醇血清 | `tag.CURRENT_PART_LIVESTOCK_STEROID.valueInt → Amount，Total 见表后` |
-| `LIVESTOCK_IMMUNITY` | Part | 牲畜免疫血清 | `liquid_livestock_immunity` | 牲畜免疫血清 | `tag.CURRENT_PART_LIVESTOCK_IMMUNITY.valueInt → Amount，Total 见表后` |
-| `WINE_EXTRACT` | Part | 果酿萃取液 | `liquid_wine_extract` | 果酿萃取液 | `tag.CURRENT_PART_WINE_EXTRACT.valueInt → Amount，Total 见表后` |
-| `NOMORE` | Part | 奥克莫吸 | `liquid_nomore` | 奥克莫吸 | `tag.CURRENT_PART_NOMORE.valueInt → Amount，Total 见表后` |
-| `CHAR` | Part | 木炭 | `liquid_char` | 木炭 | `tag.CURRENT_PART_CHAR.valueInt → Amount，Total 见表后` |
-| `SALTPETER` | Part | 硝石 | `liquid_saltpeter` | 硝石 | `tag.CURRENT_PART_SALTPETER.valueInt → Amount，Total 见表后` |
-| `CATALYTIC_CULTURE` | Part | 催化菌种 | `liquid_catalytic_culture` | 催化菌种 | `tag.CURRENT_PART_CATALYTIC_CULTURE.valueInt → Amount，Total 见表后` |
-| `SULFUR` | Part | 硫磺 | `liquid_sulfur` | 硫磺 | `tag.CURRENT_PART_SULFUR.valueInt → Amount，Total 见表后` |
-| `BLACK_POWDER` | Part | 火药 | `liquid_gunpowder` | 火药 | `tag.CURRENT_PART_BLACK_POWDER.valueInt → Amount，Total 见表后` |
+| `WATER` | Percent | 水 | `liquid_water` | 水 | `tag.CURRENT_PART_WATER.valueInt → Amount，Total 见表后` |
+| `HEAVY_METAL` | Percent | 重金属 | `liquid_heavy_metal` | 重金属 | `tag.CURRENT_PART_HEAVY_METAL.valueInt → Amount，Total 见表后` |
+| `ORGANIC_WASTE` | Percent | 有机废物 | `liquid_organic_waste` | 有机废物 | `tag.CURRENT_PART_ORGANIC_WASTE.valueInt → Amount，Total 见表后` |
+| `MICROPLASTIC` | Percent | 微塑料 | `liquid_microplastic` | 微塑料 | `tag.CURRENT_PART_MICROPLASTIC.valueInt → Amount，Total 见表后` |
+| `MICROBE` | Percent | 微生物 | `liquid_microbes` | 微生物 | `tag.CURRENT_PART_MICROBE.valueInt → Amount，Total 见表后` |
+| `CHEMICAL_CONTAMINANT` | Percent | 化学污染物 | `liquid_chemical_contaminant` | 化学污染物 | `tag.CURRENT_PART_CHEMICAL_CONTAMINANT.valueInt → Amount，Total 见表后` |
+| `PHYSICAL_CONTAMINANT` | Percent | 物理污染物 | `liquid_physical_contaminant` | 物理污染物 | `tag.CURRENT_PART_PHYSICAL_CONTAMINANT.valueInt → Amount，Total 见表后` |
+| `MINERAL` | Percent | 矿物质 | `liquid_mineral` | 矿物质 | `tag.CURRENT_PART_MINERAL.valueInt → Amount，Total 见表后` |
+| `DREAM_CAP_MUSH` | Percent | 梦帽菇糊 | `liquid_dream_cap_mush` | 梦帽菇糊 | `tag.CURRENT_PART_DREAM_CAP_MUSH.valueInt → Amount，Total 见表后` |
+| `DREAM_CAP_EXTRACT` | Percent | 梦帽菇萃取液 | `liquid_dream_cap_extract` | 梦帽菇萃取液 | `tag.CURRENT_PART_DREAM_CAP_EXTRACT.valueInt → Amount，Total 见表后` |
+| `PLANT_MATTER` | Percent | 植物质 | `liquid_plant_matter` | 植物质 | `tag.CURRENT_PART_PLANT_MATTER.valueInt → Amount，Total 见表后` |
+| `ALCOHOL` | Percent | 酒精 | `liquid_alcohol` | 酒精 | `tag.CURRENT_PART_ALCOHOL.valueInt → Amount，Total 见表后` |
+| `CAFFEINE` | Percent | 咖啡因 | `liquid_caffeine` | 咖啡因 | `tag.CURRENT_PART_CAFFEINE.valueInt → Amount，Total 见表后` |
+| `PROTEIN` | Percent | 蛋白质 | `liquid_protein` | 蛋白质 | `tag.CURRENT_PART_PROTEIN.valueInt → Amount，Total 见表后` |
+| `FAT` | Percent | 脂肪/油脂 | `liquid_fat_oil` | 脂肪/油脂 | `tag.CURRENT_PART_FAT.valueInt → Amount，Total 见表后` |
+| `STARCH` | Percent | 淀粉 | `liquid_starch` | 淀粉 | `tag.CURRENT_PART_STARCH.valueInt → Amount，Total 见表后` |
+| `SUGAR` | Percent | 糖 | `liquid_sugar` | 糖 | `tag.CURRENT_PART_SUGAR.valueInt → Amount，Total 见表后` |
+| `COFFEE_MUSH` | Percent | 咖啡豆糊 | `liquid_coffee_bean_mush` | 咖啡豆糊 | `tag.CURRENT_PART_COFFEE_MUSH.valueInt → Amount，Total 见表后` |
+| `CONTRACEPTIVE` | Percent | 避孕激素 | `liquid_contraceptive_hormones` | 避孕激素 | `tag.CURRENT_PART_CONTRACEPTIVE.valueInt → Amount，Total 见表后` |
+| `ZYANIDE` | Percent | 山奈德 | `liquid_zyanide` | 山奈德 | `tag.CURRENT_PART_ZYANIDE.valueInt → Amount，Total 见表后` |
+| `NIGHTMARE_EXTRACT` | Percent | 梦魇帽菇萃取液 | `liquid_nightmare_extract` | 梦魇帽菇萃取液 | `tag.CURRENT_PART_NIGHTMARE_EXTRACT.valueInt → Amount，Total 见表后` |
+| `NIGHTMARE_CAP_MUSH` | Percent | 梦魇帽菇糊 | `liquid_nightmare_cap_mush` | 梦魇帽菇糊 | `tag.CURRENT_PART_NIGHTMARE_CAP_MUSH.valueInt → Amount，Total 见表后` |
+| `CHLORINE` | Percent | 氯 | `liquid_chlorine` | 氯 | `tag.CURRENT_PART_CHLORINE.valueInt → Amount，Total 见表后` |
+| `SYNAPREST` | Percent | 赛纳普斯 | `liquid_synaprest` | 赛纳普斯 | `tag.CURRENT_PART_SYNAPREST.valueInt → Amount，Total 见表后` |
+| `FANTA` | Percent | 芬太 | `liquid_fanta` | 芬太 | `tag.CURRENT_PART_FANTA.valueInt → Amount，Total 见表后` |
+| `METHYLOL` | Percent | N-羟甲基碱 | `liquid_n_methylol_base` | N-羟甲基碱 | `tag.CURRENT_PART_METHYLOL.valueInt → Amount，Total 见表后` |
+| `REDUCING_AGENT` | Percent | 还原剂 | `liquid_reducing_agent` | 还原剂 | `tag.CURRENT_PART_REDUCING_AGENT.valueInt → Amount，Total 见表后` |
+| `ACID` | Percent | 酸 | `liquid_acid` | 酸 | `tag.CURRENT_PART_ACID.valueInt → Amount，Total 见表后` |
+| `BASE` | Percent | 碱 | `liquid_base` | 碱 | `tag.CURRENT_PART_BASE.valueInt → Amount，Total 见表后` |
+| `STABILIZING_AGENT` | Percent | 稳定剂 | `liquid_stabilizing_agent` | 稳定剂 | `tag.CURRENT_PART_STABILIZING_AGENT.valueInt → Amount，Total 见表后` |
+| `DEBRIS` | Percent | 不溶性碎屑 | `liquid_insoluble_debris` | 不溶性碎屑 | `tag.CURRENT_PART_DEBRIS.valueInt → Amount，Total 见表后` |
+| `LIPOBOND_AGENT` | Percent | 脂合剂 | `liquid_lipobond_agent` | 脂合剂 | `tag.CURRENT_PART_LIPOBOND_AGENT.valueInt → Amount，Total 见表后` |
+| `LIVESTOCK_STEROID` | Percent | 牲畜类固醇血清 | `liquid_livestock_steroid` | 牲畜类固醇血清 | `tag.CURRENT_PART_LIVESTOCK_STEROID.valueInt → Amount，Total 见表后` |
+| `LIVESTOCK_IMMUNITY` | Percent | 牲畜免疫血清 | `liquid_livestock_immunity` | 牲畜免疫血清 | `tag.CURRENT_PART_LIVESTOCK_IMMUNITY.valueInt → Amount，Total 见表后` |
+| `WINE_EXTRACT` | Percent | 果酿萃取液 | `liquid_wine_extract` | 果酿萃取液 | `tag.CURRENT_PART_WINE_EXTRACT.valueInt → Amount，Total 见表后` |
+| `NOMORE` | Percent | 奥克莫吸 | `liquid_nomore` | 奥克莫吸 | `tag.CURRENT_PART_NOMORE.valueInt → Amount，Total 见表后` |
+| `CHAR` | Percent | 木炭 | `liquid_char` | 木炭 | `tag.CURRENT_PART_CHAR.valueInt → Amount，Total 见表后` |
+| `SALTPETER` | Percent | 硝石 | `liquid_saltpeter` | 硝石 | `tag.CURRENT_PART_SALTPETER.valueInt → Amount，Total 见表后` |
+| `CATALYTIC_CULTURE` | Percent | 催化菌种 | `liquid_catalytic_culture` | 催化菌种 | `tag.CURRENT_PART_CATALYTIC_CULTURE.valueInt → Amount，Total 见表后` |
+| `SULFUR` | Percent | 硫磺 | `liquid_sulfur` | 硫磺 | `tag.CURRENT_PART_SULFUR.valueInt → Amount，Total 见表后` |
+| `BLACK_POWDER` | Percent | 火药 | `liquid_gunpowder` | 火药 | `tag.CURRENT_PART_BLACK_POWDER.valueInt → Amount，Total 见表后` |
 
 **类型与来源**
 
-Part 对应 PartValue，计划迁移为 PercentValue 并保留 part 命名空间。当前仅适用于有 modifiedState.dict 的化学品或液体容器。下列为内部成员，不能据此推断脚本支持点号访问。
+part 命名空间已使用 PercentValue。下表为成分的内部值。PercentProvider.Get 提供 amount、total、percentage 三个成员，比例无效时 percentage 读取失败。
 
 | 成员 | 类型 | 来源或公式 |
 |---|---|---|
@@ -600,7 +601,7 @@ Part 对应 PartValue，计划迁移为 PercentValue 并保留 part 命名空间
 - **果酿**。按 WineHelper.CreateTooltip 换算发酵剩余天数，剩余工作量来自 FERMENTATION_TIME_REMAINING_INT。品质、成品、萃取液和污染物分别按 GetWineQualityTier、IsFinishedWine、GetWineExtractPerMille、GetWineContaminantPerMille。两项千分比描述原生配方，实际瓶内浓度用 part；鉴定受限时同步限制会泄露真伪的派生值。例：剩余工作量 7、酵母效力 3 得 3 天，正品评分 4 得品质 3、萃取液 12‰。
 - **金属锭**。IngotPurityHelper 静态表中 INGOT_PURITY_ 后缀 VERY_LOW、LOW、FAIR、HIGH、VERY_HIGH、PERFECT 对应 5、6、7、8、9、10。GetPurityConst 是调整档位用的，不能拿来返回数值纯度。未判定特性可能隐藏，若没有玩家可见的判据就暂缓开放。
 - **成分**。按 Liquid.Liquids 的 currentPart 去掉 CURRENT_PART_ 前缀创建字段。绝对量读对应标签，比例为 100 × 成分量 / WaterHelper.GetTotalVolume(item)，总量非正时没有百分比。以上列出仓库配置的键，额外动态成分以运行时注册表为准。
-- **动态字段**。下标及特性字段用实际数字或稳定 ID 替代尖括号，字段中文建议拼成“材料0数量”“高产等级”等。标签集合、配方、槽位与许可的合并规则为 Storehand 方案，需实测后注册。机器与电池的百分比用浮点除法，不提前取整。枪械当前值直接读取游戏已结算值，避免重复计算配件。
+- **动态字段**。配方材料和植物特性通过 Map 的键目录绑定译名，成员名固定为英文。标签集合、配方、槽位与许可的合并规则为 Storehand 方案，需实测后注册。机器与电池的百分比用浮点除法，不提前取整。枪械当前值直接读取游戏已结算值，避免重复计算配件。
 
 ## 玩家可见的值与相关文本
 

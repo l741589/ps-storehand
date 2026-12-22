@@ -8,7 +8,7 @@
 - `Provider<T>` 负责引用类型的强类型读取、转换和比较。可排序引用类型继承 `OrderedProvider<T>`。集合直接复用原集合引用，`PercentProvider.Create` 每次分配一个不可变的 `PercentValue`。新增复合类型无需改动 `FieldValue`。
 
 - Kind 用稳定字符串注册，主 Provider 和扩展 Provider 共用基类，原 Scope 已由接收者 Kind 取代。ProviderId 保留为脚本命名空间。字段按接收者、命名空间和字段名唯一注册，同一个命名空间可以由多组 JSON 和 C# Provider 提供。
-- Get 绑定成员并返回读取器，Has 判断单键，CompileCompare 生成终点谓词，AsNumber、AsBool、AsString 提供转换。可排序类型额外实现 CompareSame。能力从已注册操作推导，编译期诊断不支持的操作，运行时用 Try 表示实例缺失。
+- Get 绑定成员并返回读取器，Has 判断单键，CompileCompare 生成终点谓词，AsNumber、AsBool、AsString 提供转换。可排序类型额外实现 CompareSame。能力从已注册操作推导，编译期诊断不支持的操作，运行时用可空读取结果表示实例缺失。
 - tag、feature 和领域 Map 共享逐段求值，保留各自的键目录、可见性、多值和默认比较规则。PartValue 泛化为 PercentValue，脚本保留 part 命名空间。
 - 显式右侧字段引用和点路径排序是后续扩展，语法尚未确定。配置契约见 [JSON Provider 设计](JSON_PROVIDER_DESIGN.md)，物品实现分批记录在 [TODO-04](TODO.md#todo-04)。
 
@@ -36,7 +36,7 @@
 | plant:traits | 植物特性，`plant.fields.zh.properties#traits` | 新建 plant/trait，与 DNA 特性共用 | rank | rank Int |
 | item:parts（可选） | 所含成分，`item.fields.zh.properties#parts` | 复用 part 的已注册键与译名 | amount | amount Percent，依赖 PercentValue 方案 |
 
-采用 Map 后，ingredients 的键集合替代规划的 ingredient_ids，无需单独的 ingredient_counts 集合。原始下标字段可保留用于核对明细。plant:traits 直接升级原规划的同名 Set；trait_<id> 无需逐个注册。已有 part:成分 支持数值和比例比较及排序，只有需要成分组合查询时才值得加 item:parts。module:effects、gunmod:slot 及状态集合继续用 Set。
+首版领域 Map 均由 C# 实现。recipe:ingredients 按 ID 提供数量与计量单位，原始下标用于核对明细。plant:traits 按特性 ID 提供等级。暂缓 item:parts，保留 part:成分 的原量和占比查询。module:effects、gunmod:slot 和 animal:statuses 使用 [JSON Set](JSON_PROVIDER_DESIGN.md#set-fields)，结果沿用 FieldKind.Set。
 
 ### 领域读取
 
@@ -72,7 +72,7 @@ JSON 的 kind 是配置声明。int、string 等可直接指向同名类型。do
 
 ### 操作协议
 
-**按 Kind 注册可选操作，绑定时检查支持，执行时用 Try 表达数据缺失。** 能力属于接收者类型或特定字段，不由每个提供该类型的字段 Provider 重复实现。Int、String、Percent 等也有自己的类型处理器。脚本里的操作不需要为每个处理器生成一套固定方法。
+**按 Kind 注册可选操作，绑定时检查支持，执行时用可空读取结果表达数据缺失。** 能力属于接收者类型或特定字段，不由每个提供该类型的字段 Provider 重复实现。Int、String、Percent 等也有自己的类型处理器。脚本里的操作不需要为每个处理器生成一套固定方法。
 
 | 操作 | 实现位置 | 约定 |
 |---|---|---|
@@ -87,18 +87,12 @@ JSON 的 kind 是配置声明。int、string 等可直接指向同名类型。do
 #### 能力与失败
 
 - 把可选操作放在绑定期可见的类型描述符中。未提供且无默认实现的操作即不支持。若管理器要列出能力，可从描述符生成只读 Flags 掩码，不手工维护第二份声明。掩码只能表示粗粒度能力，不足以判断具体键、比较操作符和左右类型组合。
-- 已知不支持在编译期定位到脚本，例如 int has X、未知固定成员、字段未开放排序或类型未注册 CompareSame。已支持但当前实例无数据用 Try 返回失败，例如配方没有金属锭。Try 成功且结果 false、0 或空串都是有效值。读取失败时所有直接谓词均为假，含 != 和 not has。外层 not 仍取反。
+- 已知不支持在编译期定位到脚本，例如 int has X、未知固定成员、字段未开放排序或类型未注册 CompareSame。已支持但当前实例无数据返回 null，例如配方没有金属锭。读取成功且结果 false、0 或空串都是有效值。读取失败时所有直接谓词均为假，含 != 和 not has。外层 not 仍取反。
 - 不用异常试探能力或选择下一条路线。重复注册、处理器返回错误 Kind 属于实现错误，可抛异常并在注册或执行边界记录。字符串不能解析为数字是数据不匹配，当前规则是仅 != 成立，有别于缺失。区分这两种结果，不能用失败后默认返回 0 的转换掩盖它们。
 
 #### Get 的一个入口与两个阶段
 
-建议只公开一个字段解析入口。静态字段直接返回已注册的描述，动态键生成针对该键的描述。下面是职责示意：
-
-```csharp
-bool TryBindGet(in BindContext context, string segment, out BoundGetter getter);
-// BoundGetter 包含 ResultKind、所需的目录信息，以及以下读取委托
-delegate bool ReadValue(in EvalContext context, in Value receiver, out Value result);
-```
+FieldRegistry.Bind(kind, key) 先查已注册的静态读取器，再由主 Provider.Get(key) 绑定动态成员。BoundMember 包含结果 Kind 和读取委托。绑定失败返回 null，执行时 Read(receiver, context) 返回可空 FieldValue。
 
 编译时没有当前物品。绑定 recipe:ingredients.金属锭.count 时先把“金属锭”解析为 metal_ingot，得知该键返回 IngredientEntry，随后验证 count 是 Int。拼成 coutn 时即使库存为空也能报错。运行时复用已绑定读取器，逐张芯片读取，金属锭可能不存在。动态键无需在编译时枚举当前实例的所有键。基础类型同样可注册 Get，也可没有成员。无需再为“结构”和“值”设计两套 Provider。
 
@@ -166,11 +160,11 @@ delegate bool ReadValue(in EvalContext context, in Value receiver, out Value res
 | 数字 | 数字 | 沿用整数精确比较、涉及浮点时走数值比较 |
 | Percent 排序 | 无右值 | 调用同一个 CompareSame |
 
-两个完整 Percent 的比较尚未实现。建议 40/80 小于 50/100，显式取两边 percentage 则相等。与百分数字面量比较仍只看占比。对称类型组合可用交换操作数并反转大小运算符实现；不对默认多值比较自动交换。首版若只需要数字和百分数字面量，可先保留现有右值语法。
+PercentValue.CompareTo 已用于同型排序，40/80 排在 50/100 之前，两者的 percentage 相等。脚本仍不能在右侧引用另一个字段。
 
 ## 改造顺序与验证
 
-1. Core 建 Kind 注册表、操作能力描述与路径段 AST。Game 中的字段 Provider 以接收者 Kind 注册，保留 Item 与 Inventory 根查找优先级、ProviderId 限定和语言目录。ScriptBinder 编译整条路径，求值时不再按路径文本分支。
-2. 用 TagMap、FeatureMap 和对应元素行为替换 CondEvaluator 中按 path.Name、path.Key 分流到 EvalQuery 的逻辑。复用 TagValues、Visible、ConditionId 等经验证的规则。右值目录由终点决定，不能把键目录当成成员值目录。
-3. 迁入配方、植物和 Percent。按键访问仍可调用 C# 原生方法。JSON 继续只定义受限的字段来源。排序当前走独立 ParseSort，首版只保留原排序入口，新增点路径排序需要复用相同绑定器并验证 Sortable 与 CompareSame。
+1. 已完成 Kind 注册、路径绑定、TagMap、FeatureMap 和 Percent。Core 提供类型与操作协议，Game 的 FieldRegistry 管理注册，ScriptBinder 绑定路径。裸名候选选择的调整见 [JSON Provider 设计](JSON_PROVIDER_DESIGN.md)。
+2. 待实现配方材料与植物特性的 Map、键目录、默认比较和成员读取。用 C# 处理原生计算与动态键。
+3. 点路径排序和右侧字段引用另行设计。
 4. 回归标签禁用与显式 false、空值槽、多值 !=、同类别多个特性、隐藏特性、水质译名、无类别比较、配方重复 ID、未命中键、混合单位、非末端 Get 不触发 Compare、40/80 对 50、50% 和 50/100、零分母、未知成员诊断。额外检查 selector 菜单生成和编译诊断。

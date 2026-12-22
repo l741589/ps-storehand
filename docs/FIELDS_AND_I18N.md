@@ -14,7 +14,7 @@
 
 - 字段的声明、类型与可翻译目录由 provider（或条件求值器直接实现）提供。脚本编译前由 `ScriptBinder` 通过 `FieldRegistry` 校验/绑定字段名、可翻译的值、根/事件别名、栏名等，再交给编译器校验比较符和排序能力。**绑定发生在编译前**，未知字段/不可排序键是加载期错误。`QueryTarget` 持有一个或多个 `FieldValue`，通过 Kind 选择接收者。`FieldContext` 只携带深度、事件和求值缓存。仅有库存的根也能读取库存字段。`tag` / `feature` 的成员查询通过 Kind 绑定成员。事件位置仍读取事件快照，查询深度来自 ItemFieldProvider。
 - 所有类型和字段使用同一基类 `Provider`，由 `Kind` 描述接收者，`ProviderId` 指定命名空间。`Provider<T>` 对引用对象做类型检查，每次读取先检查 `Supports`。静态字段通过 `Field` 创建强类型读取器，注册时直接索引 `FieldDefinition.Reader`。动态成员通过 `Get(key)` 绑定。注册、类型检查和翻译都使用同一份字段定义。`FieldDefinition` 实际属性是 `Reader`、`Key`、`Kind`、`Sortable`、`ValueCatalog`、`Translate`、`LabelTable`、`LabelKey`，没有旧稿中的 `TextRef Label`/来源枚举。Int、String 和具有 Has 的类型可带值目录。`LabelKey` 与 `LabelTable` 必须成对，且 `Translate=false` 时不能指定标签。
-- 同一 ProviderId 可以在同一接收者 Kind 上注册多组字段。完整字段键必须唯一，裸名和同一语言中的译名冲突报 compile.ambiguous_field。用 providerId:原始键消歧。选择器同时检查 Item、Inventory 和 World，跨类型重名也要消歧。读取失败不回退。
+- 同一 ProviderId 可以在同一接收者 Kind 上注册多组字段。完整字段键必须唯一，裸名和同一语言中的译名冲突报 compile.ambiguous_field。用 providerId:原始键消歧。选择器同时检查 Item、Inventory 和 World，跨类型重名也要消歧。读取失败不回退。[按实例选择首个适用者](JSON_PROVIDER_DESIGN.md)是待实现方案。
 - `RegisterCatalog(providerId, id, keys)` 注册值目录，内部标识为 `providerId/id`。所有配置读取自 Storehand 的 `config/i18n/`，没有外部 MOD 加载入口。
 - 内置字段按作用域注册 **4 个提供器**。World 有 3 个字段，Item 有 20 个基础字段及原生成分字段，Inventory 有 3 个，游戏 1.0.1.5 的成分目录包含 41 项。`event.location` 由条件求值器直接处理。
 - 液体量和容量由 `ItemFieldProvider` 直接读取，中文译名在 `item.fields.zh.properties`。只有带 `LIQUID_CONTAINER_TAG` 且状态可用的物品支持这两个字段。空液体容器可匹配 `liquid = 0`，普通物品不会匹配。缺少容量标签时 `capacity` 读取失败。

@@ -55,9 +55,12 @@ namespace Storehand.Providers
             return member == null ? null : Guard(primary, member);
         }
 
-        private static BoundMember Guard(Provider provider, BoundMember member) =>
-            new BoundMember(member.Kind, (target, context) =>
-                provider.Supports(target, context) ? member.Read(target, context) : null);
+        private static BoundMember Guard(Provider provider, BoundMember member)
+        {
+            var supports = provider.Supports;
+            return new BoundMember(member.Kind, (target, context) =>
+                supports(target, context) ? member.Read(target, context) : null);
+        }
 
         internal IEnumerable<Provider> Kinds => kinds.Values;
         public Provider Kind(string id) => kinds[id];

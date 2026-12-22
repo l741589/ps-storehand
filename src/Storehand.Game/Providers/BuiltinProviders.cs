@@ -90,10 +90,14 @@ namespace Storehand.Providers
         {
             Field("locked", FieldKind.Bool, (inventory, ctx) => FieldValue.Bool(inventory.IsInsertLocked())),
             Field("kind", FieldKind.String, (inventory, ctx) => FieldValue.String(inventory is GameGridInventory ? "grid" : "slot"), translate: false),
-            Field("free", FieldKind.Int, (inventory, ctx) => FieldValue.Int(FreeSpace(inventory))),
+            Field("free", FieldKind.Int, (inventory, ctx) => FieldValue.Int(InventoryMetrics.FreeSpace(inventory))),
         });
 
 
+    }
+
+    internal static class InventoryMetrics
+    {
         internal static int FreeSpace(GameInventory inventory)
         {
             GameGridInventory grid = inventory as GameGridInventory;

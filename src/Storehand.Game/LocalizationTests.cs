@@ -21,27 +21,30 @@ namespace Storehand.Game
                 Field("level", FieldKind.Int, (_, ctx) => FieldValue.Int(ctx.Depth), translate: false)
             };
 
-            protected override bool Supports(string receiver, in FieldContext context) =>
+            protected override Func<string, FieldContext, bool> SupportsReceiver => (receiver, context) =>
                 receiver.Length > 0 && context.Depth > 0;
 
         }
 
         private sealed class SortProbe : Provider<GameItem>
         {
-            public int Calls;
+            private sealed class Counter { public int Value; }
+            private readonly Counter counter = new Counter();
+            public int Calls => counter.Value;
             public override string ProviderId => "probe";
             public override string Kind => FieldKind.Item;
             public override IReadOnlyList<FieldDefinition> Fields { get; }
 
             public SortProbe()
             {
+                var calls = counter;
                 Fields = new[]
                 {
                     Field("nested", "test_receiver", (item, _) => FieldValue.Reference("test_receiver", item.identifier), translate: false),
                     Field("cash", FieldKind.Int, (item, _) => null, translate: false),
                     Field("rank", FieldKind.Int, (item, _) =>
                     {
-                        Calls++;
+                        calls.Value++;
                         return FieldValue.Int(-item.uniqueId);
                     }, true, labelTable: "Mechanic", labelKey: "mech_module_stat_performance"),
                     Field("second", FieldKind.Int, (item, _) => null, true,
@@ -64,7 +67,8 @@ namespace Storehand.Game
                 fields.Register(probe);
                 var binder = new ScriptBinder(fields);
                 var selector = new Selector();
-                var executor = new BlockExecutor(selector, new Mover(), fields);
+                var executor = new BlockExecutor.Compiler(fields);
+                var runtime = new BlockExecutor(selector, new Mover());
                 var evaluator = new CondEvaluator(fields);
                 var items = selector.AllLiveItemsGraph(int.MaxValue, int.MaxValue);
                 CompileResult Compile(string lang, string body) => binder.Compile(
@@ -87,15 +91,15 @@ namespace Storehand.Game
                     "short-circuit skips the right getter");
 
                 var mutable = Compile("zh", "1 max by value * where size >= 0").Blocks[0];
-                var entry = executor.Compile(mutable, releaseScene: true);
+                var entry = executor.Compile(mutable);
                 var statement = (Take)mutable.Statements[0];
                 ((CondCompare)statement.Source.Where).Path.Steps.Clear();
                 ((CondCompare)statement.Source.Where).Value.IntValue = long.MaxValue;
                 statement.Source.What.Items[0].Filter = new CondCompare();
                 statement.Count = 0;
                 mutable.Statements.Clear();
-                var firstRun = entry.Execute(null);
-                var nextRun = entry.Execute(null);
+                var firstRun = runtime.Run(entry);
+                var nextRun = runtime.Run(entry);
                 Verify("Delegate02", firstRun.Error == null && nextRun.Error == null &&
                     firstRun.Stats.Taken == 1 && nextRun.Stats.Taken == 1 && !selector.Active,
                     "detached syntax, fresh memory and released roots");
@@ -115,7 +119,7 @@ namespace Storehand.Game
                 var worldSort = TakeFrom(Compile("zh", "max by world:day *")).Sort;
                 var sorted = items.Take(3).ToList();
                 var initial = sorted.ToArray();
-                executor.Sort(sorted, worldSort, null);
+                executor.Sort(selector.Language, sorted, worldSort, null);
                 Verify("World02", sorted.SequenceEqual(initial) && worldSort.BoundKind == FieldKind.World,
                     "stable world sort");
                 Verify("L16", !evaluator.EvalItem(Query("liquid = 0"), dry) &&
@@ -173,7 +177,7 @@ namespace Storehand.Game
                     && !Compile("zh", "* where part:WATER.amount.unknown = 1").Success
                     && !Compile("zh", "max by depth *").Success, "bound getters and sorting opt-out");
                 var partItems = new List<GameItem> { ordinary, bottle };
-                executor.Sort(partItems, waterSort.Sort, null);
+                executor.Sort(selector.Language, partItems, waterSort.Sort, null);
                 Verify("Part04", partItems[0] == bottle && evaluator.EvalItem(Query("水 >= 0uL"), bottle),
                     "unavailable parts sort last");
                 var chemicals = items.Where(i => i.IsTag("CHEM_ITEM_TAG") && !i.IsTag("LIQUID_CONTAINER_TAG")).ToList();
@@ -326,10 +330,10 @@ namespace Storehand.Game
                 selector.Language = names;
                 var ordered = list.OrderBy(i => GeneralHelper.HasCustomName(i) ? Selector.DisplayName(i) :
                     names.Display("item", i.identifier), StringComparer.Ordinal).ToList();
-                executor.Sort(list, sort, null);
+                executor.Sort(selector.Language, list, sort, null);
                 Verify("L05", list.Count > 0 && list.SequenceEqual(ordered), "primary language ordering");
                 var custom = TakeFrom(Compile("zh", "max by probe:rank * where probe:rank < 0"));
-                executor.Sort(list, custom.Sort, null);
+                executor.Sort(selector.Language, list, custom.Sort, null);
                 Verify("L06", probe.Calls == list.Count && list.SequenceEqual(list.OrderBy(i => i.uniqueId)) &&
                     evaluator.EvalItem(custom.Source.Where, list[0]), "provider sorting and qualification");
                 var automatic = Compile(null, "*");
@@ -344,9 +348,10 @@ namespace Storehand.Game
                     "ambiguous translated fields require raw keys");
                 var actual = binder.Compile("-- lang: zh\non 测试 when world:天数 >= 0 do take 1 max by item:占用格数 * where item:物品价值 >= 0 from 随身 end", "bound");
                 TakeFrom(actual);
-                var run = executor.Run(actual.Blocks[0]);
-                Verify("L10", !run.Skipped && run.Error == null && run.Stats.Taken == 1 && selector.Language == actual.Blocks[0].Language,
+                var run = runtime.Run(executor.Compile(actual.Blocks[0]));
+                Verify("L10", !run.Skipped && run.Error == null && run.Stats.Taken == 1 && selector.Language == names,
                     "localized block execution: " + run.Error);
+                selector.RebuildRoots();
                 var eventCheck = binder.Compile("-- lang: zh\nafter 出发 when event.地点 = '配给站' do forget end", "event");
                 Verify("L11", eventCheck.Success && ((CondCompare)eventCheck.Blocks[0].When).Value.Text == "commissary",
                     "event.location => commissary");
@@ -361,7 +366,7 @@ namespace Storehand.Game
                 Verify("L13", pane.Source.From[0].Pane == "chill" && pane.Source.From[0].Name.Pane == "chill" &&
                     en.Blocks[0].Language.Resolve("pane", "冷藏区") == "冷藏区", "localized fridge pane");
                 var fridge = items.First(i => i.identifier == "fridge" && Selector.PanesOf(i, null).Count > 1);
-                bool Matches(string suffix) => executor.ProbePanel(fridge, null,
+                bool Matches(string suffix) => executor.ProbePanel(runtime, fridge, null,
                     TakeFrom(Compile("zh", "*" + suffix)).Source.What.Items[0]);
                 Verify("NS03", Matches("::冷藏区[inventory:空余格数 >= 0]") &&
                     Matches("::chill[inventory:free >= 0]"), "qualified inventory fields");
@@ -386,7 +391,7 @@ namespace Storehand.Game
                     inner.Add(leaf);
                 }
                 group.Add(inner);
-                bool Nested(string suffix) => executor.ProbePanel(fridge, group,
+                bool Nested(string suffix) => executor.ProbePanel(runtime, fridge, group,
                     TakeFrom(Compile("zh", "*" + suffix)).Source.What.Items[0]);
                 Verify("PAN4", Nested("::0[free >= 0]") && Nested(":has(::0::*[free >= 0] = 2)") &&
                     Nested("::0::1[free >= 0]") && !Nested("::0::2"), "nested panels sharing storage");
@@ -395,7 +400,7 @@ namespace Storehand.Game
                 inner.Add(more);
                 Verify("PAN5", !Nested("::0[free >= 0]") && Nested(":has(::0:has(::2[free >= 0]))"),
                     "group with distinct inventories");
-                int Spaces(string address) => executor.ProbeScope(TakeFrom(Compile("zh", "* from " + address)).Source.From[0]);
+                int Spaces(string address) => executor.ProbeScope(runtime, TakeFrom(Compile("zh", "* from " + address)).Source.From[0]);
                 int counter = Spaces("counter");
                 Verify("PAN6", Spaces("back[free >= 0]") == 1 && Spaces("default[free >= 0]") == 0 &&
                     Spaces("default") > 1 && Spaces("counter[free >= 0]") == (counter == 1 ? 1 : 0),
@@ -404,7 +409,7 @@ namespace Storehand.Game
                 Verify("PAN7", Spaces(uid + "::chill[free >= 0]") == 1 &&
                     Spaces(uid + ":has(::chill)") == Selector.PanesOf(fridge, null).Count &&
                     Spaces(uid + "[free >= 0]") == 0, "panel selection vs owner filtering");
-                bool InMemory(string expression) => executor.ProbeMemory(fridge, TakeFrom(Compile("zh", expression)).Source);
+                bool InMemory(string expression) => executor.ProbeMemory(runtime, fridge, TakeFrom(Compile("zh", expression)).Source);
                 Verify("PAN8", InMemory("*::chill from memory where free >= 0") &&
                     !InMemory("* from memory where free >= 0") && InMemory("*:has(::chill) from memory"),
                     "memory selection preserves inventory boundaries");

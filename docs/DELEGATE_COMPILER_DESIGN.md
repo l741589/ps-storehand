@@ -29,25 +29,45 @@
 
 ## 3. 编译产物与生命周期
 
-以下签名表达职责，具体类型名和传参方式留到实现时确定。
+[加载器](../src/Storehand.Game/Scripts/ScriptRuntime.cs)先检查文件，再由[块编译器](../src/Storehand.Game/Exec/BlockCompiler.cs)生成入口。下面列出同一份脚本从加载到执行时实际使用的对象。
 
-```csharp
-delegate FieldValue? FieldReader(QueryTarget target);
-delegate bool ValuePredicate(FieldValue value);
-delegate bool TargetPredicate(QueryTarget target);
-delegate void StatementAction(RunContext run);
-delegate RunResult BlockEntry(GameEvent evt, RuntimeServices services);
-```
-
-| 产物 | 保存内容 | 生命周期 |
+| 对象 | 保存内容 | 生命周期 |
 |---|---|---|
-| CompiledScript | 文件标识、语言、禁用标记、块列表 | 一次成功加载的文件版本 |
-| CompiledBlock | 块标识、有效钩子集合、源码位置、BlockEntry | 同上，多钩子共享一个块标识 |
-| CompiledStatement | 源码位置、动作摘要、StatementAction | 由所属块持有 |
-| RunContext | 事件快照、暂存、作用域栈、深度、终止标志、统计 | 每次调用一个块时新建 |
-| 查询临时数据 | 候选、去重集合、排序键、PartTotals | 单次候选收集及其排序 |
+| `ScriptRuntime.Generation` | 有序块列表、钩子索引、加载摘要和运行时停用集合 | 每次重载构建一份，发布后替换上一版 |
+| `BlockExecutor.CompiledBlock` | 路径、行号、钩子和 `Func<BlockExecutor, GameEvent, RunResult> Execute` | 同一版中多个钩子共享同一个块 |
+| `CompileSequence` 生成的委托 | 按顺序保存每条语句的 `ActionStep` 和位置字符串，嵌套语句有自己的序列 | 随所属块复用 |
+| `BlockExecutor` | 本次执行使用的具体 `Selector` 和 `Mover` | 调度器每调用一个块创建一次 |
+| `RunResult` | 跳过标记、错误和统计 | 每次调用生成一份，返回给调用方 |
+| `Context` | 执行器、事件、暂存、作用域栈、深度、终止标志和当前组分汇总 | 通过场景和 `when` 检查后创建，供块内各条语句共享 |
 
-闭包可以捕获规范化 ID、TagKey、常量、读取器、比较器和本次加载的语言资源。不能捕获当前物品、库存实例、事件快照、执行上下文、查询缓存或可变的编译器状态。即使同一事件触发多个块，后续块也要能读到前面动作造成的变化。
+编译时可确定名称匹配规则和排序方式。具体匹配哪些物品、物品当前位于哪里、能否搬运，都要等到执行时才能确定。例如同一事件的前一个块搬走了物品，后一个块应当看到搬运后的库存。
+
+闭包可以捕获规范化 ID、TagKey、常量、读取器、比较器和本次加载的语言资源。不能捕获当前物品、库存实例、事件快照、执行上下文、查询缓存或可变的编译器状态。
+
+### 3.1 编译环境的释放
+
+每次重载创建一份 `FieldRegistry`，供本轮 `ScriptBinder` 和 `BlockExecutor.Compiler` 共用。编译器持有注册表和条件编译器，运行时 `BlockExecutor` 只保留选择器和搬运服务。管理器生成插入候选时另建短期注册表。开发版共享的测试夹具不参与正式脚本加载。
+
+### 3.2 单次执行
+
+1. `ScriptRuntime.CreateExecutor()` 用具体的选择器和搬运器构造[执行器](../src/Storehand.Game/Exec/BlockExecutor.cs)。嵌套触发也会创建独立实例。
+2. `BlockExecutor.Run(block, evt)` 调用 `block.Execute(this, evt)`。入口设置脚本语言、重建场景根节点并检查触发条件。
+3. 语句委托 `ActionStep(Context context, RunResult result)` 通过 `context.Executor` 调用动作。名称匹配委托接收当前选择器，排序委托使用编译时绑定的脚本语言。
+4. 无论正常返回、跳过还是发生异常，`Run` 都在 `finally` 中恢复选择器原有语言并解除场景绑定。
+
+开发版通过 `STOREHAND_DEV_BUILD` 在执行器上提供 `Observe` 回调和 `TestRunner` 辅助类。[生命周期测试](../tests/Storehand.Game.Tests/Detached.cs)保留同一个编译入口，检查首轮服务能否回收，再换一组实例核对物品 UID、深度序列和统计摘要。
+
+发布后，执行委托不能直接或间接引用 Provider 实例、注册表、字段定义、编译器或 AST。为此需要在生成闭包前取出所需的操作和常量。
+
+| 环节 | 执行委托保留的内容 |
+|---|---|
+| 字段 | 实例检查委托、读取器、结果 Kind |
+| 成员与投影 | 已解析的键、投影函数、语言和访问步骤 |
+| 条件 | 已选定的转换、比较和集合操作、常量及正则对象。多类型投影按实际 Kind 查编译好的谓词表 |
+| 排序 | 读取器、同类型比较委托、方向和显示目录 ID |
+| 动作 | 参数和子委托，运行服务通过调用上下文传入 |
+
+定义 Provider 时，避免在返回的委托中引用 `this`、实例方法组或编译参数对象。即使一个 Lambda 本身不读编译器，同一方法内其他 Lambda 也可能令它们共享捕获对象。涉及注册表查找的辅助分支应单独生成委托。新增类型后用开发版 `detach` 套件验证引用生命周期。
 
 ## 4. 字段编译
 
@@ -125,7 +145,7 @@ bool Matches(QueryTarget target)
 1. 通过现有脚本加载入口获得按文件名排序的源码和资源。依次解析、绑定、校验、生成委托。错误包含文件、行列、诊断键及参数。任一阶段出现文件级错误，该文件不发布任何块，其他成功文件照常加载。
 2. 在临时集合构建钩子索引和管理器摘要，完成后一次替换。保留文件顺序和块顺序，同一块的重复钩子只执行一次。重载清空运行时停用记录。脚本、Provider 注册表、译名或根别名变化时重新编译；普通库存变化不触发编译。
 3. 继续检查禁用文件。禁用标记只保留实际绑定到 test 的钩子。管理器测试按文件名隔离，手动执行保留无事件快照的行为。管理器可查询诊断、块计数、停用状态和执行摘要。
-4. 语句包装器携带文件、块和行列，异常定位到最内层失败语句。区分缺值、正常动作失败、块内捕获的异常及逃出块入口的异常。现行 `BlockExecutor.Run` 捕获语句异常并记录错误，`ScriptRuntime.RunOne` 对逃出的异常停用对应块。迁移时保留两层边界，尤其不要把原本在语句捕获区外的 when 求值移入其中。
+4. 语句异常附带最内层失败语句的文件、行列和关键字。编译入口捕获语句序列抛出的异常，写入 `RunResult.Error` 并记录日志。`when` 求值在该捕获范围之外。事件派发时，逃出入口的异常由 `ScriptRuntime.RunOne` 捕获并停用对应块，直到重载。
 5. 运行中的调用使用同一版入口和资源，下一次调度使用新版本。执行结束释放临时对象。存档和脚本快照只保存现有数据，不序列化委托或游戏引用。
 
 ## 8. 实施顺序与验收

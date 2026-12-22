@@ -199,7 +199,7 @@ namespace Storehand.Menu
         private void ShowItemOptions(GameItem item)
         {
             var file = Parser.Parse(_editor.input.text, CurrentName());
-            ShowItemOptions(item, new ScriptTranslations(ProviderRuntime.Registry).For(file));
+            ShowItemOptions(item, new ScriptTranslations(ProviderRuntime.Build()).For(file));
         }
 
 #if STOREHAND_DEV_BUILD

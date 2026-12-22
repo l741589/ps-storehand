@@ -206,7 +206,8 @@ namespace Storehand.Scripts
                     {
                         path.Language = language;
                         var projectionKey = new ProjectionKey(path);
-                        path.Projection = value => projection.Project(value, projectionKey);
+                        var project = projection.Project;
+                        path.Projection = value => project(value, projectionKey);
                         return;
                     }
                     if (kind.KeyCatalog != null || catalog == "item/type") { InvalidQuery(path); return; }

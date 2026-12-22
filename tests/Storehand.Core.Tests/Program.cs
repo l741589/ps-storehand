@@ -217,6 +217,41 @@ namespace Storehand.Core.Tests
                 }
             });
 
+            cases.Add(new TestCase
+            {
+                Id = "CompileOps", Description = "比较语义在编译时绑定", Input = "operators, percent",
+                Body = t =>
+                {
+                    foreach (var op in (Lang.CompareOp[])Enum.GetValues(typeof(Lang.CompareOp)))
+                    {
+                        var test = Provider.CompileOperator(op);
+                        foreach (int sign in new[] { int.MinValue, 0, int.MaxValue })
+                        {
+                            bool expected = op switch
+                            {
+                                Lang.CompareOp.Equal => sign == 0,
+                                Lang.CompareOp.NotEqual => sign != 0,
+                                Lang.CompareOp.Less => sign < 0,
+                                Lang.CompareOp.LessEqual => sign <= 0,
+                                Lang.CompareOp.Greater => sign > 0,
+                                Lang.CompareOp.GreaterEqual => sign >= 0,
+                                _ => throw new ArgumentOutOfRangeException()
+                            };
+                            t.Equal(expected, test(sign), op.ToString());
+                        }
+                    }
+                    var percent = new PercentProvider();
+                    var right = new Lang.ValueLiteral { Kind = Lang.ValueKind.Percent, Number = 50 };
+                    var greater = percent.CompileCompare(Lang.CompareOp.Greater, right);
+                    right.Number = 100;
+                    t.Equal(true, greater(PercentProvider.Create(3, 4)), "快照阈值");
+                    t.Equal(false, greater(PercentProvider.Create(3, 0)), "无效分母");
+                    right.Kind = Lang.ValueKind.Int;
+                    t.Equal(true, percent.CompileCompare(Lang.CompareOp.Greater, right) == null, "回退到含量");
+                    t.Equal(true, percent.AsString == null, "不存在的转换");
+                }
+            });
+
             int passed = 0;
             var failed = new List<string>();
 

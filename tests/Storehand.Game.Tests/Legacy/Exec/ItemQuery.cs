@@ -23,7 +23,7 @@ namespace Storehand.Game
 
         private abstract class MapProvider : Provider, IMembership
         {
-            public abstract bool Has(FieldValue root, string key);
+            public abstract Func<FieldValue, string, bool> Has { get; }
             public abstract override BoundMember Get(string key);
         }
 
@@ -38,7 +38,7 @@ namespace Storehand.Game
                 return state?.dict != null && state.dict.TryGetValue(key, out var tag) ? tag : null;
             }
 
-            public override bool Has(FieldValue root, string key) =>
+            public override Func<FieldValue, string, bool> Has => (root, key) =>
                 Lookup((GameItem)root.Receiver, key)?.valueEnabled == true;
 
             public override BoundMember Get(string key) =>
@@ -55,7 +55,9 @@ namespace Storehand.Game
             public override string Kind => FieldKind.FeatureMap;
             public override string KeyCatalog => "featureCategory";
 
-            public override bool Has(FieldValue root, string key)
+            public override Func<FieldValue, string, bool> Has => HasFeature;
+
+            private static bool HasFeature(FieldValue root, string key)
             {
                 var item = (GameItem)root.Receiver;
                 if (item.itemFeatures == null) return false;
@@ -65,7 +67,7 @@ namespace Storehand.Game
             }
 
             public override BoundMember Get(string key) => Forward(FeatureEntry);
-            public IEnumerable<FieldValue> Project(FieldValue value, ProjectionKey path) => Features(value, path);
+            public Func<FieldValue, ProjectionKey, IEnumerable<FieldValue>> Project => Features;
         }
 
         private const string TagEntry = "tag_entry", FeatureEntry = "feature_entry";
@@ -78,7 +80,7 @@ namespace Storehand.Game
         private class TagSlotProvider : Provider, IProjection
         {
             public override string Kind => TagSlot;
-            public IEnumerable<FieldValue> Project(FieldValue value, ProjectionKey path) =>
+            public Func<FieldValue, ProjectionKey, IEnumerable<FieldValue>> Project => (value, path) =>
                 TagValues((TagState)value.Receiver, path.Member);
         }
 
@@ -106,7 +108,7 @@ namespace Storehand.Game
         private class ConditionProvider : Provider, IProjection
         {
             public override string Kind => Condition;
-            public IEnumerable<FieldValue> Project(FieldValue value, ProjectionKey path) => Features(value, path);
+            public Func<FieldValue, ProjectionKey, IEnumerable<FieldValue>> Project => Features;
         }
 
         private sealed class FeatureEntryProvider : ConditionProvider

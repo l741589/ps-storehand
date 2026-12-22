@@ -28,15 +28,16 @@ namespace Storehand.Core.Fields
         public static FieldValue Create(Number amount, Number total) =>
             FieldValue.Reference(FieldKind.Percent, new PercentValue(amount, total));
 
-        protected override Number? AsNumber(PercentValue value) => value.Amount;
-        protected override bool AsBool(PercentValue value) => value.Amount.Real != 0;
-        protected override int CompareSame(PercentValue a, PercentValue b) => a.CompareTo(b);
+        protected override System.Func<PercentValue, Number?> ReadNumber => value => value.Amount;
+        protected override System.Func<PercentValue, bool> ReadBool => value => value.Amount.Real != 0;
+        protected override System.Comparison<PercentValue> CompareReceivers => (a, b) => a.CompareTo(b);
 
         protected override System.Func<PercentValue, bool> CompileTypedCompare(CompareOp op, ValueLiteral right)
         {
             if (right.Kind != ValueKind.Percent) return null;
             var threshold = right.Number;
-            return value => value.HasPercentage && Apply(value.Percentage.CompareTo(threshold), op);
+            var test = CompileOperator(op);
+            return value => value.HasPercentage && test(value.Percentage.CompareTo(threshold));
         }
 
         public override BoundMember Get(string key)

@@ -42,7 +42,7 @@ namespace Storehand.Providers
             Fields = fields.AsReadOnly();
         }
 
-        protected override bool Supports(GameItem item, in FieldContext context) =>
+        protected override System.Func<GameItem, FieldContext, bool> SupportsReceiver => (item, context) =>
             item.modifiedState?.dict != null && (item.IsTag("CHEM_ITEM_TAG") || item.IsTag("LIQUID_CONTAINER_TAG"));
     }
 }

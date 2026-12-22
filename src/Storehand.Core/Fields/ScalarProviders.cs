@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using Storehand.Core.Lang;
+using System;
 
 namespace Storehand.Core.Fields
 {
@@ -7,24 +7,24 @@ namespace Storehand.Core.Fields
     {
         public override string Kind { get; }
         public NumberProvider(string kind) => Kind = kind;
-        public override Number? AsNumber(FieldValue value) => value.NumberValue;
-        public override bool AsBool(FieldValue value) => value.NumberValue.Real != 0;
-        public int CompareSame(FieldValue a, FieldValue b) => a.NumberValue.CompareTo(b.NumberValue);
+        public override Func<FieldValue, Number?> AsNumber => value => value.NumberValue;
+        public override Func<FieldValue, bool> AsBool => value => value.NumberValue.Real != 0;
+        public Comparison<FieldValue> CompareSame => (a, b) => a.NumberValue.CompareTo(b.NumberValue);
     }
 
     internal sealed class BoolProvider : Provider
     {
         public override string Kind => FieldKind.Bool;
-        public override Number? AsNumber(FieldValue value) => value.NumberValue;
-        public override bool AsBool(FieldValue value) => value.NumberValue.Integer != 0;
+        public override Func<FieldValue, Number?> AsNumber => value => value.NumberValue;
+        public override Func<FieldValue, bool> AsBool => value => value.NumberValue.Integer != 0;
     }
 
     internal sealed class StringProvider : OrderedProvider<string>
     {
         public override string Kind => FieldKind.String;
-        protected override string AsString(string value) => value;
-        protected override bool AsBool(string value) => !string.IsNullOrEmpty(value);
-        protected override int CompareSame(string a, string b) => string.CompareOrdinal(a, b);
+        protected override Func<string, string> ReadString => value => value;
+        protected override Func<string, bool> ReadBool => value => !string.IsNullOrEmpty(value);
+        protected override Comparison<string> CompareReceivers => string.CompareOrdinal;
     }
 
     public sealed class SetProvider : Provider<IReadOnlyCollection<string>>, IMembership
@@ -33,9 +33,11 @@ namespace Storehand.Core.Fields
         public static FieldValue Create(IReadOnlyCollection<string> values) =>
             FieldValue.Reference(FieldKind.Set, values ?? System.Array.Empty<string>());
 
-        protected override bool AsBool(IReadOnlyCollection<string> values) => values.Count != 0;
+        protected override Func<IReadOnlyCollection<string>, bool> ReadBool => values => values.Count != 0;
 
-        public bool Has(FieldValue value, string key)
+        public Func<FieldValue, string, bool> Has => Contains;
+
+        private static bool Contains(FieldValue value, string key)
         {
             foreach (var entry in (IReadOnlyCollection<string>)value.Receiver)
                 if (entry == key) return true;

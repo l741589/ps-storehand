@@ -21,7 +21,7 @@ namespace Storehand.Core.Fields
 
     public interface IMembership
     {
-        bool Has(FieldValue value, string key);
+        Func<FieldValue, string, bool> Has { get; }
     }
 
     public readonly struct ProjectionKey
@@ -39,12 +39,12 @@ namespace Storehand.Core.Fields
 
     public interface IProjection
     {
-        IEnumerable<FieldValue> Project(FieldValue value, ProjectionKey path);
+        Func<FieldValue, ProjectionKey, IEnumerable<FieldValue>> Project { get; }
     }
 
     public interface IOrdered
     {
-        int CompareSame(FieldValue left, FieldValue right);
+        Comparison<FieldValue> CompareSame { get; }
     }
 
     public abstract class Provider
@@ -55,11 +55,19 @@ namespace Storehand.Core.Fields
         public virtual string KeyCatalog => null;
         public bool Sortable => this is IOrdered;
 
-        public virtual bool Supports(FieldValue target, in FieldContext context) => target.Kind == Kind;
+        // The compiler copies these delegates. Their targets must not retain the provider.
+        public virtual Func<FieldValue, FieldContext, bool> Supports
+        {
+            get
+            {
+                var kind = Kind;
+                return (value, _) => value.Kind == kind;
+            }
+        }
         public virtual BoundMember Get(string key) => null;
-        public virtual Number? AsNumber(FieldValue value) => null;
-        public virtual string AsString(FieldValue value) => null;
-        public virtual bool AsBool(FieldValue value) => false;
+        public virtual Func<FieldValue, Number?> AsNumber => null;
+        public virtual Func<FieldValue, string> AsString => null;
+        public virtual Func<FieldValue, bool> AsBool => null;
         public virtual Func<FieldValue, bool> CompileCompare(CompareOp op, ValueLiteral right) => null;
 
         public bool ResolveSortable(FieldDefinition field)
@@ -79,16 +87,16 @@ namespace Storehand.Core.Fields
             yield return new PercentProvider();
         }
 
-        public static bool Apply(int sign, CompareOp op)
+        public static Func<int, bool> CompileOperator(CompareOp op)
         {
             switch (op)
             {
-                case CompareOp.Equal: return sign == 0;
-                case CompareOp.NotEqual: return sign != 0;
-                case CompareOp.Greater: return sign > 0;
-                case CompareOp.Less: return sign < 0;
-                case CompareOp.GreaterEqual: return sign >= 0;
-                case CompareOp.LessEqual: return sign <= 0;
+                case CompareOp.Equal: return sign => sign == 0;
+                case CompareOp.NotEqual: return sign => sign != 0;
+                case CompareOp.Greater: return sign => sign > 0;
+                case CompareOp.Less: return sign => sign < 0;
+                case CompareOp.GreaterEqual: return sign => sign >= 0;
+                case CompareOp.LessEqual: return sign => sign <= 0;
                 default: throw new ArgumentOutOfRangeException(nameof(op));
             }
         }
@@ -96,10 +104,18 @@ namespace Storehand.Core.Fields
 
     public abstract class Provider<T> : Provider where T : class
     {
-        public sealed override bool Supports(FieldValue target, in FieldContext context) =>
-            target.Kind == Kind && target.Receiver is T receiver && Supports(receiver, context);
+        public sealed override Func<FieldValue, FieldContext, bool> Supports
+        {
+            get
+            {
+                var kind = Kind;
+                var check = SupportsReceiver;
+                return (target, ctx) => target.Kind == kind && target.Receiver is T receiver &&
+                    (check == null || check(receiver, ctx));
+            }
+        }
 
-        protected virtual bool Supports(T receiver, in FieldContext context) => true;
+        protected virtual Func<T, FieldContext, bool> SupportsReceiver => null;
 
         protected static FieldDefinition Field(string key, string kind, Func<T, FieldContext, FieldValue?> read,
             bool? sortable = null, string valueCatalog = null, bool translate = true,
@@ -110,9 +126,15 @@ namespace Storehand.Core.Fields
         protected static BoundMember Member(string kind, Func<T, FieldValue?> read) =>
             new BoundMember(kind, (value, _) => read((T)value.Receiver));
 
-        public sealed override Number? AsNumber(FieldValue value) => AsNumber((T)value.Receiver);
-        public sealed override string AsString(FieldValue value) => AsString((T)value.Receiver);
-        public sealed override bool AsBool(FieldValue value) => AsBool((T)value.Receiver);
+        private static Func<FieldValue, TResult> Adapt<TResult>(Func<T, TResult> read)
+        {
+            if (read == null) return null;
+            return value => read((T)value.Receiver);
+        }
+
+        public sealed override Func<FieldValue, Number?> AsNumber => Adapt(ReadNumber);
+        public sealed override Func<FieldValue, string> AsString => Adapt(ReadString);
+        public sealed override Func<FieldValue, bool> AsBool => Adapt(ReadBool);
         public sealed override Func<FieldValue, bool> CompileCompare(CompareOp op, ValueLiteral right)
         {
             var predicate = CompileTypedCompare(op, right);
@@ -120,18 +142,24 @@ namespace Storehand.Core.Fields
             return value => predicate((T)value.Receiver);
         }
 
-        protected virtual Number? AsNumber(T value) => null;
-        protected virtual string AsString(T value) => null;
-        protected virtual bool AsBool(T value) => false;
+        protected virtual Func<T, Number?> ReadNumber => null;
+        protected virtual Func<T, string> ReadString => null;
+        protected virtual Func<T, bool> ReadBool => null;
         protected virtual Func<T, bool> CompileTypedCompare(CompareOp op, ValueLiteral literal) => null;
     }
 
     public abstract class OrderedProvider<T> : Provider<T>, IOrdered where T : class
     {
-        int IOrdered.CompareSame(FieldValue left, FieldValue right) =>
-            CompareSame((T)left.Receiver, (T)right.Receiver);
+        public Comparison<FieldValue> CompareSame
+        {
+            get
+            {
+                var compare = CompareReceivers;
+                return (left, right) => compare((T)left.Receiver, (T)right.Receiver);
+            }
+        }
 
-        protected abstract int CompareSame(T left, T right);
+        protected abstract Comparison<T> CompareReceivers { get; }
     }
 
     public sealed class BoundMember

@@ -57,10 +57,10 @@ namespace Storehand.Scripts
         public static int Reload(out List<CompileResult> results)
         {
             Storehand.Select.RootRegistry.Reload();
-            results = ScriptLoader.CheckAll();
+            var registry = ProviderRuntime.Build();
+            results = ScriptLoader.CheckAll(registry);
             var next = new Generation();
-            var executor = new BlockExecutor(new Storehand.Select.Selector(false), new Storehand.Select.Mover(),
-                ProviderRuntime.Registry);
+            var compiler = new BlockExecutor.Compiler(registry);
             foreach (var result in results)
             {
                 if (result.Success)
@@ -68,7 +68,7 @@ namespace Storehand.Scripts
                     var compiled = new List<Block>();
                     foreach (var block in result.ValidBlocks())
                     {
-                        try { compiled.Add(executor.Compile(block, releaseScene: true)); }
+                        try { compiled.Add(compiler.Compile(block)); }
                         catch (Exception error)
                         {
                             result.Diagnostics.Add(new Diagnostic(block.Path, block.Line, block.Column,
@@ -190,12 +190,15 @@ namespace Storehand.Scripts
             return Disabled.Contains(block);
         }
 
+        private static BlockExecutor CreateExecutor() =>
+            new BlockExecutor(new Storehand.Select.Selector(false), new Storehand.Select.Mover());
+
         private static int RunOne(Generation snapshot, Block block, bool injectFault, GameEvent evt)
         {
             try
             {
                 if (injectFault) throw new InvalidOperationException("injected fault (I07 harness)");
-                BlockExecutor.RunResult result = block.Execute(evt);
+                BlockExecutor.RunResult result = CreateExecutor().Run(block, evt);
                 ShLog.Info("[exec] " + block + " " + (result.Skipped ? "条件未满足" : result.Stats.Summary));
                 for (int i = 0; i < result.Stats.Notes.Count; i++) ShLog.Info("[exec] " + result.Stats.Notes[i]);
                 return result.Stats.Moved;
@@ -230,7 +233,7 @@ namespace Storehand.Scripts
                 summary = "块编号超出范围";
                 return false;
             }
-            BlockExecutor.RunResult result = Blocks[index].Execute(null);
+            BlockExecutor.RunResult result = CreateExecutor().Run(Blocks[index]);
             summary = (result.Skipped ? "条件未满足" : result.Stats.Summary);
             return !result.Skipped;
         }

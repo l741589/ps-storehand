@@ -61,6 +61,7 @@ namespace Storehand.Game
             if (requested.StartsWith("rootmove:", StringComparison.Ordinal) &&
                 int.TryParse(requested.Substring(9), out int expected) && expected >= 0)
                 suites.Add(RunRootMove(expected));
+            if (all || requested == "detach") suites.Add(RunDetached());
             if (all || requested == "diff") suites.Add(RunDifferential());
             if (requested == "diff-old" || requested == "diff-new")
                 suites.Add(RunWriteComparison(requested == "diff-old"));
@@ -1102,7 +1103,7 @@ namespace Storehand.Game
             var block = result.ValidBlocks()[0];
             var selector = new Storehand.Select.Selector();
             var mover = new Storehand.Select.Mover();
-            var executor = new Storehand.Game.BlockExecutor(selector, mover, ProviderRuntime.Registry);
+            var executor = new Storehand.Game.BlockExecutor.TestRunner(selector, mover, ProviderRuntime.Registry);
             var run = executor.Run(block);
             GameItem moved = null;
             foreach (int uid in before)
@@ -1185,7 +1186,7 @@ namespace Storehand.Game
                 result.Stats.Notes.Add("inline 编译失败: " + compiled.Diagnostics[0]);
                 return result;
             }
-            var executor = new Storehand.Game.BlockExecutor(
+            var executor = new Storehand.Game.BlockExecutor.TestRunner(
                 new Storehand.Select.Selector(), new Storehand.Select.Mover(), ProviderRuntime.Registry);
             Storehand.Game.BlockExecutor.RunResult run = executor.Run(compiled.ValidBlocks()[0]);
             return run;
@@ -1358,7 +1359,7 @@ namespace Storehand.Game
                 return suite;
             }
 
-            var executor = new Storehand.Game.BlockExecutor(
+            var executor = new Storehand.Game.BlockExecutor.TestRunner(
                 new Storehand.Select.Selector(),
                 new Storehand.Select.Mover(),
                 ProviderRuntime.Registry);
@@ -1606,7 +1607,7 @@ namespace Storehand.Game
             var suite = new SuiteResult { Name = "r" };
             var selector = new Storehand.Select.Selector();
             var mover = new Storehand.Select.Mover();
-            var executor = new Storehand.Game.BlockExecutor(selector, mover, ProviderRuntime.Registry);
+            var executor = new Storehand.Game.BlockExecutor.TestRunner(selector, mover, ProviderRuntime.Registry);
             List<GameItem> items = selector.AllLiveItemsGraph();
 
             GameItem source = null;
@@ -1811,7 +1812,7 @@ namespace Storehand.Game
             return suite;
         }
 
-        private static bool RunPourScript(Storehand.Game.BlockExecutor executor, string body, out string summary)
+        private static bool RunPourScript(Storehand.Game.BlockExecutor.TestRunner executor, string body, out string summary)
         {
             summary = "";
             string source = "after close_store do\n    " + body + "\nend";
@@ -1999,7 +2000,7 @@ namespace Storehand.Game
             else
             {
                 var selector = new Storehand.Select.Selector();
-                var executor = new Storehand.Game.BlockExecutor(selector, new Storehand.Select.Mover(), ProviderRuntime.Registry);
+                var executor = new Storehand.Game.BlockExecutor.TestRunner(selector, new Storehand.Select.Mover(), ProviderRuntime.Registry);
                 int sampleUid = sample.uniqueId;
                 string script = "after close_store do\n"
                                 + "    take 1 * where size <= 4 from inv\n"
@@ -2067,7 +2068,7 @@ namespace Storehand.Game
                 int uid10 = sample10.uniqueId;
                 var compiled10 = new Storehand.Core.Lang.Compiler().Compile(
                     "on test do\n take `" + uid10 + "` from inv to back\nend", "i10.pssh");
-                var ex10 = new Storehand.Game.BlockExecutor(
+                var ex10 = new Storehand.Game.BlockExecutor.TestRunner(
                     new Storehand.Select.Selector(), new Storehand.Select.Mover(), ProviderRuntime.Registry);
                 var run10 = ex10.Run(compiled10.ValidBlocks()[0]);
                 GameItem moved10 = FindByUid(back, uid10);
@@ -2086,7 +2087,7 @@ namespace Storehand.Game
             {
                 var compiled11 = new Storehand.Core.Lang.Compiler().Compile(
                     "on test do\n within back do\n take 1 * where size <= 4\n end\nend", "i11.pssh");
-                var ex11 = new Storehand.Game.BlockExecutor(
+                var ex11 = new Storehand.Game.BlockExecutor.TestRunner(
                     new Storehand.Select.Selector(), new Storehand.Select.Mover(), ProviderRuntime.Registry);
                 var run11 = ex11.Run(compiled11.ValidBlocks()[0]);
                 Add(suite, run11.Stats.Taken >= 1
@@ -2105,13 +2106,13 @@ namespace Storehand.Game
                 int uid12 = sample12.uniqueId;
                 var pinOn = new Storehand.Core.Lang.Compiler().Compile(
                     "on test do\n pin `" + uid12 + "` from inv on\nend", "i12on.pssh");
-                new Storehand.Game.BlockExecutor(
+                new Storehand.Game.BlockExecutor.TestRunner(
                     new Storehand.Select.Selector(), new Storehand.Select.Mover(), ProviderRuntime.Registry)
                     .Run(pinOn.ValidBlocks()[0]);
                 bool pinned = ItemPinHelper.IsPinned(sample12);
                 var pinOff = new Storehand.Core.Lang.Compiler().Compile(
                     "on test do\n pin `" + uid12 + "` from inv off\nend", "i12off.pssh");
-                new Storehand.Game.BlockExecutor(
+                new Storehand.Game.BlockExecutor.TestRunner(
                     new Storehand.Select.Selector(), new Storehand.Select.Mover(), ProviderRuntime.Registry)
                     .Run(pinOff.ValidBlocks()[0]);
                 bool unpinned = !ItemPinHelper.IsPinned(sample12);

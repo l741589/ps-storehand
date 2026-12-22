@@ -21,6 +21,12 @@
 - Kind 是字符串，`RegisterKind` 注册唯一的主 Provider，负责转换、比较及可选的 `IOrdered`、`IMembership`、`IProjection` 能力。`Register` 在已有 Kind 上扩展字段。点路径先绑定每段读取器，再按实例依次执行。主 Provider 可用 `CompileCompare` 预选比较谓词，返回 null 时由编译器选择通用比较逻辑。tag 和 feature 延迟到终点才展开候选值。
 - FieldDefinition.Sortable 可空，缺省继承结果类型的 CompareSame 能力，false 禁用，true 但无比较器时注册失败。排序支持物品、唯一库存和世界根字段，缺失排后，同值稳定。
 
+### 执行委托与 Provider 的生命周期
+
+每次加载独立构建注册表。字段读取、实例检查、成员投影、集合判断、转换和同类型比较在绑定时提取为委托。转换属性返回 null 表示没有该转换能力，编译器据此选择比较路径。运行时仍根据当前物品执行检查、取值和比较。动态投影按结果 Kind 选择已经编译的谓词。
+
+新增 Provider 时，返回的委托不要捕获 Provider 自身、字段定义、注册表或 AST。强类型扩展点包括 `SupportsReceiver`、`ReadNumber`、`ReadString`、`ReadBool`、`CompileTypedCompare` 和 `CompareReceivers`。可直接返回静态方法组，或仅捕获 TagKey、阈值等必要常量。详见[编译环境的释放](DELEGATE_COMPILER_DESIGN.md#31-编译环境的释放)。
+
 ## 2. 内置字段清单
 
 “译名”列是随附 `zh` 资源实际提供的标签；`—` 表示 `Translate=false`，用原始键。`Sortable` 指可作 `max/min by` 的 Item 排序键。

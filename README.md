@@ -25,7 +25,7 @@
 Storehand.Core.dll      纯 .NET 语言层（不引用 Unity / Assembly-CSharp / Game 类型）
   └─ 词法、解析、AST、编译诊断、事件表、字段定义/值模型、名称索引、别名配置
         ▲
-Storehand.Game.dll      游戏侧运行时（引用 Unity / Assembly-CSharp / Core）
+Storehand.dll           游戏侧运行时（引用 Unity / Assembly-CSharp / Core）
   └─ MOD 入口与生命周期、EventBridge、脚本加载/存储/存档快照、规则执行器、
      路径查询与选择器、字段 provider、本地化绑定、脚本管理器 UI、选择器生成、
      开发期自检与运行时图导出
@@ -39,9 +39,9 @@ UnityEngine / Assembly-CSharp（游戏程序集）
 
 1. 脚本管理器把 `.pssh` 写到 `ModData/storehand/runtime/scripts/`；编辑自动落盘，界面没有“保存”按钮，只有游戏存档才把运行时脚本集合快照进 `scriptsets/<scriptSetId>.zip`。
 2. 游戏每次 `PlayerStore.SaveGame` 前由 Harmony Prefix 提交新脚本快照；载入存档时按 `modData.scriptSetId` 用快照覆盖运行时。
-3. `ScriptBinder` 在编译前绑定字段名、可翻译值、根/事件别名与栏名，Core 编译脚本并报诊断；**任一文件有编译错误时该文件整体不加载**。
+3. `ScriptBinder` 绑定译名和别名，Core 校验脚本。游戏侧的 `BlockExecutor.Compiler` 用本次加载的字段注册表把合法块编译成委托。`ScriptRuntime` 仅发布整份文件都编译成功的块，并按钩子建立索引。
 4. `EventBridge` 订阅 13 个 `ModHook` 成员：10 个白名单钩子派发给脚本（映射为 5 个语义事件 + `test`），另 3 个内部钩子只用于脚本存储生命周期。
-5. `ScriptRuntime` 在原生事件回调内同步执行匹配块；`BlockExecutor` 通过统一路径查询、排序/限量/落位、暂存与搬运器完成动作，回调返回前全部结束，不分帧。
+5. `ScriptRuntime` 在事件回调内同步执行匹配块。每次调用都创建独立的 `Selector`、`Mover` 和 `BlockExecutor`。同一份[编译结果](docs/DELEGATE_COMPILER_DESIGN.md#3-编译产物与生命周期)可以重复使用，每次查询都读取当前库存。
 
 详见 [SCRIPT_LANGUAGE.md](docs/SCRIPT_LANGUAGE.md)、[FIELDS_AND_I18N.md](docs/FIELDS_AND_I18N.md)、[GAME_FACTS.md](docs/GAME_FACTS.md)、[SCRIPT_MANAGER.md](docs/SCRIPT_MANAGER.md)。
 
@@ -52,6 +52,7 @@ ps-storage-task/
 ├─ src/Storehand.Core/   纯 .NET 语言层
 ├─ src/Storehand.Game/   游戏侧运行时、选择器、provider、菜单、自检/图导出
 ├─ tests/Storehand.Core.Tests/  脱离游戏的 Core 单测
+├─ tests/Storehand.Game.Tests/  开发版游戏内对拍与生命周期测试
 ├─ mod/                  发布/开发 manifest 模板、config（场景、根/事件别名、i18n）、dev 示例夹具
 ├─ docs/                 现行文档；docs/归档/ 为原样保存的历史资料
 ├─ tools/                构建/部署/循环、反编译与 IL 扫描、roottree、译名探测脚本
@@ -61,9 +62,9 @@ ps-storage-task/
 
 | 目录 | 负责什么 |
 |---|---|
-| `src/Storehand.Core` | `Lang/` 解析/编译/事件表/别名、`Fields/` 字段定义与闭集值、`Select/` 名称规格。只依赖 BCL，不引用 Unity/游戏类型。 |
+| `src/Storehand.Core` | `Lang/` 解析/编译/事件表/别名、`Fields/` 字段定义与值模型、`Select/` 名称规格。只依赖 BCL，不引用 Unity/游戏类型。 |
 | `src/Storehand.Game` | `StorehandMod`/`StorehandDriver` 生命周期、`Events/` 事件桥、`Scripts/` 运行时/存储/本地化绑定、`Exec/` 条件与块执行、`Select/` 根表与选择/Mover、`Providers/` 内置字段、`Menu/` 原生 CustomUI 脚本管理器与插入物品、`SelfTest`/`GraphDump` 等 dev 功能。 |
-| `tests` | Core 的纯 .NET 测试（词法、语法、编译诊断、事件/别名/标头等）。 |
+| `tests` | Core 单测可独立运行。游戏内测试随开发版编译，包含旧执行器对拍和委托生命周期检查，见[测试记录](docs/TESTING.md)。 |
 | `mod` | `manifest.xml`（玩家版，空能力）与 `manifest.dev.xml`（`files` 能力，自检/图导出）；`config/scenes.json`、`config/aliases/aliases.properties`、`config/i18n/*`；`scripts/*.pssh` 仅是 dev 夹具。 |
 | `docs` | 见下一节。改行为前先查现行事实来源；归档只读。 |
 | `tools` | `deploy.ps1`/`cycle.ps1` 构建部署与启停；`Dump`/`IlScan` 游戏程序集核实；`roottree` 逐实例导出；`ProbeFieldNames.ps1` 译名探测。 |
@@ -107,7 +108,7 @@ ps-storage-task/
 ### 常用命令（Core 测试、玩家/dev 只构建、dev 完整循环已于 2026-12-20 实测；直接部署玩家版前请按需自行确认游戏目录）
 
 ```powershell
-# Core 单元测试（不启动游戏，当前 78 项）
+# Core 单元测试（不启动游戏，当前 79 项）
 dotnet build tests\Storehand.Core.Tests\Storehand.Core.Tests.csproj -c Release
 dotnet tests\Storehand.Core.Tests\bin\Release\netcoreapp3.1\Storehand.Core.Tests.dll
 

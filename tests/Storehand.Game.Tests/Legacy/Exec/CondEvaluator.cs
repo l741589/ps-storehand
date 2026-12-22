@@ -96,7 +96,7 @@ namespace Storehand.Game
         {
             FieldValue value;
             if (!TryRead(cmp.Path, in ctx, out value)) return false;
-            if (cmp.ImplicitTrue) return _fields.Kind(value.Kind).AsBool(value) == true;
+            if (cmp.ImplicitTrue) return _fields.Kind(value.Kind).AsBool?.Invoke(value) == true;
             return Compare(value, cmp.Op, cmp.Value, _fields.Kind(value.Kind));
         }
 
@@ -160,6 +160,20 @@ namespace Storehand.Game
             return true;
         }
 
+        private static bool Apply(int sign, CompareOp op)
+        {
+            switch (op)
+            {
+                case CompareOp.Equal: return sign == 0;
+                case CompareOp.NotEqual: return sign != 0;
+                case CompareOp.Greater: return sign > 0;
+                case CompareOp.Less: return sign < 0;
+                case CompareOp.GreaterEqual: return sign >= 0;
+                case CompareOp.LessEqual: return sign <= 0;
+                default: throw new ArgumentOutOfRangeException(nameof(op));
+            }
+        }
+
         private bool Compare(FieldValue field, CompareOp op, ValueLiteral literal, Provider kind = null)
         {
             if (literal == null) return false;
@@ -168,7 +182,7 @@ namespace Storehand.Game
             if (kind.Kind == FieldKind.Percent && literal.Kind == ValueKind.Percent)
             {
                 var percent = (PercentValue)field.Receiver;
-                return percent.HasPercentage && Provider.Apply(percent.Percentage.CompareTo(literal.Number), op);
+                return percent.HasPercentage && Apply(percent.Percentage.CompareTo(literal.Number), op);
             }
             if (kind is IMembership membership)
             {
@@ -180,18 +194,18 @@ namespace Storehand.Game
             if (kind is IOrdered ordered)
             {
                 if (kind.Kind == FieldKind.String && rightText)
-                    return Provider.Apply(ordered.CompareSame(field, FieldValue.String(literal.Text)), op);
+                    return Apply(ordered.CompareSame(field, FieldValue.String(literal.Text)), op);
                 if (kind.Kind == FieldKind.Int && literal.Kind == ValueKind.Int)
-                    return Provider.Apply(ordered.CompareSame(field, FieldValue.Int(literal.IntValue)), op);
+                    return Apply(ordered.CompareSame(field, FieldValue.Int(literal.IntValue)), op);
                 if (kind.Kind == FieldKind.Float && literal.Kind == ValueKind.Decimal)
-                    return Provider.Apply(ordered.CompareSame(field, FieldValue.Float(literal.Number)), op);
+                    return Apply(ordered.CompareSame(field, FieldValue.Float(literal.Number)), op);
             }
-            var text = kind.AsString(field);
+            var text = kind.AsString?.Invoke(field);
             if (text != null && rightText)
-                return Provider.Apply(string.CompareOrdinal(text, literal.Text), op);
+                return Apply(string.CompareOrdinal(text, literal.Text), op);
 
             Number a, b;
-            if (kind.AsNumber(field) is Number number) a = number;
+            if (kind.AsNumber?.Invoke(field) is Number number) a = number;
             else if (text == null) return false;
             else if (!TryNumber(text, out a)) return op == CompareOp.NotEqual;
             if (rightText)
@@ -201,7 +215,7 @@ namespace Storehand.Game
             else if (literal.Kind == ValueKind.Int) b = new Number(literal.IntValue);
             else if (literal.Kind == ValueKind.Bool) b = new Number(literal.BoolValue ? 1L : 0L);
             else b = new Number(LiteralNumber(literal));
-            return Provider.Apply(a.CompareTo(b), op);
+            return Apply(a.CompareTo(b), op);
         }
 
         private static bool TryNumber(string text, out Number value)
@@ -252,7 +266,7 @@ namespace Storehand.Game
             }
         }
 
-        private bool ToBool(FieldValue value) => _fields.Kind(value.Kind).AsBool(value) == true;
+        private bool ToBool(FieldValue value) => _fields.Kind(value.Kind).AsBool?.Invoke(value) == true;
 
         private bool MatchString(FieldValue value, string pattern, bool isLike)
         {
@@ -264,7 +278,7 @@ namespace Storehand.Game
                 }
                 return false;
             }
-            return MatchText(_fields.Kind(value.Kind).AsString(value), pattern, isLike);
+            return MatchText(_fields.Kind(value.Kind).AsString?.Invoke(value), pattern, isLike);
         }
 
         private static bool MatchText(string text, string pattern, bool isLike)

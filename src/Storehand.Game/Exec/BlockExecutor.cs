@@ -7,7 +7,6 @@ using Storehand.Core.Select;
 using Storehand.Exec;
 using Storehand.Events;
 using Storehand.Select;
-using System.Linq;
 
 namespace Storehand.Game
 {
@@ -20,15 +19,10 @@ namespace Storehand.Game
     {
         private readonly Selector _selector;
         private readonly Mover _mover;
-        private readonly FieldRegistry _fields;
-        private readonly CondEvaluator _conds;
-
-        public BlockExecutor(Selector selector, Mover mover, FieldRegistry fields)
+        internal BlockExecutor(Selector selector, Mover mover)
         {
             _selector = selector;
             _mover = mover;
-            _fields = fields;
-            _conds = new CondEvaluator(fields);
         }
 
 #if STOREHAND_DEV_BUILD
@@ -42,6 +36,17 @@ namespace Storehand.Game
             public readonly Storehand.Exec.ExecStats Stats = new Storehand.Exec.ExecStats();
         }
 
+        internal RunResult Run(CompiledBlock block, GameEvent evt = null)
+        {
+            var previous = _selector.Language;
+            try { return block.Execute(this, evt); }
+            finally
+            {
+                _selector.Language = previous;
+                _selector.BindScene(Array.Empty<string>());
+            }
+        }
+
         private sealed class Context
         {
             public readonly Dictionary<GameItem, int> Depths = new Dictionary<GameItem, int>();
@@ -51,15 +56,14 @@ namespace Storehand.Game
             public bool Aborted;
             public PartTotals Totals;
 
-            public Context(GameEvent evt)
+            public readonly BlockExecutor Executor;
+
+            public Context(BlockExecutor executor, GameEvent evt)
             {
+                Executor = executor;
                 Event = evt;
             }
         }
-
-#if STOREHAND_DEV_BUILD
-        public RunResult Run(Block block, GameEvent evt = null) => Compile(block).Execute(evt);
-#endif
 
         private delegate void ActionStep(Context context, RunResult result);
         private delegate void SortStep(List<GameItem> items, Dictionary<GameItem, int> depths, PartTotals totals);
@@ -69,148 +73,8 @@ namespace Storehand.Game
             public string Path;
             public int Line;
             public IReadOnlyList<string> Hooks;
-            public Func<GameEvent, RunResult> Execute;
+            public Func<BlockExecutor, GameEvent, RunResult> Execute;
             public override string ToString() => Path + ":" + Line;
-        }
-
-        internal CompiledBlock Compile(Block block, bool releaseScene = false)
-        {
-            var language = block.Language;
-            var when = Filter(block.When);
-            ActionStep body;
-            bindingLanguage = language;
-            try { body = CompileSequence(block.Statements, block.Path); }
-            finally { bindingLanguage = null; }
-            var hooks = block.Hooks.Hooks.ToArray();
-            return new CompiledBlock
-            {
-                Path = block.Path, Line = block.Line, Hooks = hooks,
-                Execute = evt =>
-                {
-                    try { return ExecuteBlock(evt); }
-                    finally
-                    {
-                        if (releaseScene) _selector.BindScene(Array.Empty<string>());
-                    }
-                }
-            };
-
-            RunResult ExecuteBlock(GameEvent evt)
-            {
-                var result = new RunResult();
-                _selector.Language = language;
-                _selector.RebuildRoots();
-                if (hooks.Length == 0 || !_selector.Active || (when != null && !when(QueryTarget.World(evt))))
-                {
-                    result.Skipped = true;
-                    return result;
-                }
-                var context = new Context(evt);
-                try { body(context, result); }
-                catch (Exception error)
-                {
-                    result.Error = error.Message;
-                    ShLog.Warn("[exec] " + result.Error);
-                }
-                finally
-                {
-                    if (context.Memory.Count > 0)
-                        ShLog.Info("[exec] 暂存剩余 " + context.Memory.Count + " 件（块结束清空）");
-                }
-                return result;
-            }
-        }
-
-        private ActionStep CompileSequence(IEnumerable<Statement> statements, string path)
-        {
-            var steps = statements.Select(s => (Run: CompileStatement(s, path),
-                Location: path + ":" + s.Line + ":" + s.Column + " " + s.Keyword)).ToArray();
-            return (ctx, result) =>
-            {
-                foreach (var step in steps)
-                {
-                    if (ctx.Aborted) break;
-                    if (ctx.Memory.Count > 0)
-                        ctx.Memory.RemoveAll(item => item == null || item.parentInventory == null);
-                    try { step.Run(ctx, result); }
-                    catch (Exception error) when (!(error is StatementError))
-                    {
-                        throw new StatementError(step.Location, error);
-                    }
-                }
-            };
-        }
-
-        private sealed class StatementError : Exception
-        {
-            public StatementError(string location, Exception cause) : base(location + ": " + cause.Message, cause) { }
-        }
-
-        private ActionStep CompileStatement(Statement statement, string path)
-        {
-            if (statement is Take take)
-            {
-                var source = Source(take.Source);
-                var to = Addresses(take.To);
-                var sort = CompileSort(take.Sort);
-                var limit = take.Count;
-                var overflow = take.Overflow;
-                return (ctx, result) => RunTake(source, to, sort, limit, overflow, ctx, result);
-            }
-            if (statement is Put put)
-            {
-                var what = Selection(put.What);
-                var where = Filter(put.Where);
-                var to = Addresses(put.To);
-                var sort = CompileSort(put.Sort);
-                var limit = put.Count;
-                var overflow = put.Overflow;
-                return (ctx, result) => RunPut(what, where, to, sort, limit, overflow, ctx, result);
-            }
-            if (statement is Forget) return (ctx, _) =>
-            {
-                if (ctx.Memory.Count > 0) ShLog.Info("[exec] forget 清空暂存 " + ctx.Memory.Count + " 件");
-                ctx.Memory.Clear();
-            };
-            if (statement is Within within)
-            {
-                var scope = Addresses(within.Scope);
-                var body = CompileSequence(within.Body, path);
-                return (ctx, result) =>
-                {
-                    var spaces = Expand(scope, Scope(ctx), ctx);
-                    if (spaces.Count == 0) { result.Stats.SkippedStatements++; return; }
-                    ctx.Scopes.Add(spaces);
-                    try { body(ctx, result); }
-                    finally { ctx.Scopes.RemoveAt(ctx.Scopes.Count - 1); }
-                };
-            }
-            if (statement is Verb verb)
-            {
-                var target = Source(verb.Target);
-                var action = CompileVerb(verb.VerbKind);
-                return (ctx, result) => RunVerb(target, action, ctx, result);
-            }
-            if (statement is Pin pin)
-            {
-                var target = Source(pin.Target);
-                bool state = pin.State;
-                return (ctx, result) => RunPin(target, state, ctx, result);
-            }
-            if (statement is UseOn use)
-            {
-                var source = Source(use.Source);
-                var target = Source(use.Target);
-                return (ctx, result) => RunUseOn(source, target, ctx, result);
-            }
-            if (statement is Pour pour)
-            {
-                var from = Source(pour.From.Ref);
-                var to = Source(pour.To.Ref);
-                bool faucet = pour.From.Faucet, drain = pour.To.Drain;
-                return (ctx, result) => RunPour(from, to, faucet, drain, ctx, result);
-            }
-            throw new InvalidOperationException(statement.Keyword);
         }
 
         private void RunTake(SourcePlan source, AddressPlan[] to, SortStep sort, int? limit, Overflow overflow, Context context, RunResult result)
@@ -365,57 +229,6 @@ namespace Storehand.Game
         }
 
         // ------------------------------------------------------------- select
-
-#if STOREHAND_DEV_BUILD
-        internal void Sort(List<GameItem> items, SortKeySpec sort, Dictionary<GameItem, int> depths, PartTotals totals = null)
-            => CompileSort(sort)?.Invoke(items, depths, totals);
-#endif
-
-        private SortStep CompileSort(SortKeySpec sort)
-        {
-            if (sort == null || !sort.Specified) return null;
-            var key = sort.Path == "basevalue" ? "base_value" : sort.Path;
-            var kind = sort.BoundKind ?? FieldKind.Item;
-            var definition = _fields.Definition(kind, key);
-            if (!_fields.Sortable(definition)) throw new InvalidOperationException("Cannot sort by " + key);
-            var ordered = (IOrdered)_fields.Kind(definition.Kind);
-            bool descending = sort.Descending;
-            var reader = _fields.Bind(kind, key);
-            return (items, depths, totals) =>
-            {
-                var values = new Dictionary<GameItem, FieldValue>();
-                var order = new Dictionary<GameItem, int>();
-                for (int i = 0; i < items.Count; i++)
-                {
-                    var item = items[i];
-                    order[item] = i;
-                    int depth = 0;
-                    depths?.TryGetValue(item, out depth);
-                    var ctx = kind == FieldKind.Inventory ? QueryTarget.ForItem(item, depth, null, totals)
-                        : QueryTarget.ForSelection(item, null, depth, null, totals);
-                    if (!ctx.TryResolve(kind, out var receiver) || !(reader.Read(receiver, ctx.Context) is FieldValue value)) continue;
-                    if (value.Kind != definition.Kind) throw new InvalidOperationException("Field kind mismatch: " + key);
-                    var language = _selector.Language;
-                    if (language != null && value.Kind == FieldKind.String)
-                    {
-                        if ((key == "name" || key == "item:name") && !GeneralHelper.HasCustomName(item))
-                            value = FieldValue.String(language.Display("item", item.identifier));
-                        else if (definition.ValueCatalog != null)
-                            value = FieldValue.String(language.Display(definition.ValueCatalog, (string)value.Receiver));
-                    }
-                    values[item] = value;
-                }
-                items.Sort((a, b) =>
-                {
-                    bool left = values.TryGetValue(a, out var x);
-                    bool right = values.TryGetValue(b, out var y);
-                    if (left != right) return left ? -1 : 1;
-                    if (!left) return order[a].CompareTo(order[b]);
-                    int c = descending ? ordered.CompareSame(y, x) : ordered.CompareSame(x, y);
-                    return c == 0 ? order[a].CompareTo(order[b]) : c;
-                });
-            };
-        }
 
         // --------------------------------------------------------------- verbs
 

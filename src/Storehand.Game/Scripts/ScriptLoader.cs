@@ -25,7 +25,7 @@ namespace Storehand.Scripts
             }
         }
 
-        public static List<CompileResult> CheckAll()
+        public static List<CompileResult> CheckAll(Storehand.Providers.FieldRegistry registry = null)
         {
             var results = new List<CompileResult>();
             int slot = ScriptStore.CurrentSlot();
@@ -37,7 +37,7 @@ namespace Storehand.Scripts
 
             try
             {
-                var compiler = new ScriptBinder(ProviderRuntime.Registry);
+                var compiler = new ScriptBinder(registry ?? ProviderRuntime.Build());
                 List<string> names = ScriptStore.ListScriptNames();
                 for (int i = 0; i < names.Count; i++)
                 {

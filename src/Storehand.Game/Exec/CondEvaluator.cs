@@ -115,7 +115,7 @@ namespace Storehand.Game
 #if STOREHAND_DEV_BUILD
                 // Core-only probes can supply paths without game binding.
                 string key = path.Namespace == null ? path.Name : path.Namespace + ":" + path.Name;
-                return t => _fields.TryGet(t, key, out var field) ? field : (FieldValue?)null;
+                return CompileProbe(key);
 #else
                 throw new InvalidOperationException("Unbound field: " + path.Text);
 #endif
@@ -133,6 +133,32 @@ namespace Storehand.Game
                 return value;
             };
         }
+
+#if STOREHAND_DEV_BUILD
+        // Isolate the test-only registry lookup from the closure of every bound reader.
+        private Func<QueryTarget, FieldValue?> CompileProbe(string key)
+        {
+            var candidates = new List<(string Kind, BoundMember Reader)>();
+            foreach (var provider in _fields.Kinds)
+            {
+                string kind = provider.Kind;
+                if (_fields.Has(kind, key)) candidates.Add((kind, _fields.Bind(kind, key)));
+            }
+            return target =>
+            {
+                BoundMember reader = null;
+                FieldValue receiver = default;
+                foreach (var candidate in candidates)
+                {
+                    if (!target.TryResolve(candidate.Kind, out var item)) continue;
+                    if (reader != null) return null;
+                    reader = candidate.Reader;
+                    receiver = item;
+                }
+                return reader?.Read(receiver, target.Context);
+            };
+        }
+#endif
 
         private Func<IEnumerable<FieldValue>, bool> CompileProjection(Cond cond)
         {
@@ -167,7 +193,7 @@ namespace Storehand.Game
         {
             if (cond is CondCompare cmp)
             {
-                if (cmp.ImplicitTrue) return kind.AsBool;
+                if (cmp.ImplicitTrue) return kind.AsBool ?? (_ => false);
                 return Comparison(kind, negate ? CompareOp.Equal : cmp.Op, cmp.Value);
             }
             if (cond is CondIn list)
@@ -175,7 +201,9 @@ namespace Storehand.Game
                 var mode = list.Mode;
                 if (mode == Membership.In)
                 {
-                    var tests = list.Values.Select(v => Comparison(kind, CompareOp.Equal, v)).ToArray();
+                    var tests = new Func<FieldValue, bool>[list.Values.Length];
+                    for (int i = 0; i < tests.Length; i++)
+                        tests[i] = Comparison(kind, CompareOp.Equal, list.Values[i]);
                     return value =>
                     {
                         foreach (var test in tests) if (test(value)) return true;
@@ -183,12 +211,13 @@ namespace Storehand.Game
                     };
                 }
                 if (!(kind is IMembership membership)) return _ => false;
+                var has = membership.Has;
                 var keys = list.Values.Select(v => v.Text).ToArray();
                 return value =>
                 {
                     foreach (var key in keys)
                     {
-                        bool found = membership.Has(value, key);
+                        bool found = has(value, key);
                         if (mode == Membership.All && !found) return false;
                         if (mode != Membership.All && found) return mode == Membership.Any;
                     }
@@ -211,7 +240,9 @@ namespace Storehand.Game
                         if (Match(text)) return true;
                     return false;
                 };
-            return value => Match(kind.AsString(value));
+            var read = kind.AsString;
+            if (read == null) return _ => false;
+            return value => Match(read(value));
         }
 
         private static Func<FieldValue, bool> Comparison(Provider kind, CompareOp op, ValueLiteral literal)
@@ -222,43 +253,49 @@ namespace Storehand.Game
             string text = literal.Text;
             if (kind is IMembership membership)
             {
-                if (op == CompareOp.Equal) return v => membership.Has(v, text);
-                if (op == CompareOp.NotEqual) return v => !membership.Has(v, text);
+                var has = membership.Has;
+                if (op == CompareOp.Equal) return v => has(v, text);
+                if (op == CompareOp.NotEqual) return v => !has(v, text);
                 return _ => false;
             }
+
+            var test = Provider.CompileOperator(op);
             bool rightText = literal.Kind == ValueKind.String || literal.Kind == ValueKind.Identifier;
             if (kind is IOrdered ordered)
             {
                 if (rightText && kind.Kind == FieldKind.String)
-                    return Ordered(ordered, op, FieldValue.String(text));
+                    return Ordered(ordered.CompareSame, test, FieldValue.String(text));
                 if (literal.Kind == ValueKind.Int && kind.Kind == FieldKind.Int)
-                    return Ordered(ordered, op, FieldValue.Int(literal.IntValue));
+                    return Ordered(ordered.CompareSame, test, FieldValue.Int(literal.IntValue));
                 if (literal.Kind == ValueKind.Decimal && kind.Kind == FieldKind.Float)
-                    return Ordered(ordered, op, FieldValue.Float(literal.Number));
+                    return Ordered(ordered.CompareSame, test, FieldValue.Float(literal.Number));
             }
+
+            var readText = kind.AsString;
+            if (rightText && readText != null)
+                return value => test(string.CompareOrdinal(readText(value), text));
+
             Number right;
-            bool valid = true;
-            if (rightText) valid = TryNumber(text, out right);
+            bool unequal = op == CompareOp.NotEqual;
+            var readNumber = kind.AsNumber;
+            if (rightText)
+            {
+                if (!TryNumber(text, out right))
+                    return value => unequal && readNumber?.Invoke(value) != null;
+            }
             else if (literal.Kind == ValueKind.Int) right = new Number(literal.IntValue);
             else if (literal.Kind == ValueKind.Bool) right = new Number(literal.BoolValue ? 1L : 0L);
             else right = new Number(LiteralNumber(literal));
-            return value =>
-            {
-                if (rightText && kind.AsString(value) is string label)
-                    return Provider.Apply(string.CompareOrdinal(label, text), op);
-                Number left;
-                if (kind.AsNumber(value) is Number n) left = n;
-                else if (kind.AsString(value) is string str)
-                {
-                    if (!TryNumber(str, out left)) return op == CompareOp.NotEqual;
-                }
-                else return false;
-                return valid ? Provider.Apply(left.CompareTo(right), op) : op == CompareOp.NotEqual;
-            };
+
+            if (readNumber != null)
+                return value => readNumber(value) is Number n && test(n.CompareTo(right));
+            if (readText != null)
+                return value => TryNumber(readText(value), out var n) ? test(n.CompareTo(right)) : unequal;
+            return _ => false;
         }
 
-        private static Func<FieldValue, bool> Ordered(IOrdered ordered, CompareOp op, FieldValue right) =>
-            value => Provider.Apply(ordered.CompareSame(value, right), op);
+        private static Func<FieldValue, bool> Ordered(Comparison<FieldValue> compare, Func<int, bool> test,
+            FieldValue right) => value => test(compare(value, right));
 
         private static bool TryNumber(string text, out Number value)
         {

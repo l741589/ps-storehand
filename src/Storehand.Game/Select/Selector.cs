@@ -361,23 +361,23 @@ namespace Storehand.Select
         }
 
         // Bind the spelling once. Bare words still depend on the live game's name index.
-        internal Func<GameItem, bool> CompileName(NameSpec spec, Storehand.Core.Lang.ScriptLanguage language, bool modifiersOnly = false)
+        internal static Func<Selector, GameItem, bool> CompileName(NameSpec spec, Storehand.Core.Lang.ScriptLanguage language, bool modifiersOnly = false)
         {
             string text = spec.Text;
-            Func<GameItem, bool> core;
+            Func<Selector, GameItem, bool> core;
             switch (modifiersOnly ? NameKind.Any : spec.Kind)
             {
-                case NameKind.Any: core = _ => true; break;
+                case NameKind.Any: core = (_, item) => true; break;
                 case NameKind.Backtick:
-                    if (!spec.IsUid) core = item => item.identifier == text;
+                    if (!spec.IsUid) core = (_, item) => item.identifier == text;
                     else
                     {
                         bool valid = int.TryParse(text, out int uid);
-                        core = item => valid && item.uniqueId == uid;
+                        core = (_, item) => valid && item.uniqueId == uid;
                     }
                     break;
-                case NameKind.Quoted: core = item => DisplayMatches(item, text); break;
-                default: core = item => TryResolveBare(text, out var kind) && MatchesBare(item, text, kind); break;
+                case NameKind.Quoted: core = (selector, item) => selector.DisplayMatches(item, text); break;
+                default: core = (selector, item) => selector.TryResolveBare(text, out var kind) && selector.MatchesBare(item, text, kind); break;
             }
             var modifiers = new Modifier[spec.Modifiers?.Length ?? 0];
             for (int i = 0; i < modifiers.Length; i++)
@@ -386,7 +386,7 @@ namespace Storehand.Select
                 var catalog = m.Kind == ModifierKind.Tag ? "item/tag" : "item/type";
                 modifiers[i] = new Modifier(m.Kind, language?.Resolve(catalog, m.Value) ?? m.Value);
             }
-            return item =>
+            return (selector, item) =>
             {
                 if (item == null) return false;
                 foreach (var m in modifiers)
@@ -395,7 +395,7 @@ namespace Storehand.Select
                         item.IsGameItemType(m.Value) || HasType(item, m.Value);
                     if (!found) return false;
                 }
-                return core(item);
+                return core(selector, item);
             };
         }
 

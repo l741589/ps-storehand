@@ -31,7 +31,7 @@ namespace Storehand.Game
             var oldEval = new LegacyCondEvaluator(oldFields);
             var newEval = new CondEvaluator(newFields);
             var oldExec = new LegacyBlockExecutor(new LegacySelector(), new Mover(), oldFields);
-            var newExec = new BlockExecutor(selector, new Mover(), newFields);
+            var newExec = new BlockExecutor.TestRunner(selector, new Mover(), newFields);
             var checks = 0;
             string source = "";
             try
@@ -136,7 +136,7 @@ namespace Storehand.Game
             {
                 var fields = ProviderRuntime.Registry;
                 var block = new ScriptBinder(fields).Compile(source, "write.pssh").Blocks[0];
-                var run = new BlockExecutor(new Selector(), new Mover(), fields) { Observe = observe };
+                var run = new BlockExecutor.TestRunner(new Selector(), new Mover(), fields) { Observe = observe };
                 var result = run.Run(block, GameEvent.Test);
                 stats = result.Stats.Summary;
                 success = result.Error == null && result.Stats.Moved == 1;

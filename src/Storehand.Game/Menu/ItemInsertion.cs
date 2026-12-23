@@ -263,26 +263,53 @@ namespace Storehand.Menu
                             yield return option;
                         continue;
                     }
-                    switch (v.Kind)
+                    if (kind is CompositeProvider composite)
                     {
-                        case FieldKind.Set:
-                            foreach (var id in (IReadOnlyCollection<string>)v.Receiver)
-                                yield return path + " has " + Value(id);
-                            break;
-                        case FieldKind.String:
-                            yield return path + "=" + Value((string)v.Receiver);
-                            break;
-                        case FieldKind.Bool:
-                            yield return path + (v.NumberValue.Integer == 0 ? "=false" : "=true");
-                            break;
-                        case FieldKind.Int: case FieldKind.Long: case FieldKind.Float: case FieldKind.Percent:
-                            var n = v.Kind == FieldKind.Percent ? ((PercentValue)v.Receiver).Amount : v.NumberValue;
-                            string text = n.Floating ? n.Real.ToString("R", CultureInfo.InvariantCulture)
-                                : n.Integer.ToString(CultureInfo.InvariantCulture);
-                            if (!text.Contains("E") && n.Real >= 0) yield return path + "=" + text;
-                            break;
+                        foreach (string name in composite.Members)
+                        {
+                            if (!(composite.Get(name).Read(v) is FieldValue member)) continue;
+                            string label = CatalogValue(lang, composite.KeyCatalog, name, raw);
+                            string suffix = name == composite.DefaultKey ? "" : "." + (Lexer.IsIdentifier(label) ? label : name);
+                            foreach (var option in ScalarOptions(member, path + suffix, QuoteName, true))
+                                yield return option;
+                        }
+                        continue;
                     }
+                    foreach (var option in ScalarOptions(v, path, Value)) yield return option;
                 }
+            }
+        }
+
+        private static IEnumerable<string> ScalarOptions(FieldValue v, string path, Func<string, string> Value, bool composite = false)
+        {
+            switch (v.Kind)
+            {
+                case FieldKind.Set:
+                    foreach (var id in (IReadOnlyCollection<string>)v.Receiver)
+                        yield return path + " has " + Value(id);
+                    break;
+                case FieldKind.String:
+                    yield return path + "=" + Value((string)v.Receiver);
+                    break;
+                case FieldKind.Bool:
+                    yield return path + (v.NumberValue.Integer == 0 ? "=false" : "=true");
+                    break;
+                case FieldKind.Int: case FieldKind.Long: case FieldKind.Float: case FieldKind.Percent:
+                    var n = v.Kind == FieldKind.Percent ? ((PercentValue)v.Receiver).Amount : v.NumberValue;
+                    string text = n.Floating ? n.Real.ToString("R", CultureInfo.InvariantCulture)
+                        : n.Integer.ToString(CultureInfo.InvariantCulture);
+                    if (composite && text.Contains("E"))
+                    {
+                        // Script numbers have no exponent syntax. Preserve round-trip digits.
+                        int exponent = text.IndexOf('E');
+                        int shift = int.Parse(text.Substring(exponent + 1), CultureInfo.InvariantCulture);
+                        string digits = text.Substring(0, exponent).TrimStart('-').Replace(".", "");
+                        text = (n.Real < 0 ? "-" : "") + (shift < 0
+                            ? "0." + new string('0', -shift - 1) + digits
+                            : digits.PadRight(shift + 1, '0') + ".0");
+                    }
+                    if (composite || (!text.Contains("E") && n.Real >= 0)) yield return path + "=" + text;
+                    break;
             }
         }
 

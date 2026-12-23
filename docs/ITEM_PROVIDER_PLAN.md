@@ -12,7 +12,7 @@ Percent 字段同时接受绝对量和百分比比较，合并原先单列的进
 
 | 优先级 | Provider 与证据 | 建议字段 |
 |---|---|---|
-| P0 | module，344 件 MODULE_TAG，含节点，7 种 MODULE_TYPE | tier、module_type、efficiency_pct、performance_pct、quality_pct、temp_{efficiency,performance,quality}_pct、effect1、effect2、effects★、additional_effect、stuck、learning_max_{efficiency,performance,quality} |
+| P0 | module，344 件 MODULE_TAG，含节点，7 种 MODULE_TYPE | tier、module_type、efficiency、performance、quality（各含 value、temp、learning_max）、effect1、effect2、effects★、additional_effect、stuck |
 | P1 | machine，MACHINE_STATE_TAG、MACHINE_PROGRESS_*、machinery_* | state、progress、target、base_speed、current_speed、efficiency_ratio、performance_ratio、quality_ratio、base_power、drawn_power、received_power、locked_working、target_temp、selected_chem_id |
 | P1 | power，PowerHelper 通用电源 | energy、max_energy、bandwidth、recharge |
 | P1 | battery，HypertechBatteryHelper 超科技能源单元 | output |
@@ -34,7 +34,7 @@ effects 合并两个效果槽的 ID，保留 effect1、effect2 和独立说明 a
 | P0 | animal，57 只老鼠，ANIMAL_ITEM_TAG | species、sex、age、weight、health、max_health、hunger、max_hunger、dead、diseased、mark、pregnant、statuses★、pregnancy_progress、gestation_period、mating_count、max_mating_count、current_fertility、fertility、growth_rate、hunger_rate、immunity、litter_size、litter_variance、longevity |
 | P0 | fish，52 条单鱼、4 组卵、2 组鱼苗 | species、stage★、weight★、sex、age、growth_progress、group_count、fertilized、health、hunger、dead、belly_up、meat_diet、industrial_diet、kcal_{eaten,grown,industrial,pellet}、recent_{kcal,industrial,meat}、carcass_kcal、carcass_max_kcal |
 
-- 保留 animal，原生 AnimalSpecies.Rat 表示老鼠，HusbandryHelper.ANIMAL_ITEM_TAG 是动物通用标记。老鼠性别原键拼作 ANIMAL_SEXE_TAG，体重为 float。育种再展开 fertility、growth_rate、hunger_rate、immunity、litter_size、longevity、max_health 各自的 _allele_a、_allele_b、_partner_allele_a、_partner_allele_b。缺失配偶数据不能当零。
+- 保留 animal，原生 AnimalSpecies.Rat 表示老鼠，HusbandryHelper.ANIMAL_ITEM_TAG 是动物通用标记。老鼠性别原键拼作 ANIMAL_SEXE_TAG，体重为 float。育种再展开 fertility、growth_rate、hunger_rate、immunity、litter_size、longevity、max_health 各自的 value、a、b、partner_a、partner_b。缺失配偶数据不能当零。
 - 鱼要联合 FISH_ITEM_TAG、FISH_ROE_TAG、FISH_FRY_TAG。单鱼有罗非鱼 30、阴沟罗非鱼 18、鳗鱼 4。阶段优先验证 AquacultureHelper.GetStage，枚举 Roe/Fry/Juvenile/Adolescent/Adult/Elder。group_count 只读群组。weight★ 调用 AquacultureHelper.GetWeightGrams，群组返回单体标准克重。倒肚和死亡分开。
 
 ## 3. 水培与遗传
@@ -61,7 +61,7 @@ traits 从 PlantGeneticsHelper.GetTraits 收集已注册且等级为正的特性
 
 | 优先级 | Provider 与证据 | 建议字段 |
 |---|---|---|
-| P0 | gun，5 件 ADV_GUN_TAG | caliber、gun_size、suppressed、accuracy、ergonomics、firepower、recoil、reliability、repairability、style，后七项各加 base_ 版本 |
+| P0 | gun，5 件 ADV_GUN_TAG | caliber、gun_size、suppressed、accuracy、ergonomics、firepower、recoil、reliability、repairability、style，后七项各含 value 和 base |
 | P1 | gunmod，弹匣、前握把等 WEAPON_MOD_TAG | slot★、accuracy、ergonomics、firepower、recoil、reliability、style，取 MOD_BASE_* |
 | P1 | ammo，AMMO_TYPE_TAG、GUN_CALIBER_TAG | ammo_type、caliber，厂商复用 item:manufacturer |
 | P2 | ingot，仅程序集确认，库存有 13 件 ORE_TAG，未见锭纯度标签 | purity★、purity_tier★、inconclusive★ |

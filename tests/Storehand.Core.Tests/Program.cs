@@ -171,6 +171,29 @@ namespace Storehand.Core.Tests
             cases.AddRange(CompilerTests.Cases());
             cases.Add(new TestCase
             {
+                Id = "Composite01", Description = "默认成员能力和独立缺值", Input = "value=0,flag=false,text=empty",
+                Body = t =>
+                {
+                    var kinds = System.Linq.Enumerable.ToDictionary(Provider.Builtins(), k => k.Kind);
+                    var members = new Dictionary<string, Provider> {
+                        ["value"] = kinds["int"], ["flag"] = kinds["bool"], ["text"] = kinds["string"] };
+                    var reads = new Dictionary<string, Func<object, FieldValue?>> {
+                        ["value"] = _ => FieldValue.Int(0), ["flag"] = _ => FieldValue.Bool(false),
+                        ["text"] = _ => FieldValue.String("") };
+                    var v = FieldValue.Reference("sample", new CompositeValue(null, reads));
+                    CompositeProvider Make(string key) => CompositeProvider.Create("sample", members, key);
+                    var n = Make("value");
+                    t.Equal(true, n.Sortable && n.AsNumber(v).Value.Integer == 0 && !n.AsBool(v) && n.AsString == null, "int");
+                    t.Equal(true, n.Has(v, "flag") && n.Has(v, "text") && n.Has(v, "value"), "presence");
+                    t.Equal(true, Make("text").AsString(v) == "" && !Make("flag").Sortable, "scalar types");
+                    var none = Make(null);
+                    t.Equal(true, !none.Sortable && none.AsNumber == null && none.AsString == null && none.AsBool == null, "no default");
+                    reads.Remove("value");
+                    t.Equal(true, !n.Has(v, "value") && n.AsNumber(v) == null && n.Has(v, "flag"), "missing");
+                }
+            });
+            cases.Add(new TestCase
+            {
                 Id = "Part01", Description = "成分百分比与零分母", Input = "1981/2000, 0/0, 0/1",
                 Body = t =>
                 {

@@ -18,60 +18,46 @@
         "tag": "GUN_SUPPRESSED_TAG"
       },
       "accuracy": {
-        "kind": "int",
-        "tag": "GUN_CURRENT_ACCURACY_TAG"
-      },
-      "base_accuracy": {
-        "kind": "int",
-        "tag": "GUN_ACCURACY_TAG"
+        "kind": "gun_attribute",
+        "args": {
+          "attr": "ACCURACY"
+        }
       },
       "ergonomics": {
-        "kind": "int",
-        "tag": "GUN_CURRENT_ERGONOMICS_TAG"
-      },
-      "base_ergonomics": {
-        "kind": "int",
-        "tag": "GUN_ERGONOMICS_TAG"
+        "kind": "gun_attribute",
+        "args": {
+          "attr": "ERGONOMICS"
+        }
       },
       "firepower": {
-        "kind": "int",
-        "tag": "GUN_CURRENT_FIREPOWER_TAG"
-      },
-      "base_firepower": {
-        "kind": "int",
-        "tag": "GUN_FIREPOWER_TAG"
+        "kind": "gun_attribute",
+        "args": {
+          "attr": "FIREPOWER"
+        }
       },
       "recoil": {
-        "kind": "int",
-        "tag": "GUN_CURRENT_RECOIL_TAG"
-      },
-      "base_recoil": {
-        "kind": "int",
-        "tag": "GUN_RECOIL_TAG"
+        "kind": "gun_attribute",
+        "args": {
+          "attr": "RECOIL"
+        }
       },
       "reliability": {
-        "kind": "int",
-        "tag": "GUN_CURRENT_RELIABILITY_TAG"
-      },
-      "base_reliability": {
-        "kind": "int",
-        "tag": "GUN_RELIABILITY_TAG"
+        "kind": "gun_attribute",
+        "args": {
+          "attr": "RELIABILITY"
+        }
       },
       "repairability": {
-        "kind": "int",
-        "tag": "GUN_CURRENT_REPAIRBILITY_TAG"
-      },
-      "base_repairability": {
-        "kind": "int",
-        "tag": "GUN_REPAIRBILITY_TAG"
+        "kind": "gun_attribute",
+        "args": {
+          "attr": "REPAIRBILITY"
+        }
       },
       "style": {
-        "kind": "int",
-        "tag": "GUN_CURRENT_STYLE_TAG"
-      },
-      "base_style": {
-        "kind": "int",
-        "tag": "GUN_STYLE_TAG"
+        "kind": "gun_attribute",
+        "args": {
+          "attr": "STYLE"
+        }
       }
     }
   }

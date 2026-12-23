@@ -13,41 +13,23 @@
         "kind": "string",
         "tag": "MODULE_TYPE"
       },
-      "efficiency_pct": {
-        "kind": "int",
-        "tag": "BONUS_PERCENTAGE_EFFICIENCY_INT"
+      "efficiency": {
+        "kind": "module_attribute",
+        "args": {
+          "attr": "EFFICIENCY"
+        }
       },
-      "temp_efficiency_pct": {
-        "kind": "int",
-        "tag": "TEMP_PERCENTAGE_EFFICIENCY_INT"
+      "performance": {
+        "kind": "module_attribute",
+        "args": {
+          "attr": "PERFORMANCE"
+        }
       },
-      "learning_max_efficiency": {
-        "kind": "int",
-        "tag": "LEARNING_ALGO_MAX_EFFICIENCY_INT"
-      },
-      "performance_pct": {
-        "kind": "int",
-        "tag": "BONUS_PERCENTAGE_PERFORMANCE_INT"
-      },
-      "temp_performance_pct": {
-        "kind": "int",
-        "tag": "TEMP_PERCENTAGE_PERFORMANCE_INT"
-      },
-      "learning_max_performance": {
-        "kind": "int",
-        "tag": "LEARNING_ALGO_MAX_PERFORMANCE_INT"
-      },
-      "quality_pct": {
-        "kind": "int",
-        "tag": "BONUS_PERCENTAGE_QUALITY_INT"
-      },
-      "temp_quality_pct": {
-        "kind": "int",
-        "tag": "TEMP_PERCENTAGE_QUALITY_INT"
-      },
-      "learning_max_quality": {
-        "kind": "int",
-        "tag": "LEARNING_ALGO_MAX_QUALITY_INT"
+      "quality": {
+        "kind": "module_attribute",
+        "args": {
+          "attr": "QUALITY"
+        }
       },
       "effect1": {
         "kind": "string",

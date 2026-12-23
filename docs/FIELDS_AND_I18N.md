@@ -169,3 +169,33 @@
 - `like`/`regexp` 只做字符串匹配：字段为字符串或字符串集合时正常处理，数字/布尔字段一律不匹配（不按空串、也不自动转成文本）；`like` 支持 `\%`、`\_` 的字面量含义，非法正则或超时返回不匹配。
 - 带值目录的字段先按目录把可识别标签解析为对应值，再进行上述比较；例如 `contraband_level > "高级违禁品"` 应按等级数值比较，而不是数字字符串和中文原文比字典序。无法识别的标签按不可比较处理。
 - 整数及可解析为 Int64 的整数字符串之间精确比较。小数与超出 Int64 的十进制字符串使用有限双精度浮点数。字符串不允许空白、指数或单位。
+
+## JSON 复合类型
+
+在 [index.json](../mod/config/providers/index.json) 列出 `types` 后，加载器优先读取 [types.json](../mod/config/providers/types.json)。每个类型声明有序的 `members` 和可选的 `default`。以下为类型定义示例。
+
+```json
+{
+  "gun_attribute": {
+    "default": "value",
+    "members": {
+      "value": { "kind": "int", "tag": "GUN_CURRENT_{attr}_TAG" },
+      "base": { "kind": "int", "tag": "GUN_{attr}_TAG" }
+    }
+  }
+}
+```
+
+在 Provider 的 `fields` 中引用该类型。
+
+```json
+{
+  "accuracy": { "kind": "gun_attribute", "args": { "attr": "ACCURACY" } }
+}
+```
+
+- 成员支持 `int`、`long`、`float`、`double`、`string`、`bool` 和 `enabled`。后者沿用启用状态语义，标签缺失也能读到 false。成员不嵌套其他复合类型。
+- 标签中的 `{参数名}` 在加载时按同名 `args` 字符串替换一次，允许多个参数和重复引用。参数名遵循 ASCII 标识符规则，区分大小写。字段级 `tags` 对象可按成员名指定完整标签，优先于模板。缺少标签、缺少或多余参数、递归引用、未知覆盖成员和无效默认成员会使整包加载失败。
+- 成员独立取值。`has` 判断能否读到该成员，零、false 和空字符串均算有值。成员名支持 `<类型>.members.zh.properties` 等目录译名。拼错成员在绑定时报错。
+- 默认成员决定直接比较、AsNumber、AsString、AsBool 和排序能力。无默认成员时只能查询成员或用 `has`。排序仅使用默认成员，缺失排末尾，同值保持原顺序。
+- 三个内置复合类型以 `value` 为默认成员。`gene` 另含 `a`、`b`、`partner_a`、`partner_b`，`module_attribute` 另含 `temp`、`learning_max`，`gun_attribute` 另含 `base`。旧平铺字段不再注册。Percent 和 Set 沿用现有规则。

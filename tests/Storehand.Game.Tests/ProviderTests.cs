@@ -138,6 +138,57 @@ namespace Storehand.Game
                 void Int(string key, int n) => Put(key, new TagState(key).Enable().SetInt(n));
                 void Str(string key, string s) => Put(key, new TagState(key).Enable().SetString(s));
                 Flag("ANIMAL_ITEM_TAG");
+                Flag("MODULE_TAG");
+                Int("TEMP_PERCENTAGE_EFFICIENCY_INT", 0);
+                dict.Remove("BONUS_PERCENTAGE_EFFICIENCY_INT");
+                dict.Remove("LEARNING_ALGO_MAX_EFFICIENCY_INT");
+                Check("CompositeMissing", Match("module:效率 has 临时加成 and module:efficiency not has value")(qualifiedFish)
+                    && Match("module:效率.临时加成 = 0")(qualifiedFish) && !Match("module:efficiency != 10")(qualifiedFish),
+                    "zero present without default");
+                Int("BONUS_PERCENTAGE_EFFICIENCY_INT", 23);
+                Check("CompositeDefault", Match("module:efficiency = 23 and module:efficiency.value in (23, 42)")(qualifiedFish)
+                    && !binder.Compile("on test do take * where module:efficiency has unknown end", "bad").Success
+                    && !registry.Has(FieldKind.Item, "module:efficiency_pct"), "shorthand and invalid member");
+                foreach (bool raw in new[] { true, false })
+                {
+                    var prefix = raw ? "module:efficiency" : "module:效率";
+                    var opts = Menu.ScriptMenuWindow.DomainOptions(qualifiedFish, registry, lang, raw)
+                        .Where(o => o.StartsWith(prefix)).ToArray();
+                    Check("CompositeMenu" + raw, opts.SequenceEqual(new[] { prefix + "=23",
+                        prefix + (raw ? ".temp" : ".临时加成") + "=0" }) && opts.All(o => Match(o)(qualifiedFish)),
+                        string.Join(", ", opts));
+                }
+                FieldRegistry Pair(string args)
+                {
+                    var probe = new FieldRegistry();
+                    probe.RegisterKind(new ItemFieldProvider());
+                    JsonProviderFactory.Load(probe, name => name == "index" ? "['types','example']" :
+                        name == "types" ? @"{'pair':{'members':{
+                            'x':{'kind':'int','tag':'{a}_{b}_{a}'},'y':{'kind':'string'}}}}" :
+                        "[{'id':'example','fields':{'size_pair':{'kind':'pair','args':" + args +
+                        ",'tags':{'y':'PAIR_TEXT'}}}}]");
+                    return probe;
+                }
+                Int("PAIR_SIZE_PAIR", -12);
+                Str("PAIR_TEXT", "test");
+                var pair = Pair("{'a':'PAIR','b':'SIZE'}");
+                var pairBinder = new ScriptBinder(pair);
+                bool Compiles(string body) => pairBinder.Compile("on test do take " + body + " end", "pair").Success;
+                var paths = Menu.ScriptMenuWindow.DomainOptions(qualifiedFish, pair, lang, true).ToList();
+                Check("CompositePair", paths.SequenceEqual(new[] { "example:size_pair.x=-12", "example:size_pair.y=\"test\"" })
+                    && Compiles("* where example:size_pair has x and " + string.Join(" and ", paths))
+                    && !Compiles("* where example:size_pair = 0") && !Compiles("max by example:size_pair *"),
+                    string.Join(", ", paths));
+                int rejectedArgs = 0;
+                foreach (var args in new[] { "{'a':'A'}", "{'a':'A','b':'B','extra':'C'}", "{'a':'{b}','b':'B'}" })
+                {
+                    try { Pair(args); }
+                    catch (ArgumentException) { rejectedArgs++; }
+                }
+                Check("CompositeArgs", rejectedArgs == 3, "missing, unused, recursive");
+                Flag("ANIMAL_FERTILITY_TAG_PARTNER_ALLELE_A");
+                Check("CompositeGene", Match("animal:fertility has partner_a and animal:fertility.partner_a = 0")(qualifiedFish),
+                    "gene tag expansion");
                 Int("ANIMAL_AGE_TAG", 31);
                 Int("FISH_AGE_TAG", 17);
                 Check("Items10", Match("age = 31")(qualifiedFish) && !Match("age = 17")(qualifiedFish)
@@ -202,7 +253,11 @@ namespace Storehand.Game
             var guns = items.Where(i => i.IsTag("ADV_GUN_TAG")).ToList();
             Check("GunValues", guns.Count > 0 && guns.All(i =>
                 Match("gun:accuracy = " + i.ReadTagInt("GUN_CURRENT_ACCURACY_TAG"))(i) &&
-                Match("gun:base_accuracy = " + i.ReadTagInt("GUN_ACCURACY_TAG"))(i)), "base and current gun slots");
+                Match("gun:accuracy.base = " + i.ReadTagInt("GUN_ACCURACY_TAG"))(i)), "base and current gun slots");
+            var sortedGuns = guns.ToList();
+            new BlockExecutor.Compiler(registry).Sort(null, sortedGuns, Bind("max by gun:accuracy *").Sort, null);
+            Check("CompositeSort", guns.Count > 1 && sortedGuns.SequenceEqual(guns.OrderByDescending(i =>
+                i.ReadTagInt("GUN_CURRENT_ACCURACY_TAG"))), "default gun sort");
             var berries = items.Where(i => i.IsTag("BERRY_TAG")).ToList();
             var berry = Match("berry:condition >= 0");
             Check("BerryValues", berries.Any(berry) && items.Where(i => i.IsTag("SEED_ITEM_TAG")).All(i => !berry(i)),

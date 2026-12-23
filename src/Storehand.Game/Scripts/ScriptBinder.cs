@@ -229,6 +229,12 @@ namespace Storehand.Scripts
                         return;
                     }
                     catalog = kind.KeyCatalog ?? catalog;
+                    if (kind is CompositeProvider)
+                    {
+                        foreach (var value in ((CondIn)cond).Values)
+                            if (kind.Get(language.Resolve(catalog, value.Text)) == null)
+                            { InvalidQuery(path); return; }
+                    }
                 }
                 else
                 {
@@ -243,6 +249,13 @@ namespace Storehand.Scripts
                         path.Steps.Add(step);
                         kind = fields.Kind(step.Kind);
                         catalog = null;
+                    }
+                    if (kind is CompositeProvider composite)
+                    {
+                        if (composite.DefaultKey == null) { InvalidQuery(path); return; }
+                        var scalar = composite.Get(composite.DefaultKey);
+                        path.Steps.Add(scalar);
+                        kind = fields.Kind(scalar.Kind);
                     }
                     if (kind is IProjection projection)
                     {

@@ -167,17 +167,26 @@ namespace Storehand.Game
                 var kind = sort.BoundKind ?? FieldKind.Item;
                 var definition = fields.Definition(kind, key);
                 if (!fields.Sortable(definition)) throw new InvalidOperationException("Cannot sort by " + key);
-                var compare = ((IOrdered)fields.Kind(definition.Kind)).CompareSame;
+                BoundMember SortReader(string receiver, string field)
+                {
+                    var bound = fields.Bind(receiver, field);
+                    if (!(fields.Kind(bound.Kind) is CompositeProvider composite)) return bound;
+                    var scalar = composite.Get(composite.DefaultKey);
+                    return new BoundMember(scalar.Kind, (target, context) =>
+                        bound.Read(target, context) is FieldValue v ? scalar.Read(v, context) : null);
+                }
+                var reader = SortReader(kind, key);
+                var compare = ((IOrdered)fields.Kind(reader.Kind)).CompareSame;
                 var choices = sort.Alternatives?.Select(a => (a.Receiver,
-                    Applies: fields.Applicable(a.Receiver, a.Key), Reader: fields.Bind(a.Receiver, a.Key),
+                    Applies: fields.Applicable(a.Receiver, a.Key), Reader: SortReader(a.Receiver, a.Key),
                     Catalog: fields.Definition(a.Receiver, a.Key).ValueCatalog)).ToArray();
-                if (choices != null && choices.Any(c => c.Reader.Kind != definition.Kind))
+                if (choices != null && choices.Any(c => c.Reader.Kind != reader.Kind))
                 {
                     var conversions = choices.Select(c => c.Reader.Kind).Distinct()
                         .ToDictionary(k => k, k => fields.Kind(k).AsNumber);
                     compare = NumericComparison(conversions);
                 }
-                return BuildSort(language, key, kind, fields.Bind(kind, key), choices,
+                return BuildSort(language, key, kind, reader, choices,
                     definition.ValueCatalog, sort.Descending, compare);
             }
 

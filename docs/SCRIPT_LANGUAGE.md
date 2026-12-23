@@ -193,6 +193,11 @@ value      = ["-"] (INT | DECIMAL) | VOLUME | PERCENT | STRING | NAME | "true" |
 
 ## 5. 条件与字段
 
+动物基因、模组与枪械属性可以用点号访问成员。直接比较和排序取默认成员，例如 `gun:accuracy` 等价于读取 `gun:accuracy.value`，排序写 `max by gun:accuracy`。`animal:fertility has partner_a` 判断配偶基因 A 是否可读，缺少该成员时可用 `not has`。成员支持译名，例如 `module:效率.临时加成 > 0`。
+
+旧脚本需把 `animal:fertility_partner_allele_a` 改为 `animal:fertility.partner_a`、`module:efficiency_pct` 改为 `module:efficiency`、`gun:base_accuracy` 改为 `gun:accuracy.base`。详见[复合类型](FIELDS_AND_I18N.md#json-复合类型)。
+
+
 内置字段全集、类型和翻译范围见 [FIELDS_AND_I18N.md](FIELDS_AND_I18N.md)。这里只列脚本写法。
 
 | 作用域 | 内置字段 | 使用位置 |

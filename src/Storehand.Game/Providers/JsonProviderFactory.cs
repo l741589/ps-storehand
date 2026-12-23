@@ -37,7 +37,33 @@ namespace Storehand.Providers
                 var names = Strings(JArray.Parse(read(location), Settings));
                 if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
                     throw new ArgumentException("Duplicate provider file");
-                foreach (var name in names)
+                var types = new Dictionary<string, JObject>();
+                if (names.Contains("types"))
+                {
+                    location = "types";
+                    foreach (var type in ObjectOf(JObject.Parse(read("types"), Settings)).Properties())
+                    {
+                        string id = Id(type.Name);
+                        if (id == "enabled" || id == "double") throw new ArgumentException(id);
+                        var spec = ObjectOf(type.Value, "default members");
+                        var members = ObjectOf(spec["members"]);
+                        var scalars = new Dictionary<string, Provider>();
+                        foreach (var member in members.Properties())
+                        {
+                            var slot = ObjectOf(member.Value, "kind tag");
+                            var kind = Text(slot["kind"]);
+                            Scalar(kind, "_"); // Validate even unused definitions.
+                            if (slot["tag"] != null) Expand(Tag(slot["tag"]), _ => "_");
+                            scalars.Add(Id(member.Name), registry.Kind(ResultKind(kind)));
+                        }
+                        var provider = CompositeProvider.Create(id, scalars,
+                            spec["default"] == null ? null : Text(spec["default"]));
+                        registry.RegisterKind(provider);
+                        registry.RegisterCatalog(id, "members", provider.Members);
+                        types.Add(id, members);
+                    }
+                }
+                foreach (var name in names.Where(n => n != "types"))
                 {
                     location = Id(name);
                     if (name.Equals("index", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException(name);
@@ -51,7 +77,7 @@ namespace Storehand.Providers
                         if (new[] { "tag", "feature", "type", "event" }.Contains(id))
                             throw new ArgumentException(id);
                         var tags = group["supports"] == null ? null : Strings(group["supports"]);
-                        var fields = ObjectOf(group["fields"]).Properties().Select(Field).ToArray();
+                        var fields = ObjectOf(group["fields"]).Properties().Select(p => Field(p, types)).ToArray();
                         registry.Register(new JsonItemProvider(id, tags, fields));
                     }
                 }
@@ -93,15 +119,16 @@ namespace Storehand.Providers
             return result;
         }
 
-        private static FieldDefinition Field(JProperty prop)
+        private static FieldDefinition Field(JProperty prop, Dictionary<string, JObject> types)
         {
             try
             {
                 var key = Id(prop.Name);
                 var obj = ObjectOf(prop.Value);
                 string kind = Text(obj["kind"]);
+                bool composite = types.TryGetValue(kind, out var members);
                 ObjectOf(obj, "kind sortable translate labelTable labelKey valueCatalog " +
-                    (kind == "percent" ? "amount total" : kind == "set" ? "source tags" : "tag"));
+                    (composite ? "args tags" : kind == "percent" ? "amount total" : kind == "set" ? "source tags" : "tag"));
                 string Optional(string name) => obj[name] == null ? null : Text(obj[name]);
                 bool? Flag(string name)
                 {
@@ -120,14 +147,52 @@ namespace Storehand.Providers
                         read = item => amount(item) is FieldValue a && total(item) is FieldValue t
                             ? PercentProvider.Create(a.NumberValue, t.NumberValue) : (FieldValue?)null;
                         break;
-                    default: read = Scalar(kind, Tag(obj["tag"])); break;
+                    default:
+                        read = composite ? Composite(kind, members, obj) : Scalar(kind, Tag(obj["tag"]));
+                        break;
                 }
-                var result = kind == "enabled" ? FieldKind.Bool : kind == "double" ? FieldKind.Float : kind;
+                var result = ResultKind(kind);
                 return new FieldDefinition(key, result, Flag("sortable"), Optional("valueCatalog"),
                     Flag("translate") ?? true, Optional("labelTable"), Optional("labelKey"),
                     (v, _) => read((GameItem)v.Receiver));
             }
             catch (Exception ex) { throw new ArgumentException(prop.Path + ": " + ex.Message, ex); }
+        }
+
+        private static string ResultKind(string kind) =>
+            kind == "enabled" ? FieldKind.Bool : kind == "double" ? FieldKind.Float : kind;
+
+        private static string Expand(string template, Func<string, string> resolve)
+        {
+            var result = Regex.Replace(template, @"\{([A-Za-z_][A-Za-z0-9_]*)\}", m => resolve(m.Groups[1].Value));
+            if (result.Contains("{") || result.Contains("}")) throw new ArgumentException("Invalid template " + template);
+            return Tag(new JValue(result));
+        }
+
+        private static Func<GameItem, FieldValue?> Composite(string kind, JObject members, JObject field)
+        {
+            var args = field["args"] == null ? new JObject() : ObjectOf(field["args"]);
+            var tags = field["tags"] == null ? new JObject() : ObjectOf(field["tags"]);
+            var used = new HashSet<string>();
+            string Resolve(string key)
+            {
+                if (args[key] == null) throw new ArgumentException("Missing argument " + key);
+                used.Add(key);
+                return Text(args[key]);
+            }
+            foreach (var tag in tags.Properties())
+                if (members[tag.Name] == null) throw new ArgumentException("Unknown member " + tag.Name);
+            var readers = new Dictionary<string, Func<object, FieldValue?>>();
+            foreach (var member in members.Properties())
+            {
+                string name = member.Name;
+                string tag = tags[name] != null ? Tag(tags[name]) : Expand(Tag(member.Value["tag"]), Resolve);
+                var read = Scalar(Text(member.Value["kind"]), tag);
+                readers.Add(name, source => read((GameItem)source));
+            }
+            foreach (var arg in args.Properties())
+                if (!used.Contains(arg.Name)) throw new ArgumentException("Unused argument " + arg.Name);
+            return item => FieldValue.Reference(kind, new CompositeValue(item, readers));
         }
 
         private static Func<GameItem, FieldValue?> Numeric(JToken token)

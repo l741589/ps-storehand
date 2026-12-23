@@ -35,24 +35,10 @@
         }
       },
       "max_health": {
-        "kind": "float",
-        "tag": "ANIMAL_MAX_HEALTH_TAG"
-      },
-      "max_health_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_MAX_HEALTH_TAG_ALLELE_A"
-      },
-      "max_health_partner_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_MAX_HEALTH_TAG_PARTNER_ALLELE_A"
-      },
-      "max_health_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_MAX_HEALTH_TAG_ALLELE_B"
-      },
-      "max_health_partner_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_MAX_HEALTH_TAG_PARTNER_ALLELE_B"
+        "kind": "gene",
+        "args": {
+          "tag": "ANIMAL_MAX_HEALTH_TAG"
+        }
       },
       "hunger": {
         "kind": "percent",
@@ -119,128 +105,44 @@
         "tag": "ANIMAL_CURRENT_FERTILITY_TAG"
       },
       "fertility": {
-        "kind": "float",
-        "tag": "ANIMAL_FERTILITY_TAG"
-      },
-      "fertility_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_FERTILITY_TAG_ALLELE_A"
-      },
-      "fertility_partner_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_FERTILITY_TAG_PARTNER_ALLELE_A"
-      },
-      "fertility_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_FERTILITY_TAG_ALLELE_B"
-      },
-      "fertility_partner_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_FERTILITY_TAG_PARTNER_ALLELE_B"
+        "kind": "gene",
+        "args": {
+          "tag": "ANIMAL_FERTILITY_TAG"
+        }
       },
       "growth_rate": {
-        "kind": "float",
-        "tag": "ANIMAL_GROWTH_RATE_TAG"
-      },
-      "growth_rate_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_GROWTH_RATE_TAG_ALLELE_A"
-      },
-      "growth_rate_partner_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_GROWTH_RATE_TAG_PARTNER_ALLELE_A"
-      },
-      "growth_rate_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_GROWTH_RATE_TAG_ALLELE_B"
-      },
-      "growth_rate_partner_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_GROWTH_RATE_TAG_PARTNER_ALLELE_B"
+        "kind": "gene",
+        "args": {
+          "tag": "ANIMAL_GROWTH_RATE_TAG"
+        }
       },
       "hunger_rate": {
-        "kind": "float",
-        "tag": "ANIMAL_HUNGER_RATE_TAG"
-      },
-      "hunger_rate_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_HUNGER_RATE_TAG_ALLELE_A"
-      },
-      "hunger_rate_partner_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_HUNGER_RATE_TAG_PARTNER_ALLELE_A"
-      },
-      "hunger_rate_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_HUNGER_RATE_TAG_ALLELE_B"
-      },
-      "hunger_rate_partner_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_HUNGER_RATE_TAG_PARTNER_ALLELE_B"
+        "kind": "gene",
+        "args": {
+          "tag": "ANIMAL_HUNGER_RATE_TAG"
+        }
       },
       "immunity": {
-        "kind": "float",
-        "tag": "ANIMAL_IMMUNITY_TAG"
-      },
-      "immunity_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_IMMUNITY_TAG_ALLELE_A"
-      },
-      "immunity_partner_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_IMMUNITY_TAG_PARTNER_ALLELE_A"
-      },
-      "immunity_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_IMMUNITY_TAG_ALLELE_B"
-      },
-      "immunity_partner_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_IMMUNITY_TAG_PARTNER_ALLELE_B"
+        "kind": "gene",
+        "args": {
+          "tag": "ANIMAL_IMMUNITY_TAG"
+        }
       },
       "litter_size": {
-        "kind": "float",
-        "tag": "ANIMAL_LITTER_SIZE_TAG"
-      },
-      "litter_size_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_LITTER_SIZE_TAG_ALLELE_A"
-      },
-      "litter_size_partner_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_LITTER_SIZE_TAG_PARTNER_ALLELE_A"
-      },
-      "litter_size_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_LITTER_SIZE_TAG_ALLELE_B"
-      },
-      "litter_size_partner_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_LITTER_SIZE_TAG_PARTNER_ALLELE_B"
+        "kind": "gene",
+        "args": {
+          "tag": "ANIMAL_LITTER_SIZE_TAG"
+        }
       },
       "litter_variance": {
         "kind": "float",
         "tag": "ANIMAL_LITTER_SIZE_VARIANCE_TAG"
       },
       "longevity": {
-        "kind": "float",
-        "tag": "ANIMAL_LONGEVITY_TAG"
-      },
-      "longevity_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_LONGEVITY_TAG_ALLELE_A"
-      },
-      "longevity_partner_allele_a": {
-        "kind": "float",
-        "tag": "ANIMAL_LONGEVITY_TAG_PARTNER_ALLELE_A"
-      },
-      "longevity_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_LONGEVITY_TAG_ALLELE_B"
-      },
-      "longevity_partner_allele_b": {
-        "kind": "float",
-        "tag": "ANIMAL_LONGEVITY_TAG_PARTNER_ALLELE_B"
+        "kind": "gene",
+        "args": {
+          "tag": "ANIMAL_LONGEVITY_TAG"
+        }
       }
     }
   },

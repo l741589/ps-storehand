@@ -1,6 +1,6 @@
 # 字段译名与计算规则
 
-对应[库存规划](ITEM_PROVIDER_PLAN.md)，基础样本来自游戏 1.0.1.5，以下译名与值目录补充核对至 1.0.2.2。按 Provider 分节，字段列就是 properties 左侧的 key，完整脚本名为 `ProviderId:字段`。中文列给出脚本短名。已接入的字段及限制见下表，现有字段以 [当前实现](FIELDS_AND_I18N.md) 为准。
+对应[库存规划](ITEM_PROVIDER_PLAN.md)，基础样本来自游戏 1.0.1.5，以下译名与值目录补充核对至 1.0.2.2。按 Provider 分节，字段列给出字段路径，点号后是复合类型成员，完整脚本名为 `ProviderId:字段`。中文列给出脚本短名。已接入的字段及限制见下表，现有字段以 [当前实现](FIELDS_AND_I18N.md) 为准。
 
 - 字段名优先复用游戏译文，在 `<ProviderId>.fields.keys.properties` 中引用原生键。`<ProviderId>.fields.zh.properties` 用于补缺，加载时同名的直接译文优先。原文默认来自 Mechanic，其他表注明表名。原文仅去掉首尾空白。
 - 本地化 key 列列出可作译名依据的词条，包括同概念的其他界面用词和提示模板，不保证该物品直接调用该键。句子、同键多义、带占位符和派生字段采用中文短名，不能把整句直接绑定为字段名。“本地”标出了建议的文件及键（# 后是键名），表示未确认独立游戏键，使用所列 Storehand 中文名，不推断游戏一定没有文本。仅内部编号等可保留英文。
@@ -40,15 +40,15 @@
 |---|---|---|---|---|---|
 | `tier` | Int | 模组等级 | 本地 `module.fields.zh.properties#tier` | — | `tag.MODULE_TIER_INT.valueInt` |
 | `module_type` | String | 模组类型 | 本地 `module.fields.zh.properties#module_type` | — | `tag.MODULE_TYPE.valueString` |
-| `efficiency_pct` | Int | 效率 | `mech_module_stat_efficiency` | 效率 | `tag.BONUS_PERCENTAGE_EFFICIENCY_INT.valueInt` |
-| `temp_efficiency_pct` | Int | 临时效率 | `mech_module_stat_efficiency` | 效率 | `tag.TEMP_PERCENTAGE_EFFICIENCY_INT.valueInt` |
-| `learning_max_efficiency` | Int | 自学习效率上限 | `mech_module_stat_efficiency` | 效率 | `tag.LEARNING_ALGO_MAX_EFFICIENCY_INT.valueInt` |
-| `performance_pct` | Int | 性能 | `mech_module_stat_performance` | 性能 | `tag.BONUS_PERCENTAGE_PERFORMANCE_INT.valueInt` |
-| `temp_performance_pct` | Int | 临时性能 | `mech_module_stat_performance` | 性能 | `tag.TEMP_PERCENTAGE_PERFORMANCE_INT.valueInt` |
-| `learning_max_performance` | Int | 自学习性能上限 | `mech_module_stat_performance` | 性能 | `tag.LEARNING_ALGO_MAX_PERFORMANCE_INT.valueInt` |
-| `quality_pct` | Int | 质量 | `mech_module_stat_quality` | 质量 | `tag.BONUS_PERCENTAGE_QUALITY_INT.valueInt` |
-| `temp_quality_pct` | Int | 临时质量 | `mech_module_stat_quality` | 质量 | `tag.TEMP_PERCENTAGE_QUALITY_INT.valueInt` |
-| `learning_max_quality` | Int | 自学习质量上限 | `mech_module_stat_quality` | 质量 | `tag.LEARNING_ALGO_MAX_QUALITY_INT.valueInt` |
+| `efficiency` | Int | 效率 | `mech_module_stat_efficiency` | 效率 | `tag.BONUS_PERCENTAGE_EFFICIENCY_INT.valueInt` |
+| `efficiency.temp` | Int | 效率.临时加成 | `mech_module_stat_efficiency` | 效率 | `tag.TEMP_PERCENTAGE_EFFICIENCY_INT.valueInt` |
+| `efficiency.learning_max` | Int | 效率.学习上限 | `mech_module_stat_efficiency` | 效率 | `tag.LEARNING_ALGO_MAX_EFFICIENCY_INT.valueInt` |
+| `performance` | Int | 性能 | `mech_module_stat_performance` | 性能 | `tag.BONUS_PERCENTAGE_PERFORMANCE_INT.valueInt` |
+| `performance.temp` | Int | 性能.临时加成 | `mech_module_stat_performance` | 性能 | `tag.TEMP_PERCENTAGE_PERFORMANCE_INT.valueInt` |
+| `performance.learning_max` | Int | 性能.学习上限 | `mech_module_stat_performance` | 性能 | `tag.LEARNING_ALGO_MAX_PERFORMANCE_INT.valueInt` |
+| `quality` | Int | 质量 | `mech_module_stat_quality` | 质量 | `tag.BONUS_PERCENTAGE_QUALITY_INT.valueInt` |
+| `quality.temp` | Int | 质量.临时加成 | `mech_module_stat_quality` | 质量 | `tag.TEMP_PERCENTAGE_QUALITY_INT.valueInt` |
+| `quality.learning_max` | Int | 质量.学习上限 | `mech_module_stat_quality` | 质量 | `tag.LEARNING_ALGO_MAX_QUALITY_INT.valueInt` |
 | `effect1` | String | 特性一 | `mech_module_programmer_trait_1` | 特性1 | `tag.MODULE_EFFECT1_TAG.valueString` |
 | `effect2` | String | 特性二 | `mech_module_programmer_trait_2` | 特性2 | `tag.MODULE_EFFECT2_TAG.valueString` |
 | `effects` | Set | 模组效果 | `mech_module_effect_header` | 模组效果： | `tag.MODULE_EFFECT1_TAG.valueString` 与 `tag.MODULE_EFFECT2_TAG.valueString` 中启用且非空的 ID 去重 |
@@ -159,10 +159,10 @@ CurrentConverterHelper 使用 tag.CURRENT_CONVERTER_TAG。on 读开关值，rate
 | `weight` | Float | 体重 | `mech_auto_butcher_harvest_weight` | 体重 | `tag.ANIMAL_WEIGHT_TAG.valueFloat` |
 | `health` | Percent | 健康值 | `husbandry_tooltip_health` | 健康值： | `Amount = tag.ANIMAL_HEALTH_TAG.valueFloat，Total = tag.ANIMAL_MAX_HEALTH_TAG.valueFloat` |
 | `max_health` | Float | 最大健康值 | `husbandry_stat_max_health` | 最大健康值 | `tag.ANIMAL_MAX_HEALTH_TAG.valueFloat` |
-| `max_health_allele_a` | Float | 自身最大健康值等位基因A | 本地 `animal.fields.zh.properties#max_health_allele_a` | — | `tag.ANIMAL_MAX_HEALTH_TAG_ALLELE_A.valueFloat` |
-| `max_health_partner_allele_a` | Float | 配偶最大健康值等位基因A | 本地 `animal.fields.zh.properties#max_health_partner_allele_a` | — | `tag.ANIMAL_MAX_HEALTH_TAG_PARTNER_ALLELE_A.valueFloat` |
-| `max_health_allele_b` | Float | 自身最大健康值等位基因B | 本地 `animal.fields.zh.properties#max_health_allele_b` | — | `tag.ANIMAL_MAX_HEALTH_TAG_ALLELE_B.valueFloat` |
-| `max_health_partner_allele_b` | Float | 配偶最大健康值等位基因B | 本地 `animal.fields.zh.properties#max_health_partner_allele_b` | — | `tag.ANIMAL_MAX_HEALTH_TAG_PARTNER_ALLELE_B.valueFloat` |
+| `max_health.a` | Float | 最大健康值.基因A | 本地 `gene.members.zh.properties#a` | — | `tag.ANIMAL_MAX_HEALTH_TAG_ALLELE_A.valueFloat` |
+| `max_health.partner_a` | Float | 最大健康值.配偶基因A | 本地 `gene.members.zh.properties#partner_a` | — | `tag.ANIMAL_MAX_HEALTH_TAG_PARTNER_ALLELE_A.valueFloat` |
+| `max_health.b` | Float | 最大健康值.基因B | 本地 `gene.members.zh.properties#b` | — | `tag.ANIMAL_MAX_HEALTH_TAG_ALLELE_B.valueFloat` |
+| `max_health.partner_b` | Float | 最大健康值.配偶基因B | 本地 `gene.members.zh.properties#partner_b` | — | `tag.ANIMAL_MAX_HEALTH_TAG_PARTNER_ALLELE_B.valueFloat` |
 | `hunger` | Percent | 饥饿值 | `husbandry_tooltip_hunger` | 饥饿值： | `Amount = tag.ANIMAL_HUNGER_TAG.valueFloat，Total = tag.ANIMAL_MAX_HUNGER_TAG.valueFloat` |
 | `max_hunger` | Float | 最大饥饿值 | 本地 `animal.fields.zh.properties#max_hunger` | — | `tag.ANIMAL_MAX_HUNGER_TAG.valueFloat` |
 | `dead` | Bool | 死亡 | `husbandry_status_dead` | 死亡 | `tag.ANIMAL_IS_DEAD_TAG.valueEnabled` |
@@ -176,36 +176,36 @@ CurrentConverterHelper 使用 tag.CURRENT_CONVERTER_TAG。on 读开关值，rate
 | `max_mating_count` | Float | 最大交配次数 | 本地 `animal.fields.zh.properties#max_mating_count` | — | `tag.ANIMAL_MAX_MATING_COUNT_TAG.valueFloat` |
 | `current_fertility` | Float | 当前繁殖力 | `husbandry_tooltip_fertility` | 繁殖力： | `tag.ANIMAL_CURRENT_FERTILITY_TAG.valueFloat` |
 | `fertility` | Float | 基础繁殖力 | `husbandry_tooltip_fertility_mod` | {0}%（基础：{1}%） | `tag.ANIMAL_FERTILITY_TAG.valueFloat` |
-| `fertility_allele_a` | Float | 自身基础繁殖力等位基因A | 本地 `animal.fields.zh.properties#fertility_allele_a` | — | `tag.ANIMAL_FERTILITY_TAG_ALLELE_A.valueFloat` |
-| `fertility_partner_allele_a` | Float | 配偶基础繁殖力等位基因A | 本地 `animal.fields.zh.properties#fertility_partner_allele_a` | — | `tag.ANIMAL_FERTILITY_TAG_PARTNER_ALLELE_A.valueFloat` |
-| `fertility_allele_b` | Float | 自身基础繁殖力等位基因B | 本地 `animal.fields.zh.properties#fertility_allele_b` | — | `tag.ANIMAL_FERTILITY_TAG_ALLELE_B.valueFloat` |
-| `fertility_partner_allele_b` | Float | 配偶基础繁殖力等位基因B | 本地 `animal.fields.zh.properties#fertility_partner_allele_b` | — | `tag.ANIMAL_FERTILITY_TAG_PARTNER_ALLELE_B.valueFloat` |
+| `fertility.a` | Float | 基础繁殖力.基因A | 本地 `gene.members.zh.properties#a` | — | `tag.ANIMAL_FERTILITY_TAG_ALLELE_A.valueFloat` |
+| `fertility.partner_a` | Float | 基础繁殖力.配偶基因A | 本地 `gene.members.zh.properties#partner_a` | — | `tag.ANIMAL_FERTILITY_TAG_PARTNER_ALLELE_A.valueFloat` |
+| `fertility.b` | Float | 基础繁殖力.基因B | 本地 `gene.members.zh.properties#b` | — | `tag.ANIMAL_FERTILITY_TAG_ALLELE_B.valueFloat` |
+| `fertility.partner_b` | Float | 基础繁殖力.配偶基因B | 本地 `gene.members.zh.properties#partner_b` | — | `tag.ANIMAL_FERTILITY_TAG_PARTNER_ALLELE_B.valueFloat` |
 | `growth_rate` | Float | 生长速度 | `husbandry_stat_growth_rate` | 生长速度 | `tag.ANIMAL_GROWTH_RATE_TAG.valueFloat` |
-| `growth_rate_allele_a` | Float | 自身生长速度等位基因A | 本地 `animal.fields.zh.properties#growth_rate_allele_a` | — | `tag.ANIMAL_GROWTH_RATE_TAG_ALLELE_A.valueFloat` |
-| `growth_rate_partner_allele_a` | Float | 配偶生长速度等位基因A | 本地 `animal.fields.zh.properties#growth_rate_partner_allele_a` | — | `tag.ANIMAL_GROWTH_RATE_TAG_PARTNER_ALLELE_A.valueFloat` |
-| `growth_rate_allele_b` | Float | 自身生长速度等位基因B | 本地 `animal.fields.zh.properties#growth_rate_allele_b` | — | `tag.ANIMAL_GROWTH_RATE_TAG_ALLELE_B.valueFloat` |
-| `growth_rate_partner_allele_b` | Float | 配偶生长速度等位基因B | 本地 `animal.fields.zh.properties#growth_rate_partner_allele_b` | — | `tag.ANIMAL_GROWTH_RATE_TAG_PARTNER_ALLELE_B.valueFloat` |
+| `growth_rate.a` | Float | 生长速度.基因A | 本地 `gene.members.zh.properties#a` | — | `tag.ANIMAL_GROWTH_RATE_TAG_ALLELE_A.valueFloat` |
+| `growth_rate.partner_a` | Float | 生长速度.配偶基因A | 本地 `gene.members.zh.properties#partner_a` | — | `tag.ANIMAL_GROWTH_RATE_TAG_PARTNER_ALLELE_A.valueFloat` |
+| `growth_rate.b` | Float | 生长速度.基因B | 本地 `gene.members.zh.properties#b` | — | `tag.ANIMAL_GROWTH_RATE_TAG_ALLELE_B.valueFloat` |
+| `growth_rate.partner_b` | Float | 生长速度.配偶基因B | 本地 `gene.members.zh.properties#partner_b` | — | `tag.ANIMAL_GROWTH_RATE_TAG_PARTNER_ALLELE_B.valueFloat` |
 | `hunger_rate` | Float | 饥饿速度 | `husbandry_stat_hunger_rate` | 饥饿速度 | `tag.ANIMAL_HUNGER_RATE_TAG.valueFloat` |
-| `hunger_rate_allele_a` | Float | 自身饥饿速度等位基因A | 本地 `animal.fields.zh.properties#hunger_rate_allele_a` | — | `tag.ANIMAL_HUNGER_RATE_TAG_ALLELE_A.valueFloat` |
-| `hunger_rate_partner_allele_a` | Float | 配偶饥饿速度等位基因A | 本地 `animal.fields.zh.properties#hunger_rate_partner_allele_a` | — | `tag.ANIMAL_HUNGER_RATE_TAG_PARTNER_ALLELE_A.valueFloat` |
-| `hunger_rate_allele_b` | Float | 自身饥饿速度等位基因B | 本地 `animal.fields.zh.properties#hunger_rate_allele_b` | — | `tag.ANIMAL_HUNGER_RATE_TAG_ALLELE_B.valueFloat` |
-| `hunger_rate_partner_allele_b` | Float | 配偶饥饿速度等位基因B | 本地 `animal.fields.zh.properties#hunger_rate_partner_allele_b` | — | `tag.ANIMAL_HUNGER_RATE_TAG_PARTNER_ALLELE_B.valueFloat` |
+| `hunger_rate.a` | Float | 饥饿速度.基因A | 本地 `gene.members.zh.properties#a` | — | `tag.ANIMAL_HUNGER_RATE_TAG_ALLELE_A.valueFloat` |
+| `hunger_rate.partner_a` | Float | 饥饿速度.配偶基因A | 本地 `gene.members.zh.properties#partner_a` | — | `tag.ANIMAL_HUNGER_RATE_TAG_PARTNER_ALLELE_A.valueFloat` |
+| `hunger_rate.b` | Float | 饥饿速度.基因B | 本地 `gene.members.zh.properties#b` | — | `tag.ANIMAL_HUNGER_RATE_TAG_ALLELE_B.valueFloat` |
+| `hunger_rate.partner_b` | Float | 饥饿速度.配偶基因B | 本地 `gene.members.zh.properties#partner_b` | — | `tag.ANIMAL_HUNGER_RATE_TAG_PARTNER_ALLELE_B.valueFloat` |
 | `immunity` | Float | 免疫力 | `husbandry_stat_immunity` | 免疫力 | `tag.ANIMAL_IMMUNITY_TAG.valueFloat` |
-| `immunity_allele_a` | Float | 自身免疫力等位基因A | 本地 `animal.fields.zh.properties#immunity_allele_a` | — | `tag.ANIMAL_IMMUNITY_TAG_ALLELE_A.valueFloat` |
-| `immunity_partner_allele_a` | Float | 配偶免疫力等位基因A | 本地 `animal.fields.zh.properties#immunity_partner_allele_a` | — | `tag.ANIMAL_IMMUNITY_TAG_PARTNER_ALLELE_A.valueFloat` |
-| `immunity_allele_b` | Float | 自身免疫力等位基因B | 本地 `animal.fields.zh.properties#immunity_allele_b` | — | `tag.ANIMAL_IMMUNITY_TAG_ALLELE_B.valueFloat` |
-| `immunity_partner_allele_b` | Float | 配偶免疫力等位基因B | 本地 `animal.fields.zh.properties#immunity_partner_allele_b` | — | `tag.ANIMAL_IMMUNITY_TAG_PARTNER_ALLELE_B.valueFloat` |
+| `immunity.a` | Float | 免疫力.基因A | 本地 `gene.members.zh.properties#a` | — | `tag.ANIMAL_IMMUNITY_TAG_ALLELE_A.valueFloat` |
+| `immunity.partner_a` | Float | 免疫力.配偶基因A | 本地 `gene.members.zh.properties#partner_a` | — | `tag.ANIMAL_IMMUNITY_TAG_PARTNER_ALLELE_A.valueFloat` |
+| `immunity.b` | Float | 免疫力.基因B | 本地 `gene.members.zh.properties#b` | — | `tag.ANIMAL_IMMUNITY_TAG_ALLELE_B.valueFloat` |
+| `immunity.partner_b` | Float | 免疫力.配偶基因B | 本地 `gene.members.zh.properties#partner_b` | — | `tag.ANIMAL_IMMUNITY_TAG_PARTNER_ALLELE_B.valueFloat` |
 | `litter_size` | Float | 预期产仔数 | `husbandry_stat_litter_size` | 预期产仔数 | `tag.ANIMAL_LITTER_SIZE_TAG.valueFloat` |
-| `litter_size_allele_a` | Float | 自身预期产仔数等位基因A | 本地 `animal.fields.zh.properties#litter_size_allele_a` | — | `tag.ANIMAL_LITTER_SIZE_TAG_ALLELE_A.valueFloat` |
-| `litter_size_partner_allele_a` | Float | 配偶预期产仔数等位基因A | 本地 `animal.fields.zh.properties#litter_size_partner_allele_a` | — | `tag.ANIMAL_LITTER_SIZE_TAG_PARTNER_ALLELE_A.valueFloat` |
-| `litter_size_allele_b` | Float | 自身预期产仔数等位基因B | 本地 `animal.fields.zh.properties#litter_size_allele_b` | — | `tag.ANIMAL_LITTER_SIZE_TAG_ALLELE_B.valueFloat` |
-| `litter_size_partner_allele_b` | Float | 配偶预期产仔数等位基因B | 本地 `animal.fields.zh.properties#litter_size_partner_allele_b` | — | `tag.ANIMAL_LITTER_SIZE_TAG_PARTNER_ALLELE_B.valueFloat` |
+| `litter_size.a` | Float | 预期产仔数.基因A | 本地 `gene.members.zh.properties#a` | — | `tag.ANIMAL_LITTER_SIZE_TAG_ALLELE_A.valueFloat` |
+| `litter_size.partner_a` | Float | 预期产仔数.配偶基因A | 本地 `gene.members.zh.properties#partner_a` | — | `tag.ANIMAL_LITTER_SIZE_TAG_PARTNER_ALLELE_A.valueFloat` |
+| `litter_size.b` | Float | 预期产仔数.基因B | 本地 `gene.members.zh.properties#b` | — | `tag.ANIMAL_LITTER_SIZE_TAG_ALLELE_B.valueFloat` |
+| `litter_size.partner_b` | Float | 预期产仔数.配偶基因B | 本地 `gene.members.zh.properties#partner_b` | — | `tag.ANIMAL_LITTER_SIZE_TAG_PARTNER_ALLELE_B.valueFloat` |
 | `litter_variance` | Float | 产仔数浮动 | 本地 `animal.fields.zh.properties#litter_variance` | — | `tag.ANIMAL_LITTER_SIZE_VARIANCE_TAG.valueFloat` |
 | `longevity` | Float | 寿命 | `husbandry_stat_longevity` | 寿命 | `tag.ANIMAL_LONGEVITY_TAG.valueFloat` |
-| `longevity_allele_a` | Float | 自身寿命等位基因A | 本地 `animal.fields.zh.properties#longevity_allele_a` | — | `tag.ANIMAL_LONGEVITY_TAG_ALLELE_A.valueFloat` |
-| `longevity_partner_allele_a` | Float | 配偶寿命等位基因A | 本地 `animal.fields.zh.properties#longevity_partner_allele_a` | — | `tag.ANIMAL_LONGEVITY_TAG_PARTNER_ALLELE_A.valueFloat` |
-| `longevity_allele_b` | Float | 自身寿命等位基因B | 本地 `animal.fields.zh.properties#longevity_allele_b` | — | `tag.ANIMAL_LONGEVITY_TAG_ALLELE_B.valueFloat` |
-| `longevity_partner_allele_b` | Float | 配偶寿命等位基因B | 本地 `animal.fields.zh.properties#longevity_partner_allele_b` | — | `tag.ANIMAL_LONGEVITY_TAG_PARTNER_ALLELE_B.valueFloat` |
+| `longevity.a` | Float | 寿命.基因A | 本地 `gene.members.zh.properties#a` | — | `tag.ANIMAL_LONGEVITY_TAG_ALLELE_A.valueFloat` |
+| `longevity.partner_a` | Float | 寿命.配偶基因A | 本地 `gene.members.zh.properties#partner_a` | — | `tag.ANIMAL_LONGEVITY_TAG_PARTNER_ALLELE_A.valueFloat` |
+| `longevity.b` | Float | 寿命.基因B | 本地 `gene.members.zh.properties#b` | — | `tag.ANIMAL_LONGEVITY_TAG_ALLELE_B.valueFloat` |
+| `longevity.partner_b` | Float | 寿命.配偶基因B | 本地 `gene.members.zh.properties#partner_b` | — | `tag.ANIMAL_LONGEVITY_TAG_PARTNER_ALLELE_B.valueFloat` |
 
 **Percent 内部结构** `health`、`hunger`、`pregnancy_progress`、`mating_count` 的 Amount 与 Total 来源见表内，valueInt 保留整数，valueFloat 保留小数。HasPercentage 为 Bool，Percentage 为双精度数。
 
@@ -357,19 +357,19 @@ state 为 Int，1 表示发酵中，2 表示成品。quality_tier 为 Int，按�
 | `gun_size` | Int | 大小 | `mech_gun_size` | 大小 | `tag.GUN_SIZE_TAG.valueInt` |
 | `suppressed` | Int | 压制值 | `mech_gun_suppressed` | 受到压制 | `tag.GUN_SUPPRESSED_TAG.valueInt` |
 | `accuracy` | Int | 精准度 | `mech_gun_accuracy` | 精准度 | `tag.GUN_CURRENT_ACCURACY_TAG.valueInt` |
-| `base_accuracy` | Int | 基础精准度 | `mech_gun_accuracy` | 精准度 | `tag.GUN_ACCURACY_TAG.valueInt` |
+| `accuracy.base` | Int | 精准度.基础值 | `mech_gun_accuracy` | 精准度 | `tag.GUN_ACCURACY_TAG.valueInt` |
 | `ergonomics` | Int | 人机工效 | `mech_gun_ergonomics` | 人机工效 | `tag.GUN_CURRENT_ERGONOMICS_TAG.valueInt` |
-| `base_ergonomics` | Int | 基础人机工效 | `mech_gun_ergonomics` | 人机工效 | `tag.GUN_ERGONOMICS_TAG.valueInt` |
+| `ergonomics.base` | Int | 人机工效.基础值 | `mech_gun_ergonomics` | 人机工效 | `tag.GUN_ERGONOMICS_TAG.valueInt` |
 | `firepower` | Int | 火力 | `mech_gun_firepower` | 火力 | `tag.GUN_CURRENT_FIREPOWER_TAG.valueInt` |
-| `base_firepower` | Int | 基础火力 | `mech_gun_firepower` | 火力 | `tag.GUN_FIREPOWER_TAG.valueInt` |
+| `firepower.base` | Int | 火力.基础值 | `mech_gun_firepower` | 火力 | `tag.GUN_FIREPOWER_TAG.valueInt` |
 | `recoil` | Int | 后坐力控制 | `mech_gun_recoil` | 后坐力控制 | `tag.GUN_CURRENT_RECOIL_TAG.valueInt` |
-| `base_recoil` | Int | 基础后坐力控制 | `mech_gun_recoil` | 后坐力控制 | `tag.GUN_RECOIL_TAG.valueInt` |
+| `recoil.base` | Int | 后坐力控制.基础值 | `mech_gun_recoil` | 后坐力控制 | `tag.GUN_RECOIL_TAG.valueInt` |
 | `reliability` | Int | 可靠性 | `mech_gun_reliability` | 可靠性 | `tag.GUN_CURRENT_RELIABILITY_TAG.valueInt` |
-| `base_reliability` | Int | 基础可靠性 | `mech_gun_reliability` | 可靠性 | `tag.GUN_RELIABILITY_TAG.valueInt` |
+| `reliability.base` | Int | 可靠性.基础值 | `mech_gun_reliability` | 可靠性 | `tag.GUN_RELIABILITY_TAG.valueInt` |
 | `repairability` | Int | 可维修性 | 本地 `gun.fields.zh.properties#repairability` | — | `tag.GUN_CURRENT_REPAIRBILITY_TAG.valueInt` |
-| `base_repairability` | Int | 基础可维修性 | 本地 `gun.fields.zh.properties#base_repairability` | — | `tag.GUN_REPAIRBILITY_TAG.valueInt` |
+| `repairability.base` | Int | 可维修性.基础值 | 本地 `gun_attribute.members.zh.properties#base` | — | `tag.GUN_REPAIRBILITY_TAG.valueInt` |
 | `style` | Int | 风格 | `mech_gun_style` | 风格 | `tag.GUN_CURRENT_STYLE_TAG.valueInt` |
-| `base_style` | Int | 基础风格 | `mech_gun_style` | 风格 | `tag.GUN_STYLE_TAG.valueInt` |
+| `style.base` | Int | 风格.基础值 | `mech_gun_style` | 风格 | `tag.GUN_STYLE_TAG.valueInt` |
 
 **类型与来源**
 

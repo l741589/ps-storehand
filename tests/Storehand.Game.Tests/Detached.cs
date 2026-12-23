@@ -13,7 +13,7 @@ namespace Storehand.Game
         // a separate stack frame. A fresh registry avoids the shared test fixture.
         private static BlockExecutor.CompiledBlock[] CompileDetached(List<(string, WeakReference)> watched)
         {
-            var registry = ProviderRuntime.Build();
+            var registry = FieldRegistryFactory.Build();
             var binder = new ScriptBinder(registry);
             var compiler = new BlockExecutor.Compiler(registry);
             void Watch(string id, object value) => watched.Add((id, new WeakReference(value)));

@@ -1,6 +1,6 @@
 # JSON 物品 Provider 配置与实现
 
-加载器见 [JsonProviders.cs](../src/Storehand.Game/Providers/JsonProviders.cs)。现有行为见[字段与本地化](FIELDS_AND_I18N.md)，字段来源见[逐字段表](ITEM_FIELD_I18N.md)。沿用归档方案中“用数据定义一组字段”的思路，按现有 ProviderId、FieldDefinition、TagState 和翻译索引重做。
+加载器见 [JsonProviderFactory.cs](../src/Storehand.Game/Providers/JsonProviderFactory.cs)。现有行为见[字段与本地化](FIELDS_AND_I18N.md)，字段来源见[逐字段表](ITEM_FIELD_I18N.md)。沿用归档方案中“用数据定义一组字段”的思路，按现有 ProviderId、FieldDefinition、TagState 和翻译索引重做。
 
 ## 1. 脚本只保留两种入口
 
@@ -315,7 +315,7 @@ where module:effect1 = 优质
 2. JSON 加载时生成 Provider.Supports 和各字段的读取委托。每次执行只读当前实例的 `.modifiedState ?? .state`，状态字典不可用时读取失败。禁止按 identifier 缓存适用性。ScriptBinder 绑定 BoundMember，BlockExecutor.Compiler 编译执行委托，执行时无需重新解析配置。
 3. 限定键直接找到唯一读取器。fish:fertilized 只查卵组，fish:age 只查共用组。跨命名空间的裸名按第 1 节方案处理。
 4. ScriptTranslations 已按 ProviderId 读取字段资源，各组共用 fish.fields.zh.properties。先用 RegisterCatalog 注册自定义值目录，再按完整目录名引用。复用现有结果 Kind、排序能力和目录校验。
-5. 脚本加载和菜单使用 ProviderRuntime.Build()。由 ProviderRuntime 统一构建，先登记目录与 C# 实例，再登记 JSON 组。同一次加载的翻译、绑定、菜单和执行使用一致的定义。菜单按当前发布批次的配置文本重建临时注册表。
+5. 脚本加载和菜单使用 FieldRegistryFactory.Build()。由 FieldRegistryFactory 统一构建，先登记目录与 C# 实例，再登记 JSON 组。同一次加载的翻译、绑定、菜单和执行使用一致的定义。菜单按当前发布批次的配置文本重建临时注册表。
 6. 拒绝路径越界、非法标识符、未知属性、重复 JSON 属性、未知 kind、目录不存在及字段定义冲突。错误指出文件、组下标和字段。配置包失败不发布半成品，保留基础 C# 注册表并报告错误。Core 保持纯定义与诊断，Game 负责读取配置及游戏状态。
 
 ## 5. 首轮验收

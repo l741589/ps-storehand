@@ -210,7 +210,7 @@ namespace Storehand.Menu
             ScriptLanguage lang, bool raw)
         {
             var receiver = FieldValue.Reference(FieldKind.Item, item);
-            foreach (var group in registry.Providers.OfType<ItemGroup>())
+            foreach (var group in registry.Providers.OfType<ItemGroupProvider>())
             {
                 if (!group.Supports(receiver, default)) continue;
                 foreach (var field in group.Fields)

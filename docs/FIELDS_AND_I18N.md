@@ -27,9 +27,15 @@
 
 新增 Provider 时，返回的委托不要捕获 Provider 自身、字段定义、注册表或 AST。强类型扩展点包括 `SupportsReceiver`、`ReadNumber`、`ReadString`、`ReadBool`、`CompileTypedCompare` 和 `CompareReceivers`。可直接返回静态方法组，或仅捕获 TagKey、阈值等必要常量。详见[编译环境的释放](DELEGATE_COMPILER_DESIGN.md#31-编译环境的释放)。
 
+### 物品 Provider 的代码组织
+
+- [FieldRegistryFactory](../src/Storehand.Game/Providers/FieldRegistryFactory.cs) 按顺序注册基础字段、[值目录](../src/Storehand.Game/Providers/DomainCatalogs.cs)、领域计算和 JSON 字段。更改注册顺序可能改变重名字段的选择。
+- [JsonProviderFactory](../src/Storehand.Game/Providers/JsonProviderFactory.cs) 校验配置并创建 JsonItemProvider。它与 C# 领域类共用抽象基类 [ItemGroupProvider](../src/Storehand.Game/Providers/ItemGroupProvider.cs)。领域类分别声明 ProviderId、SupportedTags 和 Fields，按领域放在 `Providers/Domains/`。实现 Provider 的类名以 `Provider` 结尾，工厂类名以 `Factory` 结尾。
+- [LookupMapProvider](../src/Storehand.Core/Fields/LookupMapProvider.cs) 负责键目录、成员检查和动态读取。[TraitEntryProvider](../src/Storehand.Game/Providers/Domains/TraitEntryProvider.cs) 只处理等级，[IngredientEntryProvider](../src/Storehand.Game/Providers/Domains/IngredientEntryProvider.cs) 处理数量和计量单位。两类条目各自定义默认数值。
+
 ## 2. 内置字段清单
 
-物品扩展见 [JSON 配置索引](../mod/config/providers/index.json)与 [C# 领域计算](../src/Storehand.Game/Providers/DomainFields.cs)。225 个 JSON 字段与 19 个 C# 字段使用相同的绑定入口。状态字典不可用或分组不适用时整个字段缺失。适用时，enabled 将禁用或缺少的标记读为 false，其他标量要求标签启用。集合没有成员时返回空集。脚本重载重新读取配置，任一组无效则记录错误并仅保留基础字段。
+物品扩展见 [JSON 配置索引](../mod/config/providers/index.json)与 [C# 领域计算](../src/Storehand.Game/Providers/Domains)。225 个 JSON 字段与 19 个 C# 字段使用相同的绑定入口。状态字典不可用或分组不适用时整个字段缺失。适用时，enabled 将禁用或缺少的标记读为 false，其他标量要求标签启用。集合没有成员时返回空集。脚本重载重新读取配置，任一组无效则记录错误并仅保留基础字段。
 
 配方按材料 ID 合并同单位数量，单位冲突仍可用 has 检查存在性，数量和单位均不可读。植物按已注册的正等级特性查 rank。脚本示例见[物品专属条件](SCRIPT_LANGUAGE.md#物品专属条件)。
 

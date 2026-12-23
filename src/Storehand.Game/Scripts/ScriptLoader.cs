@@ -37,7 +37,7 @@ namespace Storehand.Scripts
 
             try
             {
-                var compiler = new ScriptBinder(registry ?? ProviderRuntime.Build());
+                var compiler = new ScriptBinder(registry ?? FieldRegistryFactory.Build());
                 List<string> names = ScriptStore.ListScriptNames();
                 for (int i = 0; i < names.Count; i++)
                 {

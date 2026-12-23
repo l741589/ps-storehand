@@ -30,7 +30,7 @@ namespace Storehand.Game
                 return item => test(QueryTarget.ForItem(item, 0));
             }
             var samples = new Dictionary<string, int>();
-            foreach (var group in registry.Providers.OfType<ItemGroup>())
+            foreach (var group in registry.Providers.OfType<ItemGroupProvider>())
             {
                 var supports = group.Supports;
                 foreach (var item in items)
@@ -162,12 +162,12 @@ namespace Storehand.Game
                 "fish:stage = Adult or animal:statuses has pregnant end", "english");
             Check("Items18", english.Success, "English provider and catalog binding");
 
-            var isolated = new ProviderRuntime.Snapshot();
+            var isolated = new FieldRegistryFactory.Snapshot();
             isolated.Files.Add("index", "['one','two']");
             isolated.Files.Add("one", "[{'id':'sample','fields':{'ok':{'kind':'int','tag':'A'}}}]");
             isolated.Files.Add("two", "[{'id':'fish','fields':{'weight':{'kind':'int','tag':'B'}}}]");
             string failure = null;
-            var fallback = ProviderRuntime.Build(isolated, error => failure = error.Message);
+            var fallback = FieldRegistryFactory.Build(isolated, error => failure = error.Message);
             Check("Items19", isolated.Rejected && failure != null && failure.Contains("two[0]") &&
                 !fallback.Has(FieldKind.Item, "sample:ok") && fallback.Has(FieldKind.Item, "item:value"),
                 "reject entire conflicting pack");
@@ -186,7 +186,7 @@ namespace Storehand.Game
                 probe.RegisterKind(new ItemFieldProvider());
                 try
                 {
-                    JsonProviders.Load(probe, name => name == "index" ? "['example']" :
+                    JsonProviderFactory.Load(probe, name => name == "index" ? "['example']" :
                         "[{'id':'example','fields':{'bad':" + field + "}}]");
                 }
                 catch (ArgumentException) { invalid++; }
@@ -195,7 +195,7 @@ namespace Storehand.Game
             foreach (string bad in new[] { "[]", "[\"../file\"]", "[\"fish\",\"fish\"]" })
             {
                 bool rejected = false;
-                try { JsonProviders.Load(new FieldRegistry(), _ => bad); }
+                try { JsonProviderFactory.Load(new FieldRegistry(), _ => bad); }
                 catch (ArgumentException) { rejected = true; }
                 Check("Invalid" + bad, rejected, "invalid index");
             }

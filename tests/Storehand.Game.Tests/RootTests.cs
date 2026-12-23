@@ -73,7 +73,7 @@ namespace Storehand.Game
             if (!compiled.Success) Add(suite, No("R07", compiled.Diagnostics[0].Message));
             else
             {
-                var run = new BlockExecutor.TestRunner(selector, new Mover(), ProviderRuntime.Registry).Run(compiled.ValidBlocks()[0]);
+                var run = new BlockExecutor.TestRunner(selector, new Mover(), FieldRegistryFactory.Registry).Run(compiled.ValidBlocks()[0]);
                 Check("R07", run.Stats.SkippedStatements == 1 && run.Stats.Taken == 1 && run.Stats.Failed == 0,
                     run.Stats.Summary + " " + run.Error);
             }
@@ -98,7 +98,7 @@ namespace Storehand.Game
                 var move = compiler.Compile("on test do\n take " + key + " from cassette_player::storage to back\nend", "machine.pssh");
                 var put = compiler.Compile("on test do\n take " + key + " from back\n put to cassette_player\nend", "machine.pssh");
                 if (!move.Success || !put.Success) { Add(suite, No("RM3", "compile")); return; }
-                var executor = new BlockExecutor.TestRunner(selector, mover, ProviderRuntime.Registry);
+                var executor = new BlockExecutor.TestRunner(selector, mover, FieldRegistryFactory.Registry);
                 try
                 {
                     var run = executor.Run(move.ValidBlocks()[0]);

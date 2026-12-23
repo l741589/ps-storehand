@@ -24,8 +24,8 @@ namespace Storehand.Game
             var selector = new Selector();
             selector.RebuildRoots();
             var items = selector.AllLiveItemsGraph(int.MaxValue, int.MaxValue);
-            var oldFields = LegacyProviderRuntime.Registry;
-            var newFields = ProviderRuntime.Registry;
+            var oldFields = LegacyFieldRegistryFactory.Registry;
+            var newFields = FieldRegistryFactory.Registry;
             var oldBinder = new LegacyScriptBinder(oldFields);
             var newBinder = new ScriptBinder(newFields);
             var oldEval = new LegacyCondEvaluator(oldFields);
@@ -125,7 +125,7 @@ namespace Storehand.Game
             bool success;
             if (legacy)
             {
-                var fields = LegacyProviderRuntime.Registry;
+                var fields = LegacyFieldRegistryFactory.Registry;
                 var block = new LegacyScriptBinder(fields).Compile(source, "write.pssh").Blocks[0];
                 var run = new LegacyBlockExecutor(new LegacySelector(), new Mover(), fields) { Observe = observe };
                 var result = run.Run(block, GameEvent.Test);
@@ -134,7 +134,7 @@ namespace Storehand.Game
             }
             else
             {
-                var fields = ProviderRuntime.Registry;
+                var fields = FieldRegistryFactory.Registry;
                 var block = new ScriptBinder(fields).Compile(source, "write.pssh").Blocks[0];
                 var run = new BlockExecutor.TestRunner(new Selector(), new Mover(), fields) { Observe = observe };
                 var result = run.Run(block, GameEvent.Test);

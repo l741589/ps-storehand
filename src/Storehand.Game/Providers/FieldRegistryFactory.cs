@@ -2,7 +2,7 @@ using Storehand.Providers;
 
 namespace Storehand.Game
 {
-    internal static partial class ProviderRuntime
+    internal static partial class FieldRegistryFactory
     {
         // A published generation retains configuration text only. Menu lookups
         // recreate the same definitions without keeping the compiler alive.
@@ -20,9 +20,22 @@ namespace Storehand.Game
             var files = snapshot?.Files;
             try
             {
-                DomainFields.Register(registry);
+                DomainCatalogs.Register(registry);
+                // Registration order breaks ties between applicable bare names.
+                registry.Register(new FishProvider());
+                registry.Register(new WineProvider());
+                registry.Register(new FoodProvider());
+                registry.Register(new ChemProvider());
+                registry.Register(new DocumentProvider());
+                registry.Register(new IngotProvider());
+                registry.RegisterKind(PlantProvider.CreateMapProvider());
+                registry.RegisterKind(RecipeProvider.CreateMapProvider());
+                registry.RegisterKind(new TraitEntryProvider());
+                registry.RegisterKind(new IngredientEntryProvider());
+                registry.Register(new PlantProvider());
+                registry.Register(new RecipeProvider());
                 bool replay = files?.Count > 0;
-                JsonProviders.Load(registry, name =>
+                JsonProviderFactory.Load(registry, name =>
                 {
                     if (replay) return files[name];
                     var text = ModHelper.ReadModFileText("storehand", "config/providers/" + name + ".json");

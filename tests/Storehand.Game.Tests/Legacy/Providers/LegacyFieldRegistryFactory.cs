@@ -2,7 +2,7 @@ using Storehand.Providers;
 
 namespace Storehand.Game
 {
-    internal static class LegacyProviderRuntime
+    internal static class LegacyFieldRegistryFactory
     {
         public static readonly LegacyFieldRegistry Registry = Build();
 

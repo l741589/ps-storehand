@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using Storehand.Core.Fields;
 using Storehand.Core.Lang;
@@ -34,6 +35,15 @@ namespace Storehand.Game
         }
 
         internal static bool Enabled(GameItem item, string key) => Lookup(item, key)?.valueEnabled == true;
+
+        internal static bool Exposed(GameItem item, string id) =>
+            item.itemFeatures?.Any(f => f != null && f.identifier == id && Visible(item, f) && f.IsExposed()) == true;
+
+        internal static int TagCount(GameItem item, string tag)
+        {
+            var state = item.modifiedState ?? item.state;
+            return Enabled(item, tag) ? Math.Min(state.dict.Count, Lookup(item, tag).valueInt) : 0;
+        }
 
         private sealed class TagMapProvider : MapProvider
         {

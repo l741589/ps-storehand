@@ -137,6 +137,30 @@ namespace Storehand.Core.Tests
 
             var cases = new List<TestCase>();
             cases.AddRange(LexTests.Cases());
+            cases.Add(new TestCase
+            {
+                Id = "LookupMap", Description = "绑定时不缓存条目，缺键与零值分开", Input = "map.key",
+                Body = t =>
+                {
+                    var entries = new Dictionary<string, int[]>();
+                    var map = new LookupMapProvider<Dictionary<string, int[]>, int[]>(
+                        "test_map", "test/keys", "test_entry",
+                        (source, key) => source.TryGetValue(key, out var entry) ? entry : null);
+                    var target = FieldValue.Reference(map.Kind, entries);
+                    var read = map.Get("key");
+                    t.Equal("test/keys", map.KeyCatalog, "键目录");
+                    t.Equal("test_entry", read.Kind, "结果类型");
+                    t.Equal(false, map.Has(target, "key"), "缺键");
+                    t.Equal(false, read.Read(target).HasValue, "无条目");
+                    entries["key"] = new[] { 0 };
+                    t.Equal(true, map.Has(target, "key"), "零值键存在");
+                    t.Equal(0, ((int[])read.Read(target).Value.Receiver)[0], "读取零值");
+                    entries["key"] = new[] { 3 };
+                    t.Equal(3, ((int[])read.Read(target).Value.Receiver)[0], "重新读取同一键");
+                    entries.Remove("key");
+                    t.Equal(false, read.Read(target).HasValue, "删除后缺失");
+                }
+            });
             cases.AddRange(ParserTests.Cases());
             cases.AddRange(AliasTests.Cases());
             Storehand.Core.Lang.AliasConfig.Load(new[] {

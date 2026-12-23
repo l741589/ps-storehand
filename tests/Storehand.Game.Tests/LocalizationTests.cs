@@ -13,7 +13,7 @@ namespace Storehand.Game
 {
     internal static partial class SelfTest
     {
-        private sealed class NestedProbe : Provider<string>
+        private sealed class NestedProbeProvider : Provider<string>
         {
             public override string Kind => "test_receiver";
             public override IReadOnlyList<FieldDefinition> Fields { get; } = new[]
@@ -26,7 +26,7 @@ namespace Storehand.Game
 
         }
 
-        private sealed class SortProbe : Provider<GameItem>
+        private sealed class SortProbeProvider : Provider<GameItem>
         {
             private sealed class Counter { public int Value; }
             private readonly Counter counter = new Counter();
@@ -35,7 +35,7 @@ namespace Storehand.Game
             public override string Kind => FieldKind.Item;
             public override IReadOnlyList<FieldDefinition> Fields { get; }
 
-            public SortProbe()
+            public SortProbeProvider()
             {
                 var calls = counter;
                 Fields = new[]
@@ -58,9 +58,9 @@ namespace Storehand.Game
             var suite = new SuiteResult { Name = "localization" };
             try
             {
-                var fields = ProviderRuntime.Build();
-                fields.RegisterKind(new NestedProbe());
-                var probe = new SortProbe();
+                var fields = FieldRegistryFactory.Build();
+                fields.RegisterKind(new NestedProbeProvider());
+                var probe = new SortProbeProvider();
                 fields.Register(probe);
                 var binder = new ScriptBinder(fields);
                 var selector = new Selector();

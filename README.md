@@ -50,9 +50,9 @@ UnityEngine / Assembly-CSharp（游戏程序集）
 ```text
 ps-storage-task/
 ├─ src/Storehand.Core/   纯 .NET 语言层
-├─ src/Storehand.Game/   游戏侧运行时、选择器、provider、菜单、自检/图导出
+├─ src/Storehand.Game/   游戏侧运行时、选择器、provider、菜单、图导出
 ├─ tests/Storehand.Core.Tests/  脱离游戏的 Core 单测
-├─ tests/Storehand.Game.Tests/  开发版游戏内对拍与生命周期测试
+├─ tests/Storehand.Game.Tests/  开发版游戏内自检、测试夹具、对拍与生命周期测试
 ├─ mod/                  发布/开发 manifest 模板、config（场景、根/事件别名、i18n）、dev 示例夹具
 ├─ docs/                 现行文档；docs/归档/ 为原样保存的历史资料
 ├─ tools/                构建/部署/循环、反编译与 IL 扫描、roottree、译名探测脚本
@@ -63,7 +63,7 @@ ps-storage-task/
 | 目录 | 负责什么 |
 |---|---|
 | `src/Storehand.Core` | `Lang/` 解析/编译/事件表/别名、`Fields/` 字段定义与值模型、`Select/` 名称规格。只依赖 BCL，不引用 Unity/游戏类型。 |
-| `src/Storehand.Game` | `StorehandMod`/`StorehandDriver` 生命周期、`Events/` 事件桥、`Scripts/` 运行时/存储/本地化绑定、`Exec/` 条件与块执行、`Select/` 根表与选择/Mover、`Providers/` 内置字段、`Menu/` 原生 CustomUI 脚本管理器与插入物品、`SelfTest`/`GraphDump` 等 dev 功能。 |
+| `src/Storehand.Game` | `StorehandMod`/`StorehandDriver` 生命周期、`Events/` 事件桥、`Scripts/` 运行时/存储/本地化绑定、`Exec/` 条件与块执行、`Select/` 根表与选择/Mover、`Providers/` 内置字段、`Menu/` 原生 CustomUI 脚本管理器与插入物品、`GraphDump` 等 dev 功能。 |
 | `tests` | Core 单测可独立运行。游戏内测试随开发版编译，包含旧执行器对拍和委托生命周期检查，见[测试记录](docs/TESTING.md)。 |
 | `mod` | `manifest.xml`（玩家版，空能力）与 `manifest.dev.xml`（`files` 能力，自检/图导出）；`config/scenes.json`、`config/aliases/aliases.properties`、`config/i18n/*`；`scripts/*.pssh` 仅是 dev 夹具。 |
 | `docs` | 见下一节。改行为前先查现行事实来源；归档只读。 |

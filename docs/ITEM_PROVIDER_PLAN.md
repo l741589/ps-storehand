@@ -1,12 +1,12 @@
-# 库存调查与物品 Provider 规划（未实现）
+# 库存调查与物品 Provider 实施范围
 
 逐字段的游戏本地化 key、中文短名、值目录及计算逻辑见[字段译名与计算规则](ITEM_FIELD_I18N.md)。下表是分组摘要，计算以逐字段表为准。
 
 游戏 1.0.1.5，第 122 天。通过 PS Bridge Lite 对 roottree 的 12 个根递归分页 query_items，再逐件 get_item_details 读取标签。按实例编号去重后 1,694 件，247 个 itemId。inv 1,589、doc 63、vending_machine 29、showcase 7、trash 3、vending_fountain 2、back 1，其余根为空。计数是实例数，鱼群内部数量另计。不同标签可重叠。这是当前库存快照，不能穷举游戏资产。
 
-建议分 6 类，新增 21 个 Item 作用域命名空间，扩展 item。同一命名空间可由多个 JSON 和 C# Provider 分组提供，详见[注册设计草案](JSON_PROVIDER_DESIGN.md)。保留 world、inventory、part。下表均为拟议脚本名，花括号表示按列表展开字段。★ 为从原生方法、组合或换算获得，需验证语义。其余来自实例标签，仍需核对值槽、单位、枚举和可见性。优先级按分拣收益和样本覆盖建议。
+共分 6 类，新增 21 个 Item 作用域命名空间，扩展 item。同一命名空间可由多个 JSON 和 C# Provider 分组提供，详见[注册设计草案](JSON_PROVIDER_DESIGN.md)。保留 world、inventory、part。下表是库存调查时的分组，当前脚本名见逐字段表，花括号表示按列表展开字段。★ 为从原生方法、组合或换算获得，需验证语义。其余来自实例标签，仍需核对值槽、单位、枚举和可见性。优先级按分拣收益和样本覆盖建议。
 
-拟议 Percent 字段同时接受绝对量和百分比比较，合并原先单列的进度百分比与能量百分比。具体配对及适用条件见[配置草案](JSON_PROVIDER_DESIGN.md)。
+Percent 字段同时接受绝对量和百分比比较，合并原先单列的进度百分比与能量百分比。具体配对及适用条件见[配置草案](JSON_PROVIDER_DESIGN.md)。
 
 ## 1. 模组与设备
 
@@ -83,5 +83,5 @@ traits 从 PlantGeneticsHelper.GetTraits 收集已注册且等级为正的特性
 
 1. P0 先做 module、animal、fish、berry、wine、gun。字段归属按标签能力组合，同一物品允许多个 Provider。复用 item:type、tag、feature，避免把所有标签都再包装为布尔字段。
 2. 优先读取有效实例状态。区分标签启用位和实际 bool 值。先判断物品适用性，再解释可选状态缺失是否代表 false。无关物品、缺失数值、隐藏属性均读取失败。保留合法的 0。Percent 分母非正时保留原量，比例不可用。
-3. 数值支持排序，百分比按 100 × 当前量 / 总量计算，允许超出 100%，Set 做成员匹配，Map 另可按键读取。枚举保留原生 ID 并建值目录与中文译名。age、health、species、state 等重名字段用限定名，如 fish:age 与 animal:age，按[拟议规则](JSON_PROVIDER_DESIGN.md)验证裸名选择首个适用者。
+3. 数值支持排序，百分比按 100 × 当前量 / 总量计算，允许超出 100%，Set 做成员匹配，Map 另可按键读取。枚举保留原生 ID 并建值目录与中文译名。age、health、species、state 等重名字段用限定名，如 fish:age 与 animal:age，按[现行规则](JSON_PROVIDER_DESIGN.md)验证裸名选择首个适用者。
 4. 首批回归覆盖节点与普通模组、怀孕与死亡老鼠、受精和未受精卵、鱼苗群、莓与种子、酒瓶与普通酒、枪械当前与基础值。P1 再覆盖空盘、电量零、纯度小数、多材料配方。P2 补金属锭鉴定样本。

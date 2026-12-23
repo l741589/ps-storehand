@@ -320,13 +320,12 @@ namespace Storehand.Game
                 }
             }
 
-            var providers = registry.Providers;
-            Add(suite, providers.Count == 4 && providers[0] is WorldFieldProvider &&
-                providers[1] is ItemFieldProvider && providers[2] is InventoryFieldProvider &&
-                providers[3] is PartFieldProvider && registry.Has(FieldKind.Item, "part:WATER")
+            Add(suite, registry.Has(FieldKind.World, "world:day") && registry.Has(FieldKind.Item, "item:value") &&
+                registry.Has(FieldKind.Inventory, "inventory:free") && registry.Has(FieldKind.Item, "part:WATER") &&
+                registry.Has(FieldKind.Item, "animal:statuses") && registry.Has(FieldKind.Item, "recipe:ingredients")
                 ? Ok("F13", "World / Item / Inventory / Part") : No("F13", "内置字段提供器注册异常"));
 
-            // F11 registry conflict: reject ambiguous bare keys
+            // F11 direct registry lookup has no compiled dispatch plan.
             {
                 var probeRegistry = new FieldRegistry();
                 probeRegistry.RegisterKind(new WorldFieldProvider());
@@ -342,7 +341,7 @@ namespace Storehand.Game
                 bool ok = probeRegistry.TryGet(in ctx, "day", out day);
                 bool qualified = probeRegistry.TryGet(in ctx, "other:day", out var other) && other.NumberValue.Integer == 999;
                 Add(suite, !ok && rejected && qualified && probeRegistry.Matches(FieldKind.World, "day").Count == 2
-                    ? Ok("F11", "同名字段需限定: day=" + day.NumberValue.Integer)
+                    ? Ok("F11", "原始索引保留两个候选: day=" + day.NumberValue.Integer)
                     : No("F11", "注册冲突处理异常: day=" + day.NumberValue.Integer));
             }
 

@@ -13,24 +13,7 @@ namespace Storehand.Game
 {
     internal sealed partial class BlockExecutor
     {
-#if STOREHAND_DEV_BUILD
-        internal sealed class TestRunner
-        {
-            private readonly BlockExecutor runtime;
-            private readonly Compiler compiler;
-
-            internal TestRunner(Selector selector, Mover mover, FieldRegistry registry)
-            {
-                runtime = new BlockExecutor(selector, mover);
-                compiler = new Compiler(registry);
-            }
-
-            internal Action<GameItem, int> Observe { set => runtime.Observe = value; }
-            public RunResult Run(Block block, GameEvent evt = null) => runtime.Run(compiler.Compile(block), evt);
-        }
-#endif
-
-        internal sealed class Compiler
+        internal sealed partial class Compiler
         {
             private readonly FieldRegistry fields;
             private readonly CondEvaluator conditions;
@@ -177,11 +160,6 @@ namespace Storehand.Game
                 throw new InvalidOperationException(statement.Keyword);
             }
 
-#if STOREHAND_DEV_BUILD
-            internal void Sort(ScriptLanguage language, List<GameItem> items, SortKeySpec sort, Dictionary<GameItem, int> depths, PartTotals totals = null)
-                => CompileSort(sort, language)?.Invoke(items, depths, totals);
-#endif
-
             private SortStep CompileSort(SortKeySpec sort, ScriptLanguage language)
             {
                 if (sort == null || !sort.Specified) return null;
@@ -190,9 +168,27 @@ namespace Storehand.Game
                 var definition = fields.Definition(kind, key);
                 if (!fields.Sortable(definition)) throw new InvalidOperationException("Cannot sort by " + key);
                 var compare = ((IOrdered)fields.Kind(definition.Kind)).CompareSame;
-                var catalog = definition.ValueCatalog;
-                bool descending = sort.Descending;
-                var reader = fields.Bind(kind, key);
+                var choices = sort.Alternatives?.Select(a => (a.Receiver,
+                    Applies: fields.Applicable(a.Receiver, a.Key), Reader: fields.Bind(a.Receiver, a.Key),
+                    Catalog: fields.Definition(a.Receiver, a.Key).ValueCatalog)).ToArray();
+                if (choices != null && choices.Any(c => c.Reader.Kind != definition.Kind))
+                {
+                    var conversions = choices.Select(c => c.Reader.Kind).Distinct()
+                        .ToDictionary(k => k, k => fields.Kind(k).AsNumber);
+                    compare = NumericComparison(conversions);
+                }
+                return BuildSort(language, key, kind, fields.Bind(kind, key), choices,
+                    definition.ValueCatalog, sort.Descending, compare);
+            }
+
+            private static Comparison<FieldValue> NumericComparison(Dictionary<string, Func<FieldValue, Number?>> conversions)
+                => (a, b) => conversions[a.Kind](a).Value.CompareTo(conversions[b.Kind](b).Value);
+
+            private static SortStep BuildSort(ScriptLanguage language, string key, string kind, BoundMember reader,
+                (string Receiver, Func<QueryTarget, bool> Applies, BoundMember Reader, string Catalog)[] choices,
+                string catalog, bool descending, Comparison<FieldValue> compare)
+            {
+                bool inventory = kind == FieldKind.Inventory || choices?.Any(c => c.Receiver == FieldKind.Inventory) == true;
                 return (items, depths, totals) =>
                 {
                     var values = new Dictionary<GameItem, FieldValue>();
@@ -203,15 +199,31 @@ namespace Storehand.Game
                         order[item] = i;
                         int depth = 0;
                         depths?.TryGetValue(item, out depth);
-                        var ctx = kind == FieldKind.Inventory ? QueryTarget.ForItem(item, depth, null, totals)
+                        var ctx = inventory ? QueryTarget.ForItem(item, depth, null, totals)
                             : QueryTarget.ForSelection(item, null, depth, null, totals);
-                        if (!ctx.TryResolve(kind, out var receiver) || !(reader.Read(receiver, ctx.Context) is FieldValue value)) continue;
+                        var selected = reader;
+                        var source = kind;
+                        var labels = catalog;
+                        if (choices != null)
+                        {
+                            selected = null;
+                            foreach (var choice in choices)
+                            {
+                                if (!choice.Applies(ctx)) continue;
+                                selected = choice.Reader;
+                                source = choice.Receiver;
+                                labels = choice.Catalog;
+                                break;
+                            }
+                        }
+                        if (selected == null || !ctx.TryResolve(source, out var receiver) ||
+                            !(selected.Read(receiver, ctx.Context) is FieldValue value)) continue;
                         if (language != null && value.Kind == FieldKind.String)
                         {
                             if ((key == "name" || key == "item:name") && !GeneralHelper.HasCustomName(item))
                                 value = FieldValue.String(language.Display("item", item.identifier));
-                            else if (catalog != null)
-                                value = FieldValue.String(language.Display(catalog, (string)value.Receiver));
+                            else if (labels != null)
+                                value = FieldValue.String(language.Display(labels, (string)value.Receiver));
                         }
                         values[item] = value;
                     }
@@ -279,26 +291,6 @@ namespace Storehand.Game
                 From = source.FromMemory ? MemorySource : Addresses(source.From)
             };
 
-#if STOREHAND_DEV_BUILD
-            internal bool ProbeMemory(BlockExecutor runtime, GameItem item, ItemRef reference)
-            {
-                var ctx = new Context(runtime, null);
-                ctx.Memory.Add(item);
-                return runtime.Collect(MemorySource, Selection(reference.What), Filter(reference.Where), ctx).Contains(item);
-            }
-
-            internal int ProbeScope(BlockExecutor runtime, Addr address)
-            {
-                var ctx = new Context(runtime, null);
-                return runtime.Expand(new[] { Address(address) }, runtime.Scope(ctx), ctx).SelectMany(h => h.Spaces).Distinct().Count();
-            }
-
-            internal bool ProbePanel(BlockExecutor runtime, GameItem item, Selector.Panel panel, NameSpec path)
-            {
-                var hit = new Hit { Item = item, Panel = panel, Spaces = panel?.Spaces ?? Selector.PanesOf(item, null) };
-                return runtime.SelectPanels(hit, Path(path), new Context(runtime, null)).Any();
-            }
-#endif
         }
     }
 }

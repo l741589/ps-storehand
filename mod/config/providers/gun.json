@@ -1,0 +1,78 @@
+[
+  {
+    "id": "gun",
+    "supports": [
+      "ADV_GUN_TAG"
+    ],
+    "fields": {
+      "caliber": {
+        "kind": "int",
+        "tag": "GUN_CALIBER_TAG"
+      },
+      "gun_size": {
+        "kind": "int",
+        "tag": "GUN_SIZE_TAG"
+      },
+      "suppressed": {
+        "kind": "int",
+        "tag": "GUN_SUPPRESSED_TAG"
+      },
+      "accuracy": {
+        "kind": "int",
+        "tag": "GUN_CURRENT_ACCURACY_TAG"
+      },
+      "base_accuracy": {
+        "kind": "int",
+        "tag": "GUN_ACCURACY_TAG"
+      },
+      "ergonomics": {
+        "kind": "int",
+        "tag": "GUN_CURRENT_ERGONOMICS_TAG"
+      },
+      "base_ergonomics": {
+        "kind": "int",
+        "tag": "GUN_ERGONOMICS_TAG"
+      },
+      "firepower": {
+        "kind": "int",
+        "tag": "GUN_CURRENT_FIREPOWER_TAG"
+      },
+      "base_firepower": {
+        "kind": "int",
+        "tag": "GUN_FIREPOWER_TAG"
+      },
+      "recoil": {
+        "kind": "int",
+        "tag": "GUN_CURRENT_RECOIL_TAG"
+      },
+      "base_recoil": {
+        "kind": "int",
+        "tag": "GUN_RECOIL_TAG"
+      },
+      "reliability": {
+        "kind": "int",
+        "tag": "GUN_CURRENT_RELIABILITY_TAG"
+      },
+      "base_reliability": {
+        "kind": "int",
+        "tag": "GUN_RELIABILITY_TAG"
+      },
+      "repairability": {
+        "kind": "int",
+        "tag": "GUN_CURRENT_REPAIRBILITY_TAG"
+      },
+      "base_repairability": {
+        "kind": "int",
+        "tag": "GUN_REPAIRBILITY_TAG"
+      },
+      "style": {
+        "kind": "int",
+        "tag": "GUN_CURRENT_STYLE_TAG"
+      },
+      "base_style": {
+        "kind": "int",
+        "tag": "GUN_STYLE_TAG"
+      }
+    }
+  }
+]

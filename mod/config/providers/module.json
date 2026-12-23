@@ -1,0 +1,81 @@
+[
+  {
+    "id": "module",
+    "supports": [
+      "MODULE_TAG"
+    ],
+    "fields": {
+      "tier": {
+        "kind": "int",
+        "tag": "MODULE_TIER_INT"
+      },
+      "module_type": {
+        "kind": "string",
+        "tag": "MODULE_TYPE"
+      },
+      "efficiency_pct": {
+        "kind": "int",
+        "tag": "BONUS_PERCENTAGE_EFFICIENCY_INT"
+      },
+      "temp_efficiency_pct": {
+        "kind": "int",
+        "tag": "TEMP_PERCENTAGE_EFFICIENCY_INT"
+      },
+      "learning_max_efficiency": {
+        "kind": "int",
+        "tag": "LEARNING_ALGO_MAX_EFFICIENCY_INT"
+      },
+      "performance_pct": {
+        "kind": "int",
+        "tag": "BONUS_PERCENTAGE_PERFORMANCE_INT"
+      },
+      "temp_performance_pct": {
+        "kind": "int",
+        "tag": "TEMP_PERCENTAGE_PERFORMANCE_INT"
+      },
+      "learning_max_performance": {
+        "kind": "int",
+        "tag": "LEARNING_ALGO_MAX_PERFORMANCE_INT"
+      },
+      "quality_pct": {
+        "kind": "int",
+        "tag": "BONUS_PERCENTAGE_QUALITY_INT"
+      },
+      "temp_quality_pct": {
+        "kind": "int",
+        "tag": "TEMP_PERCENTAGE_QUALITY_INT"
+      },
+      "learning_max_quality": {
+        "kind": "int",
+        "tag": "LEARNING_ALGO_MAX_QUALITY_INT"
+      },
+      "effect1": {
+        "kind": "string",
+        "tag": "MODULE_EFFECT1_TAG",
+        "valueCatalog": "module/effect"
+      },
+      "effect2": {
+        "kind": "string",
+        "tag": "MODULE_EFFECT2_TAG",
+        "valueCatalog": "module/effect"
+      },
+      "effects": {
+        "kind": "set",
+        "source": "values",
+        "tags": [
+          "MODULE_EFFECT1_TAG",
+          "MODULE_EFFECT2_TAG"
+        ],
+        "valueCatalog": "module/effect"
+      },
+      "additional_effect": {
+        "kind": "string",
+        "tag": "ADDITIONAL_EFFECT_STRING"
+      },
+      "stuck": {
+        "kind": "enabled",
+        "tag": "MODULE_STUCK_TAG"
+      }
+    }
+  }
+]

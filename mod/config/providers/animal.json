@@ -1,0 +1,265 @@
+[
+  {
+    "id": "animal",
+    "supports": [
+      "ANIMAL_ITEM_TAG"
+    ],
+    "fields": {
+      "species": {
+        "kind": "string",
+        "tag": "ANIMAL_SPECIES_TAG"
+      },
+      "sex": {
+        "kind": "string",
+        "tag": "ANIMAL_SEXE_TAG",
+        "valueCatalog": "animal/sex"
+      },
+      "age": {
+        "kind": "int",
+        "tag": "ANIMAL_AGE_TAG"
+      },
+      "weight": {
+        "kind": "float",
+        "tag": "ANIMAL_WEIGHT_TAG"
+      },
+      "health": {
+        "kind": "percent",
+        "amount": {
+          "kind": "float",
+          "tag": "ANIMAL_HEALTH_TAG"
+        },
+        "total": {
+          "kind": "float",
+          "tag": "ANIMAL_MAX_HEALTH_TAG"
+        }
+      },
+      "max_health": {
+        "kind": "float",
+        "tag": "ANIMAL_MAX_HEALTH_TAG"
+      },
+      "max_health_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_MAX_HEALTH_TAG_ALLELE_A"
+      },
+      "max_health_partner_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_MAX_HEALTH_TAG_PARTNER_ALLELE_A"
+      },
+      "max_health_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_MAX_HEALTH_TAG_ALLELE_B"
+      },
+      "max_health_partner_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_MAX_HEALTH_TAG_PARTNER_ALLELE_B"
+      },
+      "hunger": {
+        "kind": "percent",
+        "amount": {
+          "kind": "float",
+          "tag": "ANIMAL_HUNGER_TAG"
+        },
+        "total": {
+          "kind": "float",
+          "tag": "ANIMAL_MAX_HUNGER_TAG"
+        }
+      },
+      "max_hunger": {
+        "kind": "float",
+        "tag": "ANIMAL_MAX_HUNGER_TAG"
+      },
+      "dead": {
+        "kind": "enabled",
+        "tag": "ANIMAL_IS_DEAD_TAG"
+      },
+      "diseased": {
+        "kind": "enabled",
+        "tag": "ANIMAL_DISEASED_TAG"
+      },
+      "mark": {
+        "kind": "string",
+        "tag": "ANIMAL_MARK_STRING"
+      },
+      "pregnant": {
+        "kind": "enabled",
+        "tag": "ANIMAL_PREGNANT_TAG"
+      },
+      "statuses": {
+        "kind": "set",
+        "source": "enabled",
+        "tags": {
+          "dead": "ANIMAL_IS_DEAD_TAG",
+          "diseased": "ANIMAL_DISEASED_TAG",
+          "pregnant": "ANIMAL_PREGNANT_TAG"
+        },
+        "valueCatalog": "animal/status"
+      },
+      "gestation_period": {
+        "kind": "float",
+        "tag": "ANIMAL_GESTATION_PERIOD_TAG"
+      },
+      "mating_count": {
+        "kind": "percent",
+        "amount": {
+          "kind": "int",
+          "tag": "ANIMAL_CURRENT_MATING_COUNT_TAG"
+        },
+        "total": {
+          "kind": "float",
+          "tag": "ANIMAL_MAX_MATING_COUNT_TAG"
+        }
+      },
+      "max_mating_count": {
+        "kind": "float",
+        "tag": "ANIMAL_MAX_MATING_COUNT_TAG"
+      },
+      "current_fertility": {
+        "kind": "float",
+        "tag": "ANIMAL_CURRENT_FERTILITY_TAG"
+      },
+      "fertility": {
+        "kind": "float",
+        "tag": "ANIMAL_FERTILITY_TAG"
+      },
+      "fertility_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_FERTILITY_TAG_ALLELE_A"
+      },
+      "fertility_partner_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_FERTILITY_TAG_PARTNER_ALLELE_A"
+      },
+      "fertility_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_FERTILITY_TAG_ALLELE_B"
+      },
+      "fertility_partner_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_FERTILITY_TAG_PARTNER_ALLELE_B"
+      },
+      "growth_rate": {
+        "kind": "float",
+        "tag": "ANIMAL_GROWTH_RATE_TAG"
+      },
+      "growth_rate_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_GROWTH_RATE_TAG_ALLELE_A"
+      },
+      "growth_rate_partner_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_GROWTH_RATE_TAG_PARTNER_ALLELE_A"
+      },
+      "growth_rate_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_GROWTH_RATE_TAG_ALLELE_B"
+      },
+      "growth_rate_partner_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_GROWTH_RATE_TAG_PARTNER_ALLELE_B"
+      },
+      "hunger_rate": {
+        "kind": "float",
+        "tag": "ANIMAL_HUNGER_RATE_TAG"
+      },
+      "hunger_rate_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_HUNGER_RATE_TAG_ALLELE_A"
+      },
+      "hunger_rate_partner_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_HUNGER_RATE_TAG_PARTNER_ALLELE_A"
+      },
+      "hunger_rate_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_HUNGER_RATE_TAG_ALLELE_B"
+      },
+      "hunger_rate_partner_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_HUNGER_RATE_TAG_PARTNER_ALLELE_B"
+      },
+      "immunity": {
+        "kind": "float",
+        "tag": "ANIMAL_IMMUNITY_TAG"
+      },
+      "immunity_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_IMMUNITY_TAG_ALLELE_A"
+      },
+      "immunity_partner_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_IMMUNITY_TAG_PARTNER_ALLELE_A"
+      },
+      "immunity_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_IMMUNITY_TAG_ALLELE_B"
+      },
+      "immunity_partner_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_IMMUNITY_TAG_PARTNER_ALLELE_B"
+      },
+      "litter_size": {
+        "kind": "float",
+        "tag": "ANIMAL_LITTER_SIZE_TAG"
+      },
+      "litter_size_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_LITTER_SIZE_TAG_ALLELE_A"
+      },
+      "litter_size_partner_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_LITTER_SIZE_TAG_PARTNER_ALLELE_A"
+      },
+      "litter_size_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_LITTER_SIZE_TAG_ALLELE_B"
+      },
+      "litter_size_partner_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_LITTER_SIZE_TAG_PARTNER_ALLELE_B"
+      },
+      "litter_variance": {
+        "kind": "float",
+        "tag": "ANIMAL_LITTER_SIZE_VARIANCE_TAG"
+      },
+      "longevity": {
+        "kind": "float",
+        "tag": "ANIMAL_LONGEVITY_TAG"
+      },
+      "longevity_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_LONGEVITY_TAG_ALLELE_A"
+      },
+      "longevity_partner_allele_a": {
+        "kind": "float",
+        "tag": "ANIMAL_LONGEVITY_TAG_PARTNER_ALLELE_A"
+      },
+      "longevity_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_LONGEVITY_TAG_ALLELE_B"
+      },
+      "longevity_partner_allele_b": {
+        "kind": "float",
+        "tag": "ANIMAL_LONGEVITY_TAG_PARTNER_ALLELE_B"
+      }
+    }
+  },
+  {
+    "id": "animal",
+    "supports": [
+      "ANIMAL_PREGNANT_TAG"
+    ],
+    "fields": {
+      "pregnancy_progress": {
+        "kind": "percent",
+        "amount": {
+          "kind": "float",
+          "tag": "ANIMAL_PREGNANT_PROGRESS_TAG"
+        },
+        "total": {
+          "kind": "float",
+          "tag": "ANIMAL_GESTATION_PERIOD_TAG"
+        }
+      }
+    }
+  }
+]

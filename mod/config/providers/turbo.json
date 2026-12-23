@@ -1,0 +1,31 @@
+[
+  {
+    "id": "turbo",
+    "supports": [
+      "TURBO_BOOST_ADV",
+      "TURBO_BOOST_HYPERTECH"
+    ],
+    "fields": {
+      "charge": {
+        "kind": "int",
+        "tag": "CURRENT_CHARGE_TAG"
+      },
+      "ready": {
+        "kind": "enabled",
+        "tag": "TURBO_READY_TAG"
+      }
+    }
+  },
+  {
+    "id": "turbo",
+    "supports": [
+      "TURBO_BOOST_HYPERTECH"
+    ],
+    "fields": {
+      "charge_rate": {
+        "kind": "int",
+        "tag": "HYPERTECH_CHARGE_RATE_TAG"
+      }
+    }
+  }
+]

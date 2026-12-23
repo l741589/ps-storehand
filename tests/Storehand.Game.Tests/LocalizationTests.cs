@@ -58,10 +58,7 @@ namespace Storehand.Game
             var suite = new SuiteResult { Name = "localization" };
             try
             {
-                var fields = new FieldRegistry();
-                foreach (var provider in ProviderRuntime.Registry.Providers)
-                    if (provider is PartFieldProvider) fields.Register(provider);
-                    else fields.RegisterKind(provider);
+                var fields = ProviderRuntime.Build();
                 fields.RegisterKind(new NestedProbe());
                 var probe = new SortProbe();
                 fields.Register(probe);
@@ -84,6 +81,7 @@ namespace Storehand.Game
                 Verify("L15", liquidSort.Sort.Path == "liquid" &&
                     ((CondCompare)liquidSort.Source.Where).Path.Name == "capacity", "item liquid field translations");
                 var dry = items.First(i => !i.IsTag("LIQUID_CONTAINER_TAG"));
+                CheckItemGroups(fields, items.ToList(), suite);
                 var shortCircuit = evaluator.Compile(Query("size < 0 and probe:rank > 0"));
                 var shortOr = evaluator.Compile(Query("size >= 0 or probe:rank > 0"));
                 var dryTarget = QueryTarget.ForItem(dry, 0);
@@ -112,10 +110,10 @@ namespace Storehand.Game
                     "custom receiver, context propagation and Supports");
                 Verify("World01", evaluator.EvalItem(Query("day >= 0 and world:天数 >= 0"), dry) &&
                     !Compile("zh", "* where value.day >= 0").Success, "world available only at root");
-                Verify("World04", !Compile("zh", "* where cash >= 0").Success &&
-                    !Compile("zh", "max by cash *").Success &&
+                Verify("World04", Compile("zh", "* where cash >= 0").Success &&
+                    Compile("zh", "max by cash *").Success &&
                     Compile("zh", "* where world:cash >= 0 and probe:cash >= 0").Success,
-                    "cross-kind collision requires a namespace");
+                    "cross-kind dispatch in registration order");
                 var worldSort = TakeFrom(Compile("zh", "max by world:day *")).Sort;
                 var sorted = items.Take(3).ToList();
                 var initial = sorted.ToArray();

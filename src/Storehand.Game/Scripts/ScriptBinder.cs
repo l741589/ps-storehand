@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using Storehand.Core.Fields;
 using Storehand.Core.Lang;
@@ -95,8 +96,10 @@ namespace Storehand.Scripts
             }
         }
 
-        private string ResolveKey(string key, string providerId, bool world, int line, int column, out string kind)
+        private string ResolveKey(string key, string providerId, bool world, int line, int column, out string kind,
+            out (string Receiver, string Key)[] alternatives)
         {
+            alternatives = null;
             kind = null;
             string qualified = providerId == null ? key : providerId + ":" + key;
             var matches = new List<string>();
@@ -111,6 +114,13 @@ namespace Storehand.Scripts
                     matches.AddRange(names);
                 }
                 if (matches.Count > before) kind = candidate;
+            }
+            if (matches.Count > 1 && providerId == null &&
+                matches.Select(k => k.Split(':')[0]).Distinct().Count() == matches.Count)
+            {
+                alternatives = fields.Ordered(matches);
+                kind = alternatives[0].Receiver;
+                return alternatives[0].Key;
             }
             if (matches.Count > 1)
             {
@@ -131,14 +141,36 @@ namespace Storehand.Scripts
             string key = parts[parts.Length - 1];
             if (key.Equals("basevalue", StringComparison.OrdinalIgnoreCase)) key = "base_value";
             string providerId = parts.Length == 2 ? parts[0] : null;
-            string resolved = ResolveKey(key, providerId, false, sort.Line, sort.Column, out var kind);
+            string resolved = ResolveKey(key, providerId, false, sort.Line, sort.Column, out var kind, out sort.Alternatives);
             if (resolved == null) return;
             if (!fields.Has(kind, resolved))
-                resolved = ResolveKey(key.ToLowerInvariant(), providerId, false, sort.Line, sort.Column, out kind);
+                resolved = ResolveKey(key.ToLowerInvariant(), providerId, false, sort.Line, sort.Column, out kind, out sort.Alternatives);
             if (resolved == null) return;
-            if (!fields.Sortable(fields.Definition(kind, resolved)))
+            if (!fields.Sortable(fields.Definition(kind, resolved)) ||
+                sort.Alternatives != null && !CompatibleSort(sort.Alternatives))
                 file.Diagnostics.Add(Diagnostic.Error(file.Path, sort.Line, sort.Column, "compile.unsortable", sort.Path));
             else { sort.Path = resolved; sort.BoundKind = kind; }
+        }
+
+        private bool CompatibleSort((string Receiver, string Key)[] keys)
+        {
+            var defs = keys.Select(k => fields.Definition(k.Receiver, k.Key)).ToArray();
+            return defs.All(fields.Sortable) && (defs.All(d => d.Kind == defs[0].Kind) ||
+                defs.All(d => fields.Kind(d.Kind).AsNumber != null));
+        }
+
+        private static Cond Qualified(Cond cond, FieldPath original, string key)
+        {
+            var parts = key.Split(':');
+            var path = new FieldPath { Namespace = parts[0], Name = parts[1],
+                Line = original.Line, Column = original.Column };
+            path.Segments.AddRange(original.Segments);
+            if (cond is CondCompare c) return new CondCompare { Path = path, Op = c.Op,
+                Value = c.Value?.Copy(), ImplicitTrue = c.ImplicitTrue };
+            if (cond is CondIn i) return new CondIn { Path = path, Mode = i.Mode,
+                Values = i.Values.Select(v => v.Copy()).ToArray() };
+            if (cond is CondLike l) return new CondLike { Path = path, Pattern = l.Pattern };
+            return new CondRegexp { Path = path, Pattern = ((CondRegexp)cond).Pattern };
         }
 
         private void Condition(Cond cond, bool world = false)
@@ -162,7 +194,17 @@ namespace Storehand.Scripts
             }
             else
             {
-                var key = ResolveKey(path.Name, path.Namespace, world, path.Line, path.Column, out var scope);
+                var key = ResolveKey(path.Name, path.Namespace, world, path.Line, path.Column, out var scope, out var alternatives);
+                if (alternatives != null)
+                {
+                    cond.Alternatives = alternatives.Select(a =>
+                    {
+                        var test = Qualified(cond, path, a.Key);
+                        Condition(test, world);
+                        return (a.Receiver, a.Key, test);
+                    }).ToArray();
+                    return;
+                }
                 if (key == null) return;
                 if (!fields.Has(scope, key))
                 {

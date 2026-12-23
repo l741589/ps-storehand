@@ -114,6 +114,7 @@ namespace Storehand.Core.Lang
     /// <summary>`max|min by key`; key is a provider path (spec 7.1).</summary>
     public sealed class SortKeySpec
     {
+        public (string Receiver, string Key)[] Alternatives;
         public string Path;
         public string BoundKind;
         public bool Descending;

@@ -121,6 +121,7 @@ namespace Storehand.Core.Lang
     /// <summary>A literal value in a condition (spec section 4.4 `value`).</summary>
     public sealed class ValueLiteral
     {
+        public ValueLiteral Copy() => (ValueLiteral)MemberwiseClone();
         public ValueKind Kind;
         /// <summary>String value, identifier name or the raw number text.</summary>
         public string Text;
@@ -246,6 +247,7 @@ namespace Storehand.Core.Lang
 
     public abstract class Cond
     {
+        public (string Receiver, string Key, Cond Test)[] Alternatives;
         public int Line;
         public int Column;
     }

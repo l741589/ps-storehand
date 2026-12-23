@@ -1,0 +1,51 @@
+[
+  {
+    "id": "item",
+    "fields": {
+      "bought_price": {
+        "kind": "int",
+        "tag": "BOUGHT_PRICE_TAG"
+      },
+      "stolen_value": {
+        "kind": "int",
+        "tag": "STOLEN_VALUE_INT"
+      },
+      "manufacturer": {
+        "kind": "string",
+        "tag": "manufacturer"
+      },
+      "pinned": {
+        "kind": "enabled",
+        "tag": "PINNED_TAG"
+      },
+      "custom_named": {
+        "kind": "enabled",
+        "tag": "CUSTOM_NAME_TAG"
+      },
+      "hidden": {
+        "kind": "enabled",
+        "tag": "ITEM_HIDDEN_TAG"
+      },
+      "not_for_resale": {
+        "kind": "enabled",
+        "tag": "NOT_FOR_RESALE"
+      },
+      "toggle_on": {
+        "kind": "enabled",
+        "tag": "IS_ITEM_TOGGLE_ON_TAG"
+      },
+      "lock_id": {
+        "kind": "string",
+        "tag": "LOCK_ID"
+      },
+      "lock_status": {
+        "kind": "bool",
+        "tag": "LOCK_STATUS"
+      },
+      "scanned": {
+        "kind": "enabled",
+        "tag": "LOOT_CRATE_SCANNED_TAG"
+      }
+    }
+  }
+]

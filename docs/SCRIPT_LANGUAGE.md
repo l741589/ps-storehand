@@ -237,7 +237,21 @@ take from back where feature has 破旧
 take from back where feature.破旧.modValue = -75
 ```
 
-可用 `ProviderId:字段` 限定原始键或译名，例如 `world:天数`、`item:value`、`inventory:空余格数`、`part:水`。裸名在当前可用的接收者中必须唯一。读取失败时不切换提供器。排序也可写 `max by item:物品价值`。旧的 `storehand:字段` 不再支持。
+可用 `ProviderId:字段` 限定原始键或译名，例如 `world:天数`、`item:value`、`inventory:空余格数`、`part:水`。跨命名空间的裸名按注册顺序选择当前物品首个适用的提供器。比如 `age >= 2` 对老鼠读取动物年龄，对鱼读取鱼龄。选定后读取失败不切换提供器。排序遵循相同顺序，要求所有候选可排序且同型或都可转为数值。类型不兼容时请指定命名空间。排序也可写 `max by item:物品价值`。旧的 `storehand:字段` 不再支持。
+
+### 物品专属条件
+
+| 条件 | 含义 |
+|---|---|
+| `fish:fertilized = false` | 未受精的鱼卵，排除其他物品 |
+| `animal:statuses has none (死亡, 患病)` | 适用且没有这两种状态 |
+| `module:effects has 优质` | 任一效果槽有该效果 |
+| `power:energy >= 50%` | 储能占比至少一半，分母非正时只可比较原量 |
+| `recipe:ingredients.metal_ingot.count >= 2` | 金属锭需求总量至少为 2，省略 count 结果相同 |
+| `recipe:ingredients.metal_ingot.in_uses = false` | 有该材料且按件计量 |
+| `plant:traits.高产 >= 2` | 特性等级至少为 2，默认成员为 rank |
+
+中文示例需要 zh 语言目录。完整字段和适用范围见[逐字段表](ITEM_FIELD_I18N.md)。排序支持根字段，例如 `max by age`，尚不支持点路径。
 
 ## 6. 事件
 

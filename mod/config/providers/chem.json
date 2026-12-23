@@ -1,0 +1,55 @@
+[
+  {
+    "id": "chem",
+    "supports": [
+      "CHEMICAL_PRODUCT_TAG"
+    ],
+    "fields": {
+      "purity": {
+        "kind": "double",
+        "tag": "CHEMICAL_PRODUCT_PURITY_TAG"
+      }
+    }
+  },
+  {
+    "id": "chem",
+    "fields": {
+      "narcotic_value": {
+        "kind": "int",
+        "tag": "NARCOTIC_VALUE"
+      }
+    }
+  },
+  {
+    "id": "chem",
+    "supports": [
+      "INS_INJECTOR_TAG"
+    ],
+    "fields": {
+      "injector_model": {
+        "kind": "string",
+        "tag": "INJECTOR_MODEL"
+      },
+      "injector_company": {
+        "kind": "string",
+        "tag": "INJECTOR_COMPANY"
+      },
+      "injector_serial": {
+        "kind": "string",
+        "tag": "INJECTOR_SERIAL"
+      },
+      "injector_color": {
+        "kind": "int",
+        "tag": "INJECTOR_COLOR"
+      },
+      "injector_indicator": {
+        "kind": "int",
+        "tag": "INJECTOR_INDICATOR"
+      },
+      "injector_body": {
+        "kind": "int",
+        "tag": "INJECTOR_BODY"
+      }
+    }
+  }
+]

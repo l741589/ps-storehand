@@ -1,0 +1,129 @@
+[
+  {
+    "id": "fish",
+    "supports": [
+      "FISH_ITEM_TAG",
+      "FISH_ROE_TAG",
+      "FISH_FRY_TAG"
+    ],
+    "fields": {
+      "species": {
+        "kind": "string",
+        "tag": "FISH_SPECIES_TAG"
+      },
+      "age": {
+        "kind": "int",
+        "tag": "FISH_AGE_TAG"
+      },
+      "growth_progress": {
+        "kind": "float",
+        "tag": "FISH_GROWTH_PROGRESS_TAG"
+      },
+      "health": {
+        "kind": "float",
+        "tag": "FISH_HEALTH_TAG"
+      },
+      "hunger": {
+        "kind": "float",
+        "tag": "FISH_HUNGER_TAG"
+      }
+    }
+  },
+  {
+    "id": "fish",
+    "supports": [
+      "FISH_ITEM_TAG"
+    ],
+    "fields": {
+      "sex": {
+        "kind": "string",
+        "tag": "FISH_SEX_TAG",
+        "valueCatalog": "animal/sex"
+      },
+      "dead": {
+        "kind": "enabled",
+        "tag": "FISH_IS_DEAD_TAG"
+      },
+      "belly_up": {
+        "kind": "enabled",
+        "tag": "FISH_BELLY_UP_TAG"
+      },
+      "meat_diet": {
+        "kind": "float",
+        "tag": "FISH_MEAT_DIET_TAG"
+      },
+      "industrial_diet": {
+        "kind": "float",
+        "tag": "FISH_INDUSTRIAL_DIET_TAG"
+      },
+      "kcal_eaten": {
+        "kind": "float",
+        "tag": "FISH_KCAL_EATEN_TAG"
+      },
+      "kcal_grown": {
+        "kind": "float",
+        "tag": "FISH_KCAL_GROWN_TAG"
+      },
+      "kcal_industrial": {
+        "kind": "float",
+        "tag": "FISH_KCAL_INDUSTRIAL_TAG"
+      },
+      "kcal_pellet": {
+        "kind": "float",
+        "tag": "FISH_KCAL_PELLET_TAG"
+      },
+      "recent_kcal": {
+        "kind": "float",
+        "tag": "FISH_RECENT_KCAL_TAG"
+      },
+      "recent_industrial": {
+        "kind": "float",
+        "tag": "FISH_RECENT_INDUSTRIAL_TAG"
+      },
+      "recent_meat": {
+        "kind": "float",
+        "tag": "FISH_RECENT_MEAT_TAG"
+      },
+      "carcass_kcal": {
+        "kind": "percent",
+        "amount": {
+          "kind": "int",
+          "tag": "FISH_CARCASS_KCAL_TAG"
+        },
+        "total": {
+          "kind": "int",
+          "tag": "FISH_CARCASS_MAX_KCAL_TAG"
+        }
+      },
+      "carcass_max_kcal": {
+        "kind": "int",
+        "tag": "FISH_CARCASS_MAX_KCAL_TAG"
+      }
+    }
+  },
+  {
+    "id": "fish",
+    "supports": [
+      "FISH_ROE_TAG",
+      "FISH_FRY_TAG"
+    ],
+    "fields": {
+      "group_count": {
+        "kind": "int",
+        "tag": "FISH_GROUP_COUNT_TAG"
+      }
+    }
+  },
+  {
+    "id": "fish",
+    "supports": [
+      "FISH_ROE_TAG"
+    ],
+    "fields": {
+      "fertilized": {
+        "kind": "enabled",
+        "tag": "FISH_FERTILIZED_TAG"
+      }
+    }
+  }
+]

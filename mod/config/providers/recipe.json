@@ -1,0 +1,30 @@
+[
+  {
+    "id": "recipe",
+    "supports": [
+      "PRINTER_CHIP_TAG"
+    ],
+    "fields": {
+      "output_id": {
+        "kind": "string",
+        "tag": "PROGRESS_ITEM_TARGET_ITEM_ID_TAG"
+      },
+      "output_count": {
+        "kind": "int",
+        "tag": "PROGRESS_ITEM_TARGET_ITEM_COUNT_TAG"
+      },
+      "ingredient_kinds": {
+        "kind": "int",
+        "tag": "REQUIRED_ITEM_TYPE_COUNT_TAG"
+      },
+      "required_progress": {
+        "kind": "int",
+        "tag": "PROGRESS_ITEM_TARGET_TAG"
+      },
+      "additional_items": {
+        "kind": "enabled",
+        "tag": "PROGRESS_ITEM_USE_ADDITIONAL_ITEMS"
+      }
+    }
+  }
+]

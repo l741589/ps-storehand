@@ -6,17 +6,17 @@
 > `src/Storehand.Core/{Fields/*,Lang/TranslationIndex,Select/NameSpec}.cs`、`mod/config/i18n/`。
 > 语法见 [SCRIPT_LANGUAGE.md](SCRIPT_LANGUAGE.md)；游戏侧事实见 [GAME_FACTS.md](GAME_FACTS.md)。
 
-> 规划中的物品专属字段见[库存调查与 Provider 规划](ITEM_PROVIDER_PLAN.md)。新增字段尚不能用于脚本。现有及拟议字段的译名依据见[字段译名与计算规则](ITEM_FIELD_I18N.md)。
+> 物品专属字段见[库存调查](ITEM_PROVIDER_PLAN.md)。现有及拟议字段的译名依据见[字段译名与计算规则](ITEM_FIELD_I18N.md)。
 
-> [Provider 重构设计](ITEM_MAP_DESIGN.md) 的基础类型与现有字段已接入。新物品字段和 [JSON Provider](JSON_PROVIDER_DESIGN.md) 仍在规划中。
+> [Provider 重构设计](ITEM_MAP_DESIGN.md) 的基础类型与现有字段已接入。[JSON Provider](JSON_PROVIDER_DESIGN.md) 从 `config/providers/index.json` 按序加载。适用性、标签槽、Set 和 Percent 由配置指定。原生计算与领域 Map 由 C# 提供。
 
 ## 1. 已实现的架构
 
 - 字段的声明、类型与可翻译目录由 provider（或条件求值器直接实现）提供。脚本编译前由 `ScriptBinder` 通过 `FieldRegistry` 校验/绑定字段名、可翻译的值、根/事件别名、栏名等，再交给编译器校验比较符和排序能力。**绑定发生在编译前**，未知字段/不可排序键是加载期错误。`QueryTarget` 持有一个或多个 `FieldValue`，通过 Kind 选择接收者。`FieldContext` 只携带深度、事件和求值缓存。仅有库存的根也能读取库存字段。`tag` / `feature` 的成员查询通过 Kind 绑定成员。事件位置仍读取事件快照，查询深度来自 ItemFieldProvider。
 - 所有类型和字段使用同一基类 `Provider`，由 `Kind` 描述接收者，`ProviderId` 指定命名空间。`Provider<T>` 对引用对象做类型检查，每次读取先检查 `Supports`。静态字段通过 `Field` 创建强类型读取器，注册时直接索引 `FieldDefinition.Reader`。动态成员通过 `Get(key)` 绑定。注册、类型检查和翻译都使用同一份字段定义。`FieldDefinition` 实际属性是 `Reader`、`Key`、`Kind`、`Sortable`、`ValueCatalog`、`Translate`、`LabelTable`、`LabelKey`，没有旧稿中的 `TextRef Label`/来源枚举。Int、String 和具有 Has 的类型可带值目录。`LabelKey` 与 `LabelTable` 必须成对，且 `Translate=false` 时不能指定标签。
-- 同一 ProviderId 可以在同一接收者 Kind 上注册多组字段。完整字段键必须唯一，裸名和同一语言中的译名冲突报 compile.ambiguous_field。用 providerId:原始键消歧。选择器同时检查 Item、Inventory 和 World，跨类型重名也要消歧。读取失败不回退。[按实例选择首个适用者](JSON_PROVIDER_DESIGN.md)是待实现方案。
+- 同一 ProviderId 可以在同一接收者 Kind 上注册多组字段。完整字段键必须唯一，跨命名空间裸名按注册顺序选择当前实例首个适用的 Provider。先匹配接收者和 Supports，选中后读值缺失或比较失败均不回退。同一命名空间内译名重名仍报 compile.ambiguous_field，改用原始键。
 - `RegisterCatalog(providerId, id, keys)` 注册值目录，内部标识为 `providerId/id`。所有配置读取自 Storehand 的 `config/i18n/`，没有外部 MOD 加载入口。
-- 内置字段按作用域注册 **4 个提供器**。World 有 3 个字段，Item 有 20 个基础字段及原生成分字段，Inventory 有 3 个，游戏 1.0.1.5 的成分目录包含 41 项。`event.location` 由条件求值器直接处理。
+- 基础字段由 4 个提供器注册，另有 21 个物品命名空间和 item 扩展。World 有 3 个字段，Item 有 20 个基础字段及原生成分字段，Inventory 有 3 个，游戏 1.0.1.5 的成分目录包含 41 项。`event.location` 由条件求值器直接处理。
 - 液体量和容量由 `ItemFieldProvider` 直接读取，中文译名在 `item.fields.zh.properties`。只有带 `LIQUID_CONTAINER_TAG` 且状态可用的物品支持这两个字段。空液体容器可匹配 `liquid = 0`，普通物品不会匹配。缺少容量标签时 `capacity` 读取失败。
 - Kind 是字符串，`RegisterKind` 注册唯一的主 Provider，负责转换、比较及可选的 `IOrdered`、`IMembership`、`IProjection` 能力。`Register` 在已有 Kind 上扩展字段。点路径先绑定每段读取器，再按实例依次执行。主 Provider 可用 `CompileCompare` 预选比较谓词，返回 null 时由编译器选择通用比较逻辑。tag 和 feature 延迟到终点才展开候选值。
 - FieldDefinition.Sortable 可空，缺省继承结果类型的 CompareSame 能力，false 禁用，true 但无比较器时注册失败。排序支持物品、唯一库存和世界根字段，缺失排后，同值稳定。
@@ -28,6 +28,10 @@
 新增 Provider 时，返回的委托不要捕获 Provider 自身、字段定义、注册表或 AST。强类型扩展点包括 `SupportsReceiver`、`ReadNumber`、`ReadString`、`ReadBool`、`CompileTypedCompare` 和 `CompareReceivers`。可直接返回静态方法组，或仅捕获 TagKey、阈值等必要常量。详见[编译环境的释放](DELEGATE_COMPILER_DESIGN.md#31-编译环境的释放)。
 
 ## 2. 内置字段清单
+
+物品扩展见 [JSON 配置索引](../mod/config/providers/index.json)与 [C# 领域计算](../src/Storehand.Game/Providers/DomainFields.cs)。225 个 JSON 字段与 19 个 C# 字段使用相同的绑定入口。状态字典不可用或分组不适用时整个字段缺失。适用时，enabled 将禁用或缺少的标记读为 false，其他标量要求标签启用。集合没有成员时返回空集。脚本重载重新读取配置，任一组无效则记录错误并仅保留基础字段。
+
+配方按材料 ID 合并同单位数量，单位冲突仍可用 has 检查存在性，数量和单位均不可读。植物按已注册的正等级特性查 rank。脚本示例见[物品专属条件](SCRIPT_LANGUAGE.md#物品专属条件)。
 
 “译名”列是随附 `zh` 资源实际提供的标签；`—` 表示 `Translate=false`，用原始键。`Sortable` 指可作 `max/min by` 的 Item 排序键。
 
@@ -68,7 +72,7 @@
 补充：
 
 - **`category` 属于已移除能力，不再作为现行/待实现字段。** 它不在当前 `BuiltinProviders.cs` 注册表中，旧文引用会加载期报未知字段；分类请用游戏的 `type`。
-- [成分字段](PART_FIELD_DESIGN.md)由最后注册的 `PartFieldProvider` 提供，类型为可排序的 `percent`。使用游戏 `Mechanic` 表的成分译名。裸名冲突时要求限定名，`part:WATER` 或 `part:水` 指定成分。百分比只在分母有效时参与比较，其他标量比较使用含量。
+- [成分字段](PART_FIELD_DESIGN.md)由内置的 `PartFieldProvider` 提供，类型为可排序的 `percent`。使用游戏 `Mechanic` 表的成分译名。可使用限定名固定来源，`part:WATER` 或 `part:水` 指定成分。百分比只在分母有效时参与比较，其他标量比较使用含量。
 - `Item` 的 `type` 是无附加值集合，`feature` 也是集合；两者用 `has`/`has any/all/none`。`feature = 状态` 是允许的简写；`type = …`、`tag = …`、`type in (…)`、`tag in (…)`、`type.X` 都会被加载期拒绝。
 - `tag` 的六字段有效值/多值比较和 `tag.X.valueInt` 等显式属性、`feature.<类别>[.<属性>]` 的可见状态读取由 `ItemQuery`/`CondEvaluator` 实现；语法摘要见 [SCRIPT_LANGUAGE.md §5.1](SCRIPT_LANGUAGE.md#51-typetagfeature-成员)。功能类别/状态可写内部 ID 或译名，属性名固定英文。
 

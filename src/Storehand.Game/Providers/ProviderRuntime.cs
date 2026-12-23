@@ -2,17 +2,45 @@ using Storehand.Providers;
 
 namespace Storehand.Game
 {
-    internal static class ProviderRuntime
+    internal static partial class ProviderRuntime
     {
-#if STOREHAND_DEV_BUILD
-        // Shared fixture for tests that construct a binder and an executor separately.
-        internal static FieldRegistry Registry => Fixture.Instance;
-        private static class Fixture
+        // A published generation retains configuration text only. Menu lookups
+        // recreate the same definitions without keeping the compiler alive.
+        internal sealed class Snapshot
         {
-            internal static readonly FieldRegistry Instance = Build();
+            internal readonly System.Collections.Generic.Dictionary<string, string> Files =
+                new System.Collections.Generic.Dictionary<string, string>();
+            internal bool Rejected;
         }
-#endif
-        internal static FieldRegistry Build()
+
+        internal static FieldRegistry Build(Snapshot snapshot = null, System.Action<System.Exception> report = null)
+        {
+            var registry = Builtins();
+            if (snapshot?.Rejected == true) return registry;
+            var files = snapshot?.Files;
+            try
+            {
+                DomainFields.Register(registry);
+                bool replay = files?.Count > 0;
+                JsonProviders.Load(registry, name =>
+                {
+                    if (replay) return files[name];
+                    var text = ModHelper.ReadModFileText("storehand", "config/providers/" + name + ".json");
+                    files?.Add(name, text);
+                    return text;
+                });
+                return registry;
+            }
+            catch (System.Exception ex)
+            {
+                if (snapshot != null) snapshot.Rejected = true;
+                if (report == null) ShLog.Error("Item providers rejected", ex);
+                else report(ex);
+                return Builtins();
+            }
+        }
+
+        private static FieldRegistry Builtins()
         {
             var registry = new FieldRegistry();
             registry.RegisterKind(new WorldFieldProvider());

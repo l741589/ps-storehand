@@ -11,7 +11,7 @@ namespace Storehand.Scripts
     /// build also seeds missing entries from <c>Mods/Storehand/scripts</c> so existing fixtures
     /// keep working during development (design M16 applies to player builds).
     /// </summary>
-    internal static class ScriptLoader
+    internal static partial class ScriptLoader
     {
         public static string ScriptDir
         {
@@ -61,31 +61,6 @@ namespace Storehand.Scripts
             }
             return results;
         }
-
-#if STOREHAND_DEV_BUILD
-        /// <summary>Dev only: copy fixtures that are missing from the slot (never overwrite).</summary>
-        private static void SeedDevScripts(int slot)
-        {
-            try
-            {
-                string dir = System.IO.Path.Combine(Paths.ModDir, "scripts");
-                if (!System.IO.Directory.Exists(dir)) return;
-                string[] files = System.IO.Directory.GetFiles(dir, "*" + ScriptStore.Extension);
-                for (int i = 0; i < files.Length; i++)
-                {
-                    string name = System.IO.Path.GetFileNameWithoutExtension(files[i]);
-                    if (ScriptStore.Exists(name)) continue;
-                    string text = System.IO.File.ReadAllText(files[i]);
-                    ScriptStore.Write(name, text);
-                    ShLog.Info("[scripts] 已从示例目录播种 " + name + ScriptStore.Extension);
-                }
-            }
-            catch (Exception e)
-            {
-                ShLog.Warn("seed dev scripts: " + e.Message);
-            }
-        }
-#endif
 
         public static List<string> Describe(List<CompileResult> results)
         {

@@ -1,0 +1,23 @@
+[
+  {
+    "id": "dna",
+    "supports": [
+      "DNA_DISK_TAG"
+    ],
+    "fields": {
+      "trait": {
+        "kind": "string",
+        "tag": "DNA_DISK_TRAIT_STRING",
+        "valueCatalog": "plant/trait"
+      },
+      "rank": {
+        "kind": "int",
+        "tag": "DNA_DISK_RANK_INT"
+      },
+      "uses": {
+        "kind": "int",
+        "tag": "DNA_DISK_USES_INT"
+      }
+    }
+  }
+]

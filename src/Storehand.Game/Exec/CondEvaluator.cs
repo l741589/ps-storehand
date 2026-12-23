@@ -13,7 +13,7 @@ namespace Storehand.Game
 {
     internal delegate bool TargetPredicate(QueryTarget target);
 
-    internal sealed class CondEvaluator
+    internal sealed partial class CondEvaluator
     {
         private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
         private readonly FieldRegistry _fields;
@@ -24,48 +24,24 @@ namespace Storehand.Game
         }
 
 
-#if STOREHAND_DEV_BUILD
-        public bool EvalWorld(Cond cond)
-        {
-            return EvalWorld(cond, null);
-        }
-
-        public bool EvalWorld(Cond cond, GameEvent evt)
-        {
-            return Eval(cond, QueryTarget.World(evt));
-        }
-
-        public bool EvalItem(Cond cond, GameItem item)
-        {
-            return EvalItem(cond, item, null);
-        }
-
-        public bool EvalItem(Cond cond, GameItem item, GameEvent evt)
-        {
-            if (item == null) return false;
-            return Eval(cond, QueryTarget.ForItem(item, 0, evt));
-        }
-
-        public bool EvalContainer(Cond cond, GameInventory inventory)
-        {
-            return EvalContainer(cond, inventory, null);
-        }
-
-        public bool EvalContainer(Cond cond, GameInventory inventory, GameEvent evt)
-        {
-            if (inventory == null) return false;
-            GameItem owner = inventory.parent as GameItem;
-            return Eval(cond, QueryTarget.ForSelection(owner, inventory, 0, evt));
-        }
-
-        public bool Eval(Cond cond, in QueryTarget ctx) => Compile(cond)(ctx);
-
-        internal bool MatchValues(Cond cond, IEnumerable<FieldValue> values) => CompileProjection(cond)(values);
-#endif
-
         internal TargetPredicate Compile(Cond cond)
         {
             if (cond == null) return _ => true;
+            if (cond.Alternatives != null)
+            {
+                var choices = new (Func<QueryTarget, bool> Applies, TargetPredicate Test)[cond.Alternatives.Length];
+                for (int i = 0; i < choices.Length; i++)
+                {
+                    var a = cond.Alternatives[i];
+                    choices[i] = (_fields.Applicable(a.Receiver, a.Key), Compile(a.Test));
+                }
+                return target =>
+                {
+                    foreach (var choice in choices)
+                        if (choice.Applies(target)) return choice.Test(target);
+                    return false;
+                };
+            }
             if (cond is CondAnd and)
             {
                 var left = Compile(and.Left);
@@ -133,32 +109,6 @@ namespace Storehand.Game
                 return value;
             };
         }
-
-#if STOREHAND_DEV_BUILD
-        // Isolate the test-only registry lookup from the closure of every bound reader.
-        private Func<QueryTarget, FieldValue?> CompileProbe(string key)
-        {
-            var candidates = new List<(string Kind, BoundMember Reader)>();
-            foreach (var provider in _fields.Kinds)
-            {
-                string kind = provider.Kind;
-                if (_fields.Has(kind, key)) candidates.Add((kind, _fields.Bind(kind, key)));
-            }
-            return target =>
-            {
-                BoundMember reader = null;
-                FieldValue receiver = default;
-                foreach (var candidate in candidates)
-                {
-                    if (!target.TryResolve(candidate.Kind, out var item)) continue;
-                    if (reader != null) return null;
-                    reader = candidate.Reader;
-                    receiver = item;
-                }
-                return reader?.Read(receiver, target.Context);
-            };
-        }
-#endif
 
         private Func<IEnumerable<FieldValue>, bool> CompileProjection(Cond cond)
         {

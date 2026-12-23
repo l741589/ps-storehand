@@ -25,10 +25,6 @@ namespace Storehand.Game
             _mover = mover;
         }
 
-#if STOREHAND_DEV_BUILD
-        internal Action<GameItem, int> Observe;
-#endif
-
         public sealed class RunResult
         {
             public bool Skipped;

@@ -1,0 +1,205 @@
+#if STOREHAND_DEV_BUILD
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using Storehand.Core.Fields;
+using Storehand.Core.Lang;
+using Storehand.Providers;
+using Storehand.Scripts;
+
+namespace Storehand.Game
+{
+    internal static partial class SelfTest
+    {
+        private static void CheckItemGroups(FieldRegistry registry, List<GameItem> items, SuiteResult suite)
+        {
+            void Check(string name, bool result, string detail) =>
+                Add(suite, result ? Ok(name, detail) : No(name, detail));
+
+            var binder = new ScriptBinder(registry);
+            var evaluator = new CondEvaluator(registry);
+            Take Bind(string body)
+            {
+                var script = binder.Compile("-- lang: zh\non test do take " + body + " end", "providers.pssh");
+                if (!script.Success) throw new Exception(body + ": " + string.Join(",", script.Diagnostics));
+                return (Take)script.Blocks[0].Statements[0];
+            }
+            Func<GameItem, bool> Match(string text)
+            {
+                var test = evaluator.Compile(Bind("* where " + text).Source.Where);
+                return item => test(QueryTarget.ForItem(item, 0));
+            }
+            var samples = new Dictionary<string, int>();
+            foreach (var group in registry.Providers.OfType<ItemGroup>())
+            {
+                var supports = group.Supports;
+                foreach (var item in items)
+                {
+                    var v = FieldValue.Reference(FieldKind.Item, item);
+                    if (!supports(v, default)) continue;
+                    foreach (var field in group.Fields)
+                    {
+                        var result = field.Reader.Read(v, default);
+                        if (!result.HasValue) continue;
+                        if (result.Value.Kind != field.Kind) throw new Exception(group.ProviderId + ":" + field.Key);
+                        samples.TryGetValue(group.ProviderId, out int n);
+                        samples[group.ProviderId] = n + 1;
+                    }
+                }
+            }
+            Check("Items01", samples.ContainsKey("module") && samples.ContainsKey("fish"),
+                string.Join(", ", samples.Select(x => x.Key + "=" + x.Value)));
+            var injectors = items.Where(i => i.IsTag("INS_INJECTOR_TAG") && i.itemFeatures != null).ToList();
+            var label = Match("chem:注射器标签 != 2147483647");
+            bool Known(GameItem i) => i.itemFeatures.Any(f => f != null && f.identifier == "CATEGORY_GENUINE_INJECTOR"
+                && ItemQuery.Visible(i, f) && f.IsExposed()) && i.IsTag("INJECTOR_LABEL");
+            Check("InjectorFeatures", injectors.Any(Known) && injectors.Any(i => !Known(i)) &&
+                injectors.All(i => label(i) == Known(i)), "hidden label stays missing even for !=");
+            var age = Match("age >= 0");
+            var animal = Match("animal:年龄 >= 0");
+            var fish = Match("fish:age >= 0");
+            var wine = Match("wine:age >= 0");
+            Check("Items02", items.Any(animal) && items.Any(fish) &&
+                items.All(i => age(i) == (animal(i) || fish(i) || wine(i))), "bare age dispatch");
+            var eggs = Match("fish:fertilized = false");
+            Check("Items03", items.Any(eggs) && items.All(i => eggs(i) ==
+                (i.IsTag("FISH_ROE_TAG") && !i.IsTag("FISH_FERTILIZED_TAG"))), "disabled and missing vs inapplicable");
+            var healthy = Match("animal:statuses has none (死亡, 患病)");
+            Check("Items04", items.Any(healthy) && items.All(i => healthy(i) ==
+                (i.IsTag("ANIMAL_ITEM_TAG") && !i.IsTag("ANIMAL_IS_DEAD_TAG") && !i.IsTag("ANIMAL_DISEASED_TAG"))), "state set");
+            var premium = Match("module:effects has 优质");
+            Check("Items05", items.Any(premium) && items.All(i => premium(i) ==
+                (i.IsTag("MODULE_TAG") && new[] { "MODULE_EFFECT1_TAG", "MODULE_EFFECT2_TAG" }.Any(k =>
+                    i.IsTag(k) && i.ReadTagString(k) == "MODULE_EFFECT_PREMIUM"))), "string slots");
+            var metal = Match("recipe:ingredients.metal_ingot >= 1");
+            var explicitCount = Match("recipe:ingredients.metal_ingot.count >= 1");
+            var has = Match("recipe:ingredients has metal_ingot");
+            Check("Items06", items.Any(metal) && items.All(i => metal(i) == explicitCount(i) && metal(i) == has(i)), "recipe map");
+            var trait = Match("plant:traits.高产 >= 1");
+            var rank = Match("plant:traits.bountiful.rank >= 1");
+            Check("Items07", items.Any(rank) && items.All(i => trait(i) == rank(i)), "plant map");
+            var sorted = items.Where(age).ToList();
+            var order = Bind("max by age *").Sort;
+            long Age(GameItem i) => i.ReadTagInt(i.IsTag("ANIMAL_ITEM_TAG") ? "ANIMAL_AGE_TAG" :
+                i.IsTag("WINE_CONTAINER_TAG") ? "AGE_INT" : "FISH_AGE_TAG");
+            var expected = sorted.OrderByDescending(Age).ToArray();
+            new BlockExecutor.Compiler(registry).Sort(null, sorted, order, null);
+            Check("Items08", sorted.Count > 1 && order.Alternatives?.Length == 3 && sorted.SequenceEqual(expected), "bare sort");
+            var lang = binder.Compile("-- lang: zh\non test do forget end", "menu").Blocks[0].Language;
+            var sample = items.First(premium);
+            var options = Menu.ScriptMenuWindow.DomainOptions(sample, registry, lang, false).ToList();
+            Check("Items09", options.Count > 0 && options.All(o => Match(o)(sample)), "menu round trip");
+            var qualifiedFish = items.First(fish);
+            var dict = (qualifiedFish.modifiedState ?? qualifiedFish.state).dict;
+            var snapshot = new Dictionary<string, TagState>(dict);
+            try
+            {
+                // Replace references only, never mutate existing tag records.
+                void Put(string key, TagState tag) => dict[key] = tag;
+                void Flag(string key) => Put(key, new TagState(key).Enable());
+                void Int(string key, int n) => Put(key, new TagState(key).Enable().SetInt(n));
+                void Str(string key, string s) => Put(key, new TagState(key).Enable().SetString(s));
+                Flag("ANIMAL_ITEM_TAG");
+                Int("ANIMAL_AGE_TAG", 31);
+                Int("FISH_AGE_TAG", 17);
+                Check("Items10", Match("age = 31")(qualifiedFish) && !Match("age = 17")(qualifiedFish)
+                    && Match("fish:age = 17")(qualifiedFish), "first applicable group");
+                dict.Remove("ANIMAL_AGE_TAG");
+                Check("Items11", !Match("age != 0")(qualifiedFish), "missing first value never falls through");
+                Flag("PRINTER_CHIP_TAG");
+                Flag("PROGRESS_ITEM_USE_ADDITIONAL_ITEMS");
+                Int("REQUIRED_ITEM_TYPE_COUNT_TAG", 2);
+                Str("REQUIRED_ITEM_ID_0", "metal_ingot");
+                Str("REQUIRED_ITEM_ID_1", "metal_ingot");
+                Int("REQUIRED_ITEM_COUNT_0", 2);
+                Int("REQUIRED_ITEM_COUNT_1", 3);
+                dict.Remove("REQUIRED_ITEM_IN_USES_0");
+                dict.Remove("REQUIRED_ITEM_IN_USES_1");
+                var units = Match("recipe:ingredients.metal_ingot.in_uses = false");
+                Check("Items12", Match("recipe:ingredients.metal_ingot = 5")(qualifiedFish)
+                    && units(qualifiedFish), "sum same unit");
+                Int("REQUIRED_ITEM_COUNT_0", int.MaxValue);
+                Check("Items13", has(qualifiedFish) && !metal(qualifiedFish) && units(qualifiedFish), "count overflow");
+                Flag("REQUIRED_ITEM_IN_USES_1");
+                Check("Items14", has(qualifiedFish) && !metal(qualifiedFish) && !units(qualifiedFish), "mixed units");
+                Flag("power_source_item");
+                Int("power_source_item_energy", 40);
+                Int("power_source_item_max_energy", 0);
+                Check("Items15", Match("power:energy = 40")(qualifiedFish)
+                    && !Match("power:energy != 50%")(qualifiedFish), "zero total");
+                Flag("WEAPON_MOD_TAG");
+                Flag("MOD_RAIL_TAG");
+                Flag("MOD_MAGAZINE_TAG");
+                Flag("MOD_SUPPRESSOR_TAG");
+                Check("Items16", Match("gunmod:slot has all (导轨, 弹匣)")(qualifiedFish)
+                    && !Match("gunmod:slot has MOD_SUPPRESSOR_TAG")(qualifiedFish), "allowlisted slots");
+                Flag("MODULE_TAG");
+                Str("MODULE_EFFECT1_TAG", "MODULE_EFFECT_PREMIUM");
+                Str("MODULE_EFFECT2_TAG", "MODULE_EFFECT_PREMIUM");
+                var target = QueryTarget.ForItem(qualifiedFish, 0);
+                Check("Items17", registry.TryGet(target, "module:effects", out var effects)
+                    && ((IReadOnlyCollection<string>)effects.Receiver).Count == 1, "deduplicate slots");
+            }
+            finally
+            {
+                dict.Clear();
+                foreach (var pair in snapshot) dict.Add(pair.Key, pair.Value);
+            }
+
+            var guns = items.Where(i => i.IsTag("ADV_GUN_TAG")).ToList();
+            Check("GunValues", guns.Count > 0 && guns.All(i =>
+                Match("gun:accuracy = " + i.ReadTagInt("GUN_CURRENT_ACCURACY_TAG"))(i) &&
+                Match("gun:base_accuracy = " + i.ReadTagInt("GUN_ACCURACY_TAG"))(i)), "base and current gun slots");
+            var berries = items.Where(i => i.IsTag("BERRY_TAG")).ToList();
+            var berry = Match("berry:condition >= 0");
+            Check("BerryValues", berries.Any(berry) && items.Where(i => i.IsTag("SEED_ITEM_TAG")).All(i => !berry(i)),
+                "berry excludes seeds");
+            var dead = Match("animal:dead = true");
+            var pregnant = Match("animal:statuses has pregnant");
+            Check("AnimalValues", items.All(i => dead(i) == (i.IsTag("ANIMAL_ITEM_TAG") && i.IsTag("ANIMAL_IS_DEAD_TAG"))
+                && pregnant(i) == (i.IsTag("ANIMAL_ITEM_TAG") && i.IsTag("ANIMAL_PREGNANT_TAG"))), "independent flags");
+            var english = binder.Compile("-- lang: en\non test do take max by fish:weight * where " +
+                "fish:stage = Adult or animal:statuses has pregnant end", "english");
+            Check("Items18", english.Success, "English provider and catalog binding");
+
+            var isolated = new ProviderRuntime.Snapshot();
+            isolated.Files.Add("index", "['one','two']");
+            isolated.Files.Add("one", "[{'id':'sample','fields':{'ok':{'kind':'int','tag':'A'}}}]");
+            isolated.Files.Add("two", "[{'id':'fish','fields':{'weight':{'kind':'int','tag':'B'}}}]");
+            string failure = null;
+            var fallback = ProviderRuntime.Build(isolated, error => failure = error.Message);
+            Check("Items19", isolated.Rejected && failure != null && failure.Contains("two[0]") &&
+                !fallback.Has(FieldKind.Item, "sample:ok") && fallback.Has(FieldKind.Item, "item:value"),
+                "reject entire conflicting pack");
+
+            int invalid = 0;
+            foreach (var field in new[] {
+                "{'kind':'set','source':'values','tags':{}}",
+                "{'kind':'set','source':'enabled','tags':['a']}",
+                "{'kind':'int','tag':'a','tag':'b'}",
+                "{'kind':'bool','tag':'a','unexpected':true}",
+                "{'kind':'int','tag':'a','valueCatalog':'x/y'}",
+                "{'kind':'percent','amount':{'kind':'string','tag':'a'}}",
+                "{'kind':'unknown','tag':'a'}" })
+            {
+                var probe = new FieldRegistry();
+                probe.RegisterKind(new ItemFieldProvider());
+                try
+                {
+                    JsonProviders.Load(probe, name => name == "index" ? "['example']" :
+                        "[{'id':'example','fields':{'bad':" + field + "}}]");
+                }
+                catch (ArgumentException) { invalid++; }
+            }
+            Check("InvalidFields", invalid == 7, "rejected " + invalid + " invalid fields");
+            foreach (string bad in new[] { "[]", "[\"../file\"]", "[\"fish\",\"fish\"]" })
+            {
+                bool rejected = false;
+                try { JsonProviders.Load(new FieldRegistry(), _ => bad); }
+                catch (ArgumentException) { rejected = true; }
+                Check("Invalid" + bad, rejected, "invalid index");
+            }
+        }
+    }
+}
+#endif

@@ -1,0 +1,33 @@
+[
+  {
+    "id": "power",
+    "supports": [
+      "power_source_item"
+    ],
+    "fields": {
+      "energy": {
+        "kind": "percent",
+        "amount": {
+          "kind": "int",
+          "tag": "power_source_item_energy"
+        },
+        "total": {
+          "kind": "int",
+          "tag": "power_source_item_max_energy"
+        }
+      },
+      "max_energy": {
+        "kind": "int",
+        "tag": "power_source_item_max_energy"
+      },
+      "bandwidth": {
+        "kind": "int",
+        "tag": "power_source_item_bandwidth"
+      },
+      "recharge": {
+        "kind": "int",
+        "tag": "power_source_item_recharge"
+      }
+    }
+  }
+]

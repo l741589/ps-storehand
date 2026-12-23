@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Storehand.Core.Lang;
+using Storehand.Core.Fields;
+using Storehand.Providers;
+using System.Globalization;
 using Storehand.Game;
 using Storehand.Scripts;
 using UnityEngine;
@@ -199,67 +202,61 @@ namespace Storehand.Menu
         private void ShowItemOptions(GameItem item)
         {
             var file = Parser.Parse(_editor.input.text, CurrentName());
-            ShowItemOptions(item, new ScriptTranslations(ProviderRuntime.Build()).For(file));
+            var fields = ScriptRuntime.Fields;
+            ShowItemOptions(item, new ScriptTranslations(fields).For(file), fields);
         }
 
-#if STOREHAND_DEV_BUILD
-        internal bool ProbeOptions(GameItem item, ScriptLanguage language)
+        internal static IEnumerable<string> DomainOptions(GameItem item, FieldRegistry registry,
+            ScriptLanguage lang, bool raw)
         {
-            Open();
-            try
+            var receiver = FieldValue.Reference(FieldKind.Item, item);
+            foreach (var group in registry.Providers.OfType<ItemGroup>())
             {
-                var original = _window.Rect.anchoredPosition;
-                _window.SetPosition(new Vector2(5000f, -5000f));
-                FitWindow(_window);
-                var corrected = _window.Rect.anchoredPosition;
-                _window.SetPosition(original);
-                if (Mathf.Abs(corrected.x) >= 5000 || Mathf.Abs(corrected.y) >= 5000) return false;
-                ShowDiagnostics();
-                if (_dialog == null) return false;
-                CloseDialog();
-                ShowItemOptions(item, language);
-                var picker = _dialog.Get("language").dropdown;
-                var preview = _dialog.Get("preview").text;
-                var core = _dialog.Get("core").dropdown;
-                var labels = core.options.Select(o => o.text).ToArray();
-                if (picker.value != 1 || picker.options.Count != 4 || !picker.options[0].text.EndsWith("(0)")) return false;
-                foreach (var page in language.Pages())
+                if (!group.Supports(receiver, default)) continue;
+                foreach (var field in group.Fields)
                 {
-                    string name = page.Display("item", item.identifier);
-                    if (name == item.identifier || !labels.Contains(QuoteName(name))) return false;
+                    if (!(field.Reader.Read(receiver, default) is FieldValue v)) continue;
+                    string key = field.Key;
+                    if (!raw)
+                    {
+                        string label = lang.Display("field/Item/" + group.ProviderId, key);
+                        if (label == key || !Lexer.IsIdentifier(label) ||
+                            lang.FieldNames(FieldKind.Item, group.ProviderId, label).Count != 1) continue;
+                        key = label;
+                    }
+                    string path = group.ProviderId + ":" + key;
+                    string Value(string id)
+                    {
+                        if (raw || field.ValueCatalog == null) return QuoteName(id);
+                        var label = lang.Display(field.ValueCatalog, id);
+                        return QuoteName(lang.Resolve(field.ValueCatalog, label) == id ? label : id);
+                    }
+                    switch (v.Kind)
+                    {
+                        case FieldKind.Set:
+                            foreach (var id in (IReadOnlyCollection<string>)v.Receiver)
+                                yield return path + " has " + Value(id);
+                            break;
+                        case FieldKind.String:
+                            yield return path + "=" + Value((string)v.Receiver);
+                            break;
+                        case FieldKind.Bool:
+                            yield return path + (v.NumberValue.Integer == 0 ? "=false" : "=true");
+                            break;
+                        case FieldKind.Int: case FieldKind.Long: case FieldKind.Float: case FieldKind.Percent:
+                            var n = v.Kind == FieldKind.Percent ? ((PercentValue)v.Receiver).Amount : v.NumberValue;
+                            string text = n.Floating ? n.Real.ToString("R", CultureInfo.InvariantCulture)
+                                : n.Integer.ToString(CultureInfo.InvariantCulture);
+                            if (!text.Contains("E") && n.Real >= 0) yield return path + "=" + text;
+                            break;
+                    }
                 }
-                core.value = 2;
-                picker.value = 0;
-                var first = _dialog.Get("option0").toggle;
-                first.isOn = true;
-                string selected = preview.text;
-                picker.value = 2;
-                if (first.gameObject.activeInHierarchy || preview.text != selected ||
-                    !picker.options[0].text.EndsWith("(1)") || core.value != 2 ||
-                    !labels.SequenceEqual(core.options.Select(o => o.text))) return false;
-                Canvas.ForceUpdateCanvases();
-                preview.ForceMeshUpdate();
-                var last = preview.textInfo.characterInfo[preview.textInfo.characterCount - 1];
-                var click = new PointerEventData(EventSystem.current)
-                {
-                    position = RectTransformUtility.WorldToScreenPoint(null,
-                        preview.transform.TransformPoint((last.bottomLeft + last.topRight) * 0.5f)),
-                    button = PointerEventData.InputButton.Left
-                };
-                var handler = preview.GetComponent<InsertPreview>();
-                handler.OnPointerClick(click);
-                if (preview.text != selected) return false;
-                click.button = PointerEventData.InputButton.Right;
-                handler.OnPointerClick(click);
-                picker.value = 0;
-                return !first.isOn && preview.text == labels[2] && picker.options.All(o => o.text.EndsWith("(0)"));
             }
-            finally { AttemptClose(); }
         }
-#endif
 
-        private void ShowItemOptions(GameItem item, ScriptLanguage language)
+        private void ShowItemOptions(GameItem item, ScriptLanguage language, FieldRegistry fields = null)
         {
+            fields ??= ScriptRuntime.Fields;
             bool zh = MenuText.Chinese;
             var pages = language.Pages().ToList();
             var names = new List<string> { zh ? "内部名" : "Internal IDs" };
@@ -315,7 +312,8 @@ namespace Storehand.Menu
                 if (item.itemTypes != null)
                     foreach (string type in item.itemTypes) Add("@", "item/type", type);
                 foreach (string key in enabled) Add("#", "item/tag", key);
-                foreach (string expr in FeatureOptions(item, item.itemFeatures, lang, page == 0))
+                foreach (string expr in FeatureOptions(item, item.itemFeatures, lang, page == 0)
+                    .Concat(DomainOptions(item, fields, lang, page == 0)))
                     selection.Options.Add(new InsertChoice { Page = page, Filter = true, Token = expr });
             }
             int index = 0;

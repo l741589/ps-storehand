@@ -1,6 +1,6 @@
 # 字段译名与计算规则
 
-对应[库存规划](ITEM_PROVIDER_PLAN.md)，游戏 1.0.1.5。按 Provider 分节，字段列就是 properties 左侧的 key，完整脚本名为 `ProviderId:字段`。中文列给出脚本短名。规划字段均未注册，现有字段以 [当前实现](FIELDS_AND_I18N.md) 为准。
+对应[库存规划](ITEM_PROVIDER_PLAN.md)，游戏 1.0.1.5。按 Provider 分节，字段列就是 properties 左侧的 key，完整脚本名为 `ProviderId:字段`。中文列给出脚本短名。已接入的字段及限制见下表，现有字段以 [当前实现](FIELDS_AND_I18N.md) 为准。
 
 - 每行的 Storehand 资源位置为 `<ProviderId>.fields.zh.properties`。有独立且唯一的原生名称时可在 `<ProviderId>.fields.keys.properties` 用同一字段名指向游戏键。原文默认来自 Mechanic，其他表注明表名。原文仅去掉首尾空白。
 - 本地化 key 列列出可作译名依据的词条，包括同概念的其他界面用词和提示模板，不保证该物品直接调用该键。句子、同键多义、带占位符和派生字段采用中文短名，不能把整句直接绑定为字段名。“本地”标出了建议的文件及键（# 后是键名），表示未确认独立游戏键，使用所列 Storehand 中文名，不推断游戏一定没有文本。仅内部编号等可保留英文。
@@ -14,10 +14,10 @@
 
 **现有 Percent 结构** 见[JSON 配置与数值规则](JSON_PROVIDER_DESIGN.md)。Amount 和 Total 各自保留整数或浮点，HasPercentage 表示比例有效，Percentage 为 100 × Amount / Total。普通数字比较 Amount，百分数字面量比较 Percentage。分母非正时仅保留绝对量。规划字段与已有 part 均用 Percent 表示该组合。JSON 标量的 kind 显式指定，与来源列中 valueInt、valueFloat、valueDouble、valueBool、valueEnabled 等分别对应 int、float、double、bool、enabled。tag 只填原始键。
 
-[集合读取分工](JSON_PROVIDER_DESIGN.md#set-fields)已确定，尚未实现。JSON Set 的 values 收集固定槽的字符串值，enabled 收集启用标签映射的成员 ID。标量 enabled 返回 Bool，两者均按 tag has 判定启用。适用且状态字典有效时，缺失或禁用标记对应 false 或跳过该成员。不适用或字典不可用时字段缺失。动态编号、原生方法、鉴定过滤和领域 Map 使用 C#。
+[集合读取分工](JSON_PROVIDER_DESIGN.md#set-fields)已实现。JSON Set 的 values 收集固定槽的字符串值，enabled 收集启用标签映射的成员 ID。标量 enabled 返回 Bool，两者均按 tag has 判定启用。适用且状态字典有效时，缺失或禁用标记对应 false 或跳过该成员。不适用或字典不可用时字段缺失。动态编号、原生方法、鉴定过滤和领域 Map 使用 C#。
 
 
-## 规划字段
+## 物品专属字段
 
 ### module
 
@@ -294,7 +294,7 @@ condition 与 visual_variant 均是 Int。−2 为发霉，−1 根据变体选�
 | `yeast_power` | Int | 酵母效力 | 本地 `wine.fields.zh.properties#yeast_power` | — | `tag.WINE_YEAST_POWER_INT.valueInt` |
 | `reusable` | Bool | 可重复使用 | 本地 `wine.fields.zh.properties#reusable` | — | `tag.WINE_YEAST_REUSABLE_TAG.valueEnabled` |
 | `illegal` | Bool | 非法酵母 | 本地 `wine.fields.zh.properties#illegal` | — | `tag.WINE_YEAST_ILLEGAL_TAG.valueEnabled` |
-| `counterfeit` | Bool | 赝品 | `mech_condition_counterfeit` | 赝品 | `tag.WINE_COUNTERFEIT_TAG.valueEnabled，仅鉴定可见时返回` |
+| `counterfeit` | Bool | 赝品 | `mech_condition_counterfeit` | 赝品 | `tag.WINE_COUNTERFEIT_TAG.valueEnabled，仅成酒且酒质特性已揭露，或危险品标记与公开的原生假酒名称同时匹配且未改名时返回。两个千分比字段共用此限制` |
 | `finished` | Bool | 发酵完成 | 本地 `wine.fields.zh.properties#finished` | — | `tag.WINE_CONTAINER_TAG.valueEnabled 且 tag.WINE_CONTAINER_STATE.valueInt = 2` |
 | `extract_per_mille` | Int | 果酿萃取液千分比 | `liquid_wine_extract` | 果酿萃取液 | `tag.WINE_COUNTERFEIT_TAG.valueEnabled 时为 8，否则 wine:quality_tier × 4` |
 | `contaminant_per_mille` | Int | 污染物千分比 | 本地 `wine.fields.zh.properties#contaminant_per_mille` | — | `tag.WINE_COUNTERFEIT_TAG.valueEnabled 时为 8，否则 0` |
@@ -328,7 +328,7 @@ state 为 Int，1 表示发酵中，2 表示成品。quality_tier 为 Int，按�
 | `narcotic_value` | Int | 麻醉值 | 本地 `chem.fields.zh.properties#narcotic_value` | — | `tag.NARCOTIC_VALUE.valueInt` |
 | `injector_model` | String | 注射器型号 | 本地 `chem.fields.zh.properties#injector_model` | — | `tag.INJECTOR_MODEL.valueString` |
 | `injector_company` | String | 注射器厂商 | 本地 `chem.fields.zh.properties#injector_company` | — | `tag.INJECTOR_COMPANY.valueString` |
-| `injector_label` | Int | 标签 | `ins_inj_issue_label` | 标签 | `tag.INJECTOR_LABEL.valueInt` |
+| `injector_label` | Int | 注射器标签 | `ins_inj_issue_label` | 标签 | 仅 CATEGORY_GENUINE_INJECTOR 可见且已揭露时读 `tag.INJECTOR_LABEL.valueInt`，其余六个外观字段按 InjectorUI.OnInit 读取 |
 | `injector_color` | Int | 注射器颜色 | 本地 `chem.fields.zh.properties#injector_color` | — | `tag.INJECTOR_COLOR.valueInt` |
 | `injector_body` | Int | 瓶体 | `ins_inj_issue_body` | 瓶体 | `tag.INJECTOR_BODY.valueInt` |
 | `injector_indicator` | Int | 指示灯 | `ins_inj_issue_indicator` | 指示灯 | `tag.INJECTOR_INDICATOR.valueInt` |
@@ -393,7 +393,7 @@ ammo_type 为 String，实测 NORMAL_AMMO、ARMOR_PIERCING_AMMO、NON_LETHAL_AMM
 |---|---|---|---|---|---|
 | `purity` | String | 金属锭纯度 | `item_feature_category_ingot_purity` | 金属锭纯度 | `鉴定可见后读 tag.INGOT_PURITY_TAG.valueString，未经确认不返回隐藏真值` |
 | `purity_tier` | Int | 金属锭纯度等级 | `item_feature_category_ingot_purity` | 金属锭纯度 | `IngotPurityHelper.ingotPurities[ingot:purity].PurityLevel` |
-| `inconclusive` | Bool | 纯度未判定 | 本地 `ingot.fields.zh.properties#inconclusive` | — | `检查可见 .itemFeatures 中的 ItemFeature.identifier 是否为 INGOT_PURITY_INCONCLUSIVE，未鉴定时缺失` |
+| `inconclusive` | Bool | 纯度未判定 | 本地 `ingot.fields.zh.properties#inconclusive` | — | `检查可见且已揭露的 .itemFeatures 中的 ItemFeature.identifier 是否为 INGOT_PURITY_INCONCLUSIVE，未鉴定时缺失` |
 
 **类型与来源**
 

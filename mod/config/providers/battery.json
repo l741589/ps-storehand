@@ -1,0 +1,14 @@
+[
+  {
+    "id": "battery",
+    "supports": [
+      "HYPERTECH_BATTERY_TAG"
+    ],
+    "fields": {
+      "output": {
+        "kind": "int",
+        "tag": "HYPERTECH_BATTERY_OUTPUT_INT"
+      }
+    }
+  }
+]

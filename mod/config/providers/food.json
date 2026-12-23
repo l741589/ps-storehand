@@ -1,0 +1,27 @@
+[
+  {
+    "id": "food",
+    "fields": {
+      "calories": {
+        "kind": "int",
+        "tag": "CALORIE_VALUE_TAG"
+      },
+      "meat_type": {
+        "kind": "string",
+        "tag": "MEAT_TYPE_TAG"
+      },
+      "thirst": {
+        "kind": "int",
+        "tag": "add_thirst"
+      },
+      "alcohol_value": {
+        "kind": "int",
+        "tag": "ALCOHOL_VALUE"
+      },
+      "blendable": {
+        "kind": "enabled",
+        "tag": "BLENDABLE_TAG"
+      }
+    }
+  }
+]

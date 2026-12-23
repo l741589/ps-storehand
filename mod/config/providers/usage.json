@@ -1,0 +1,77 @@
+[
+  {
+    "id": "usage",
+    "supports": [
+      "USE_COUNT_ITEM_TAG"
+    ],
+    "fields": {
+      "uses": {
+        "kind": "percent",
+        "amount": {
+          "kind": "int",
+          "tag": "CURRENT_USE_COUNT_INT"
+        },
+        "total": {
+          "kind": "int",
+          "tag": "MAX_USE_COUNT_INT"
+        }
+      },
+      "max_uses": {
+        "kind": "int",
+        "tag": "MAX_USE_COUNT_INT"
+      },
+      "refill_days": {
+        "kind": "int",
+        "tag": "USE_COUNT_REFILL_DAYS_INT"
+      },
+      "refill_progress": {
+        "kind": "int",
+        "tag": "USE_COUNT_REFILL_PROGRESS_INT"
+      },
+      "transferable": {
+        "kind": "bool",
+        "tag": "USE_COUNT_TRANSFERABLE_BOOL"
+      },
+      "destroy_on_empty": {
+        "kind": "bool",
+        "tag": "USE_COUNT_DESTROY_ON_EMPTY_BOOL"
+      }
+    }
+  },
+  {
+    "id": "usage",
+    "supports": [
+      "DURABILITY_TAG"
+    ],
+    "fields": {
+      "durability": {
+        "kind": "int",
+        "tag": "DURABILITY_TAG"
+      }
+    }
+  },
+  {
+    "id": "usage",
+    "supports": [
+      "FILTER_SIZE_TAG"
+    ],
+    "fields": {
+      "filter_size": {
+        "kind": "int",
+        "tag": "FILTER_SIZE_TAG"
+      }
+    }
+  },
+  {
+    "id": "usage",
+    "supports": [
+      "MIND_REPROGRAMMER_COOLDOWN_DAYS_INT"
+    ],
+    "fields": {
+      "cooldown_days": {
+        "kind": "int",
+        "tag": "MIND_REPROGRAMMER_COOLDOWN_DAYS_INT"
+      }
+    }
+  }
+]

@@ -1,0 +1,47 @@
+[
+  {
+    "id": "gunmod",
+    "supports": [
+      "WEAPON_MOD_TAG"
+    ],
+    "fields": {
+      "slot": {
+        "kind": "set",
+        "source": "enabled",
+        "tags": {
+          "rail": "MOD_RAIL_TAG",
+          "underbarrel": "MOD_UNDER_RAIL_TAG",
+          "barrel": "MOD_BARREL_TAG",
+          "magazine": "MOD_MAGAZINE_TAG",
+          "stock": "MOD_STOCK_TAG",
+          "special": "MOD_SPECIAL_TAG"
+        },
+        "valueCatalog": "gunmod/slot"
+      },
+      "accuracy": {
+        "kind": "int",
+        "tag": "MOD_BASE_ACCURACY_TAG"
+      },
+      "ergonomics": {
+        "kind": "int",
+        "tag": "MOD_BASE_ERGONOMICS_TAG"
+      },
+      "firepower": {
+        "kind": "int",
+        "tag": "MOD_BASE_FIREPOWER_TAG"
+      },
+      "recoil": {
+        "kind": "int",
+        "tag": "MOD_BASE_RECOIL_TAG"
+      },
+      "reliability": {
+        "kind": "int",
+        "tag": "MOD_BASE_RELIABILITY_TAG"
+      },
+      "style": {
+        "kind": "int",
+        "tag": "MOD_BASE_STYLE_TAG"
+      }
+    }
+  }
+]

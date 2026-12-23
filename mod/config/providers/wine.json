@@ -1,0 +1,55 @@
+[
+  {
+    "id": "wine",
+    "supports": [
+      "WINE_CONTAINER_TAG"
+    ],
+    "fields": {
+      "state": {
+        "kind": "int",
+        "tag": "WINE_CONTAINER_STATE"
+      },
+      "score": {
+        "kind": "int",
+        "tag": "WINE_SCORE_INT"
+      },
+      "age": {
+        "kind": "int",
+        "tag": "AGE_INT"
+      },
+      "age_value_per_day": {
+        "kind": "int",
+        "tag": "AGE_VALUE_MOD_PER_DAY_INT"
+      }
+    }
+  },
+  {
+    "id": "wine",
+    "supports": [
+      "WINE_CONTAINER_TAG",
+      "WINE_YEAST_TAG"
+    ],
+    "fields": {
+      "yeast_power": {
+        "kind": "int",
+        "tag": "WINE_YEAST_POWER_INT"
+      }
+    }
+  },
+  {
+    "id": "wine",
+    "supports": [
+      "WINE_YEAST_TAG"
+    ],
+    "fields": {
+      "reusable": {
+        "kind": "enabled",
+        "tag": "WINE_YEAST_REUSABLE_TAG"
+      },
+      "illegal": {
+        "kind": "enabled",
+        "tag": "WINE_YEAST_ILLEGAL_TAG"
+      }
+    }
+  }
+]

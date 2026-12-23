@@ -1,0 +1,291 @@
+[
+  {
+    "id": "machine",
+    "supports": [
+      "MACHINE_STATE_TAG"
+    ],
+    "fields": {
+      "state": {
+        "kind": "string",
+        "tag": "MACHINE_STATE_TAG"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "MACHINE_PROGRESS_CURRENT_TAG"
+    ],
+    "fields": {
+      "progress": {
+        "kind": "percent",
+        "amount": {
+          "kind": "int",
+          "tag": "MACHINE_PROGRESS_CURRENT_TAG"
+        },
+        "total": {
+          "kind": "int",
+          "tag": "MACHINE_PROGRESS_TARGET_TAG"
+        }
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "MACHINE_PROGRESS_TARGET_TAG"
+    ],
+    "fields": {
+      "target": {
+        "kind": "int",
+        "tag": "MACHINE_PROGRESS_TARGET_TAG"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "BASE_PROCESSING_SPEED_TAG"
+    ],
+    "fields": {
+      "base_speed": {
+        "kind": "int",
+        "tag": "BASE_PROCESSING_SPEED_TAG"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "CURRENT_PROCESSING_SPEED_TAG"
+    ],
+    "fields": {
+      "current_speed": {
+        "kind": "int",
+        "tag": "CURRENT_PROCESSING_SPEED_TAG"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "MACHINE_EFFICIENCY_RATIO_INT"
+    ],
+    "fields": {
+      "efficiency_ratio": {
+        "kind": "int",
+        "tag": "MACHINE_EFFICIENCY_RATIO_INT"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "MACHINE_PERFORMANCE_RATIO_INT"
+    ],
+    "fields": {
+      "performance_ratio": {
+        "kind": "int",
+        "tag": "MACHINE_PERFORMANCE_RATIO_INT"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "MACHINE_QUALITY_RATIO_INT"
+    ],
+    "fields": {
+      "quality_ratio": {
+        "kind": "int",
+        "tag": "MACHINE_QUALITY_RATIO_INT"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "MACHINERY_DRAWN_POWER_BASE"
+    ],
+    "fields": {
+      "base_power": {
+        "kind": "int",
+        "tag": "MACHINERY_DRAWN_POWER_BASE"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "machinery_drawn_power"
+    ],
+    "fields": {
+      "drawn_power": {
+        "kind": "int",
+        "tag": "machinery_drawn_power"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "machinery_received_power"
+    ],
+    "fields": {
+      "received_power": {
+        "kind": "bool",
+        "tag": "machinery_received_power"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "MACHINE_STATE_TAG",
+      "MACHINE_PROGRESS_CURRENT_TAG",
+      "machinery_drawn_power",
+      "machinery_received_power"
+    ],
+    "fields": {
+      "locked_working": {
+        "kind": "enabled",
+        "tag": "LOCKED_WORKING_TAG"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "CURRENT_TARGET_TEMP"
+    ],
+    "fields": {
+      "target_temp": {
+        "kind": "int",
+        "tag": "CURRENT_TARGET_TEMP"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "SELECTED_CHEM_ID_TAG"
+    ],
+    "fields": {
+      "selected_chem_id": {
+        "kind": "string",
+        "tag": "SELECTED_CHEM_ID_TAG"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "CAGE_TAG"
+    ],
+    "fields": {
+      "cage_health": {
+        "kind": "percent",
+        "amount": {
+          "kind": "int",
+          "tag": "CAGE_HEALTH_TAG"
+        },
+        "total": {
+          "kind": "int",
+          "tag": "CAGE_MAX_HEALTH_TAG"
+        }
+      },
+      "cage_max_health": {
+        "kind": "int",
+        "tag": "CAGE_MAX_HEALTH_TAG"
+      },
+      "cage_size": {
+        "kind": "int",
+        "tag": "CAGE_SIZE_TAG"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "RAS_WIDTH_UPGRADE_COUNT_TAG"
+    ],
+    "fields": {
+      "tank_width_upgrades": {
+        "kind": "int",
+        "tag": "RAS_WIDTH_UPGRADE_COUNT_TAG"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "RAS_HEIGHT_UPGRADE_COUNT_TAG"
+    ],
+    "fields": {
+      "tank_height_upgrades": {
+        "kind": "int",
+        "tag": "RAS_HEIGHT_UPGRADE_COUNT_TAG"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "FEED_DISPENSER_TAG"
+    ],
+    "fields": {
+      "stored_kcal": {
+        "kind": "int",
+        "tag": "STORED_KCAL_TAG"
+      },
+      "feed_target_pct": {
+        "kind": "int",
+        "tag": "FEED_DISPENSER_TARGET_PERCENT_INT"
+      },
+      "auto_blend": {
+        "kind": "bool",
+        "tag": "FEED_DISPENSER_AUTO_BLEND_BOOL"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "AUTO_BUTCHER_TAG"
+    ],
+    "fields": {
+      "butcher_last_count": {
+        "kind": "int",
+        "tag": "AUTO_BUTCHER_LAST_COUNT_INT"
+      },
+      "butcher_last_roe": {
+        "kind": "int",
+        "tag": "AUTO_BUTCHER_LAST_ROE_INT"
+      }
+    }
+  },
+  {
+    "id": "machine",
+    "supports": [
+      "DNA_MANIPULATOR_TAG"
+    ],
+    "fields": {
+      "dna_operation": {
+        "kind": "string",
+        "tag": "DNA_OPERATION_STRING"
+      },
+      "dna_trait": {
+        "kind": "string",
+        "tag": "DNA_OPERATION_TRAIT_STRING"
+      },
+      "dna_success": {
+        "kind": "int",
+        "tag": "DNA_OPERATION_SUCCESS_INT"
+      },
+      "keep_disk": {
+        "kind": "bool",
+        "tag": "DNA_MANIPULATOR_KEEP_DISK_BOOL"
+      }
+    }
+  }
+]

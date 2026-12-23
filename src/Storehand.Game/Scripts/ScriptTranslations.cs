@@ -73,9 +73,11 @@ namespace Storehand.Scripts
             Dictionary<string, string> Labels(string resource) =>
                 TranslationIndex.MergeLabels(Properties(resource + "." + code), Properties(resource + ".keys"), Text);
 
+            var fieldLabels = new Dictionary<string, Dictionary<string, string>>();
             foreach (var provider in registry.Providers)
             {
-                var labels = Labels(provider.ProviderId + ".fields");
+                if (!fieldLabels.TryGetValue(provider.ProviderId, out var labels))
+                    fieldLabels[provider.ProviderId] = labels = Labels(provider.ProviderId + ".fields");
                 foreach (var d in provider.Fields)
                 {
                     if (!labels.TryGetValue(d.Key, out var label) && d.LabelKey != null)

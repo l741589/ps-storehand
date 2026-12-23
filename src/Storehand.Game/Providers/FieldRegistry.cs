@@ -148,6 +148,21 @@ namespace Storehand.Providers
             }
         }
 
+        // Keep Supports separate from the nullable read result for overloaded names.
+        internal (string Receiver, string Key)[] Ordered(IEnumerable<string> keys)
+        {
+            var selected = new HashSet<string>(keys);
+            return _providers.SelectMany(p => p.Fields.Select(f => (p.Kind, Key: p.ProviderId + ":" + f.Key)))
+                .Where(x => selected.Contains(x.Key)).ToArray();
+        }
+
+        internal System.Func<QueryTarget, bool> Applicable(string receiver, string key)
+        {
+            var supports = _providers.First(p => p.Kind == receiver &&
+                p.Fields.Any(f => p.ProviderId + ":" + f.Key == key)).Supports;
+            return target => target.TryResolve(receiver, out var value) && supports(value, target.Context);
+        }
+
         public bool Has(string scope, string field)
         {
             return readers.ContainsKey(Key(scope, field));

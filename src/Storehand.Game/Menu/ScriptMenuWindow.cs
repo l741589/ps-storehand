@@ -657,31 +657,6 @@ namespace Storehand.Menu
             SetStatus(MenuText.TestResult(blocks, moved), StatusOkColor);
         }
 
-#if STOREHAND_DEV_BUILD
-        internal bool ProbeDialogs(string valid, string invalid)
-        {
-            _selected = _names.IndexOf(valid);
-            if (_selected < 0) return false;
-            LoadSelectedDraft();
-            TestCurrent();
-            if (HasDialog || ScriptRuntime.LastTestBlockCount != 2) return false;
-            _selected = _names.IndexOf(invalid);
-            if (_selected < 0) return false;
-            LoadSelectedDraft();
-            TestCurrent();
-            if (!HasDialog) return false;
-            HandleEscape();
-            foreach (Action show in new Action[] { StartNew, RequestDelete, ShowDiagnostics })
-            {
-                show();
-                if (!HasDialog) return false;
-                HandleEscape();
-                if (!IsOpen || HasDialog) return false;
-            }
-            return true;
-        }
-#endif
-
         private void RequestRefresh()
         {
             _pendingRuntimeWrite = false;

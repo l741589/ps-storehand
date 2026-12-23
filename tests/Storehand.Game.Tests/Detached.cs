@@ -33,6 +33,9 @@ on test when world:day >= 0 do
     take 1 max by part:水 * where part:水 >= 0% and part:水.amount >= 0
     take 1 * where type has 医疗品 or stolen or tag.STOLEN_TAG.valueEnabled
     take 1 * where feature.CATEGORY_WATER_PURITY != 0 or tag.TEST != 0
+    take 1 max by age * where age >= 0
+    take 1 max by health * where animal:statuses has pregnant or module:effects has 优质
+    take 1 * where plant:traits.高产 >= 1 or recipe:ingredients.metal_ingot.count >= 1
     forget
 end";
             var result = binder.Compile(source, "detached.pssh");

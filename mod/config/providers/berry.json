@@ -1,0 +1,18 @@
+[
+  {
+    "id": "berry",
+    "supports": [
+      "BERRY_TAG"
+    ],
+    "fields": {
+      "condition": {
+        "kind": "int",
+        "tag": "BERRY_CONDITION_INT"
+      },
+      "visual_variant": {
+        "kind": "int",
+        "tag": "BERRY_VISUAL_VARIANT_INT"
+      }
+    }
+  }
+]

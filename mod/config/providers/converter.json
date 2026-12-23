@@ -1,0 +1,22 @@
+[
+  {
+    "id": "converter",
+    "supports": [
+      "CURRENT_CONVERTER_TAG"
+    ],
+    "fields": {
+      "on": {
+        "kind": "bool",
+        "tag": "CURRENT_CONVERTER_ON_BOOL"
+      },
+      "rate": {
+        "kind": "float",
+        "tag": "CURRENT_CONVERTER_RATE_FLOAT"
+      },
+      "upgrades": {
+        "kind": "int",
+        "tag": "CURRENT_CONVERTER_UPGRADE_COUNT_INT"
+      }
+    }
+  }
+]

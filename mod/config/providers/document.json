@@ -1,0 +1,34 @@
+[
+  {
+    "id": "document",
+    "supports": [
+      "PERMIT_ITEM_TAG"
+    ],
+    "fields": {
+      "permit_level": {
+        "kind": "int",
+        "tag": "PERMIT_ITEM_LEVEL"
+      },
+      "permit_count": {
+        "kind": "int",
+        "tag": "PERMIT_ITEM_COUNT"
+      }
+    }
+  },
+  {
+    "id": "document",
+    "supports": [
+      "BOOK_TAG"
+    ],
+    "fields": {
+      "book_id": {
+        "kind": "string",
+        "tag": "BOOK_ID"
+      },
+      "page": {
+        "kind": "int",
+        "tag": "CURRENT_BOOK_PAGE"
+      }
+    }
+  }
+]

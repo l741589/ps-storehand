@@ -1,26 +1,26 @@
-# JSON 物品 Provider 设计草案
+# JSON 物品 Provider 配置与实现
 
-本页是提案，尚无加载器。现有行为见[字段与本地化](FIELDS_AND_I18N.md)，字段来源见[逐字段表](ITEM_FIELD_I18N.md)。沿用归档方案中“用数据定义一组字段”的思路，按现有 ProviderId、FieldDefinition、TagState 和翻译索引重做。
+加载器见 [JsonProviders.cs](../src/Storehand.Game/Providers/JsonProviders.cs)。现有行为见[字段与本地化](FIELDS_AND_I18N.md)，字段来源见[逐字段表](ITEM_FIELD_I18N.md)。沿用归档方案中“用数据定义一组字段”的思路，按现有 ProviderId、FieldDefinition、TagState 和翻译索引重做。
 
 ## 1. 脚本只保留两种入口
 
 | 写法 | 用途 | 语义 |
 |---|---|---|
 | `tag.ANIMAL_AGE_TAG.valueInt` | 已有原始访问 | 由 ItemQuery 选择标签槽，不要求注册动物字段 |
-| `animal:age`、`animal:年龄` | 拟议领域字段 | 校验动物标记，按指定槽读 Int，可排序，可绑定译名 |
+| `animal:age`、`animal:年龄` | 领域字段 | 校验动物标记，按指定槽读 Int，可排序，可绑定译名 |
 | `fish:age`、`wine:age` | 同名不同含义 | 分别读鱼龄、陈化期，写成限定名后与注册顺序无关 |
 | `fish:weight` | 原生计算 | 与普通字段相同的语法，内部调用 AquacultureHelper.GetWeightGrams |
 
 不引入 `tag:xxx`。点号选择已有字段的成员，冒号指定 ProviderId。保留现有 `item:tag` 集合和 `tag.X` 多值语义。保留 tag、type、feature、event 作为特殊入口名称，禁止配置将它们注册成 ProviderId。JSON 的 tag 读取器是实现细节，不向脚本注册通用 tag 命名空间。
 
-### 裸名按当前实例选择（拟议）
+### 裸名按当前实例选择
 
-**当前实现**　世界条件只查 World，普通选择条件汇总 Item、Inventory、World 的候选。FieldRegistry 已保存同名候选，ScriptBinder.ResolveKey 遇到多个匹配仍报 `compile.ambiguous_field`。以下是 TODO-04 的目标行为，尚未实现。
+**当前实现**　世界条件只查 World，普通选择条件汇总 Item、Inventory、World 的候选。跨命名空间同名保留候选，同一命名空间内的译名歧义仍报 `compile.ambiguous_field`。
 
 1. 限定名只查指定命名空间。裸名沿用现有接收者范围、原始键和译名查找规则，按完整字段键去重。没有候选仍报未知字段，唯一候选沿用直接绑定。多个 Provider 同名本身不构成编译错误。
 2. 编译时为各候选分别绑定接收者、Supports、读取器、路径及值目录，按注册顺序保存。执行时跳过接收者不存在或 Supports 为假的候选，选择第一个适用者。都不适用时按缺失处理。选定后即使字段缺失、值为 false 或比较不成立，也不再尝试下一个。
 3. 例如先注册 animal 再注册 fish，`age >= 2` 对普通鱼读取 fish:age，对老鼠读取 animal:age。两组均适用时读取 animal:age。显式写 `fish:age` 始终只读鱼龄。注册顺序必须可复现，JSON 按 index 文件列表和组数组顺序登记。
-4. 条件与排序采用相同选择规则，菜单优先插入限定名。不同结果 Kind 的跨实例排序、仅部分候选支持某个成员或运算时的处理仍待定。保留现有未知字段和非法操作校验。
+4. 条件与排序采用相同选择规则，菜单优先插入限定名。各候选分别绑定路径和运算，固定成员必须对所有候选有效。排序要求全部可排序，同型使用 CompareSame，异型须均可转为数值并按原量比较。保留现有未知字段和非法操作校验。
 
 实现时注意 FieldRegistry.Guard 已把不适用和读取失败都表示为 null。多候选分派需单独保留适用性判断，不能简单返回第一个非空值。
 
@@ -91,7 +91,7 @@
 
 通过 supports 且有有效状态字典后，enabled 返回目标标记是否启用，缺少标记为 false。其他标量缺标签或标签禁用时读取失败，保留已启用槽中的 0、false 和空串。省略 supports 的 enabled 适用于所有有状态的物品，只适合 pinned 等通用标志。不能用被测状态本身作唯一适用标志，否则永远读不到 false。
 
-**已确定的读取规则（待实现）**　标量 enabled 与集合 source=enabled 共用标签启用判断，无需新增 Core Kind。标量缺标签或禁用时返回 false，集合则跳过对应成员。两者都先判断物品适用性和状态字典，失败时整个字段缺失。
+**读取规则**　标量 enabled 与集合 source=enabled 共用标签启用判断，无需新增 Core Kind。标量缺标签或禁用时返回 false，集合则跳过对应成员。两者都先判断物品适用性和状态字典，失败时整个字段缺失。
 
 现有 [ItemQuery](../src/Storehand.Game/Exec/ItemQuery.cs) 中，`tag has X` 检查有效状态字典里的 valueEnabled，`tag.X.valueEnabled = false` 要求记录存在且禁用。`feature has X` 查询 itemFeatures 的类别和可见性。因而 `fish:fertilized = false` 只匹配适用的未受精卵，单独写 `tag not has FISH_FERTILIZED_TAG` 还会匹配其他物品。
 
@@ -162,8 +162,8 @@ Core 已注册 percent，原生成分由 PartFieldProvider 构造。保留 part 
 ### Percent 接入与回归范围
 
 1. 已实现 PercentProvider 的数值转换、百分数字面量比较和 CompareSame 排序。ValueKind.Percent 表示字面量，FieldKind.Percent 表示完整字段值。
-2. 待实现 JSON 分子、分母校验与读取委托，复用 PercentProvider.Create。
-3. 回归现有 1981/2000 = 99.05%、空容器、稳定排序。新增 40/80、0/0、0/80、110/100、非整数健康值、整数和浮点混合、超过 2^53 的相邻整数、缺失分母和无效嵌套配置。同步修改 Core.Tests、LocalizationTests 与现行语言文档后才可宣告实现。
+2. 已实现 JSON 分子、分母校验与读取委托，复用 PercentProvider.Create。
+3. 回归现有 1981/2000 = 99.05%、空容器、稳定排序。新增 40/80、0/0、0/80、110/100、非整数健康值、整数和浮点混合、超过 2^53 的相邻整数、缺失分母和无效嵌套配置。实测范围见 [测试记录](TESTING.md)。
 
 <a id="set-fields"></a>
 
@@ -183,7 +183,7 @@ Core 已有 SetProvider 和 IMembership，Game 已实现成员绑定及求值。
 | 编号材料明细（1） | recipe:ingredients | Map 按 ID 查 count 和 in_uses，支持成员检查 |
 | 已注册键及数值（2） | plant:traits、item:parts | Map 取正值键，保留特性等级或成分量 |
 
-**首版分工已确定，尚未实现。** JSON 提供两种固定来源，均返回现有 FieldKind.Set。动态编号、原生方法、鉴定可见性和所有领域 Map 交给 C#。首版不引入 JSON Map、动态键模板或聚合表达式。
+**首版分工。** JSON 提供两种固定来源，均返回现有 FieldKind.Set。动态编号、原生方法、鉴定可见性和所有领域 Map 交给 C#。首版不引入 JSON Map、动态键模板或聚合表达式。
 
 | 字段 | 取值方式 | 第 122 天样本 | 建议 |
 |---|---|---|---|
@@ -315,7 +315,7 @@ where module:effect1 = 优质
 2. JSON 加载时生成 Provider.Supports 和各字段的读取委托。每次执行只读当前实例的 `.modifiedState ?? .state`，状态字典不可用时读取失败。禁止按 identifier 缓存适用性。ScriptBinder 绑定 BoundMember，BlockExecutor.Compiler 编译执行委托，执行时无需重新解析配置。
 3. 限定键直接找到唯一读取器。fish:fertilized 只查卵组，fish:age 只查共用组。跨命名空间的裸名按第 1 节方案处理。
 4. ScriptTranslations 已按 ProviderId 读取字段资源，各组共用 fish.fields.zh.properties。先用 RegisterCatalog 注册自定义值目录，再按完整目录名引用。复用现有结果 Kind、排序能力和目录校验。
-5. 当前 ScriptRuntime、ScriptLoader 的默认路径和菜单 ItemInsertion 都可调用 ProviderRuntime.Build()。建议由 ProviderRuntime 统一构建，先登记目录与 C# 实例，再登记 JSON 组。同一次加载的翻译、绑定、菜单和执行使用一致的定义。脚本重载时不得让旧委托混用新注册表。
+5. 脚本加载和菜单使用 ProviderRuntime.Build()。由 ProviderRuntime 统一构建，先登记目录与 C# 实例，再登记 JSON 组。同一次加载的翻译、绑定、菜单和执行使用一致的定义。菜单按当前发布批次的配置文本重建临时注册表。
 6. 拒绝路径越界、非法标识符、未知属性、重复 JSON 属性、未知 kind、目录不存在及字段定义冲突。错误指出文件、组下标和字段。配置包失败不发布半成品，保留基础 C# 注册表并报告错误。Core 保持纯定义与诊断，Game 负责读取配置及游戏状态。
 
 ## 5. 首轮验收
@@ -323,5 +323,5 @@ where module:effect1 = 优质
 - 验证两种 Set 的配置校验、成员译名及空集与缺失的区别。覆盖效果槽互换和去重、动物多状态与独立布尔字段一致、枪械多槽及功能标签排除。
 - 对调三个 fish 组的注册顺序，限定键结果不变。加入 animal 后验证裸 age 的条件和排序，覆盖单组适用、同时适用、均不适用及首个适用组字段缺失。回归 tag.X.valueInt、feature.X.identifier 和 part:水。
 - 逐项验证上方受精判定。验证同一 identifier 的不同实例、标签启用状态改变、缺标签、禁用、零值、空串、valueBool=false 与 valueEnabled=true 同时存在。
-- JSON 重复注册 C# 的 fish:weight 必须整包拒绝。验证多组翻译、排序和菜单插入。F11 当前检查裸名歧义，分派调整时补运行时选择测试。F13 改查必要 Provider 和关键字段，去掉固定数量及位置假设。
-- 验证错误定位、失败回退及玩家版无额外权限读取。以上是待实现用例，当前仅核对设计示例和库存样本。
+- JSON 重复注册 C# 的 fish:weight 必须整包拒绝。验证多组翻译、排序和菜单插入。F11 检查注册表原始候选，Items02、Items10、Items11 检查实例分派，F13 检查关键字段。
+- 验证错误定位、失败回退及玩家版无额外权限读取。实际覆盖见[测试记录](TESTING.md)。

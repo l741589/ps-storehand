@@ -1,0 +1,92 @@
+[
+  {
+    "id": "plant",
+    "supports": [
+      "SEED_ITEM_TAG",
+      "PLANT_ID_STRING",
+      "GROWING_TAG"
+    ],
+    "fields": {
+      "plant_id": {
+        "kind": "string",
+        "tag": "PLANT_ID_STRING"
+      },
+      "genetic_heat": {
+        "kind": "int",
+        "tag": "GENETIC_HEAT_INT"
+      },
+      "harvest_id": {
+        "kind": "string",
+        "tag": "HARVEST_ITEM_ID"
+      },
+      "harvest_quantity": {
+        "kind": "int",
+        "tag": "HARVEST_QUANTITY"
+      },
+      "water_rate": {
+        "kind": "int",
+        "tag": "WATER_USE_RATE"
+      },
+      "nutrient_rate": {
+        "kind": "int",
+        "tag": "NUTRIMENT_USE_RATE"
+      },
+      "required_nutrient": {
+        "kind": "int",
+        "tag": "REQUIRED_NUTRIMENT_LEVEL_TAG"
+      },
+      "nutrient_range": {
+        "kind": "int",
+        "tag": "REQUIRED_NUTRIMENT_RANGE_TAG"
+      },
+      "contaminant_mult": {
+        "kind": "double",
+        "tag": "CONTAMINANT_EFFECT_MULT"
+      },
+      "required_progress": {
+        "kind": "int",
+        "tag": "REQUIRED_PROGRESS"
+      },
+      "growing": {
+        "kind": "enabled",
+        "tag": "GROWING_TAG"
+      },
+      "growth_progress": {
+        "kind": "int",
+        "tag": "GROWING_PROGRESS"
+      },
+      "health": {
+        "kind": "int",
+        "tag": "PLANT_HEALTH_INT"
+      },
+      "perennial_established": {
+        "kind": "int",
+        "tag": "PERENNIAL_ESTABLISHED_INT"
+      }
+    }
+  },
+  {
+    "id": "plant",
+    "supports": [
+      "PLANT_TASTE_PERCENT_INT"
+    ],
+    "fields": {
+      "taste_pct": {
+        "kind": "int",
+        "tag": "PLANT_TASTE_PERCENT_INT"
+      }
+    }
+  },
+  {
+    "id": "plant",
+    "supports": [
+      "PLANT_TASTE_DISPLAY_STRING"
+    ],
+    "fields": {
+      "taste_text": {
+        "kind": "string",
+        "tag": "PLANT_TASTE_DISPLAY_STRING"
+      }
+    }
+  }
+]

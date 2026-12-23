@@ -21,6 +21,7 @@ namespace Storehand.Scripts
 
         private sealed class Generation
         {
+            public ProviderRuntime.Snapshot ProviderFiles;
             public readonly List<Block> Blocks = new List<Block>();
             public readonly HashSet<Block> Disabled = new HashSet<Block>();
             public readonly List<LoadSummary> Reports = new List<LoadSummary>();
@@ -39,6 +40,7 @@ namespace Storehand.Scripts
         }
 
         private static Generation current = new Generation();
+        internal static Providers.FieldRegistry Fields => ProviderRuntime.Build(current.ProviderFiles);
         private static bool loaded;
         private static List<Block> Blocks => current.Blocks;
         private static HashSet<Block> Disabled => current.Disabled;
@@ -57,9 +59,10 @@ namespace Storehand.Scripts
         public static int Reload(out List<CompileResult> results)
         {
             Storehand.Select.RootRegistry.Reload();
-            var registry = ProviderRuntime.Build();
+            var providerFiles = new ProviderRuntime.Snapshot();
+            var registry = ProviderRuntime.Build(providerFiles);
             results = ScriptLoader.CheckAll(registry);
-            var next = new Generation();
+            var next = new Generation { ProviderFiles = providerFiles };
             var compiler = new BlockExecutor.Compiler(registry);
             foreach (var result in results)
             {

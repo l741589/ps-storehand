@@ -1,6 +1,6 @@
 # Provider 重构设计：Kind、Map 与求值
 
-本页记录已议定的重构方向，现有四个 Provider 已迁移到 Kind 注册、路径绑定、Map 查询和 PercentValue。本文的物品专属字段、右侧字段引用与点路径排序仍未实现，取代早期“Set 附加按键读取接口”的方案。统一 tag、feature、配方和植物的路径求值协议。现有行为以[字段文档](FIELDS_AND_I18N.md)与源码为准。
+本页记录已议定的重构方向，现有四个 Provider 已迁移到 Kind 注册、路径绑定、Map 查询和 PercentValue。配方和植物已实现按键查询，item:parts、右侧字段引用与点路径排序仍未实现。统一 tag、feature、配方和植物的路径求值协议。现有行为以[字段文档](FIELDS_AND_I18N.md)与源码为准。
 
 ## 重构结论
 
@@ -165,6 +165,6 @@ PercentValue.CompareTo 已用于同型排序，40/80 排在 50/100 之前，两�
 ## 改造顺序与验证
 
 1. 已完成 Kind 注册、路径绑定、TagMap、FeatureMap 和 Percent。Core 提供类型与操作协议，Game 的 FieldRegistry 管理注册，ScriptBinder 绑定路径。裸名候选选择的调整见 [JSON Provider 设计](JSON_PROVIDER_DESIGN.md)。
-2. 待实现配方材料与植物特性的 Map、键目录、默认比较和成员读取。用 C# 处理原生计算与动态键。
+2. 已实现配方材料与植物特性的 Map、键目录、默认比较和成员读取。用 C# 处理原生计算与动态键。
 3. 点路径排序和右侧字段引用另行设计。
 4. 回归标签禁用与显式 false、空值槽、多值 !=、同类别多个特性、隐藏特性、水质译名、无类别比较、配方重复 ID、未命中键、混合单位、非末端 Get 不触发 Compare、40/80 对 50、50% 和 50/100、零分母、未知成员诊断。额外检查 selector 菜单生成和编译诊断。

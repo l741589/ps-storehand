@@ -27,19 +27,21 @@ namespace Storehand.Game
             public abstract override BoundMember Get(string key);
         }
 
+        internal static TagState Lookup(GameItem item, string key)
+        {
+            var state = item.modifiedState ?? item.state;
+            return state?.dict != null && state.dict.TryGetValue(key, out var tag) ? tag : null;
+        }
+
+        internal static bool Enabled(GameItem item, string key) => Lookup(item, key)?.valueEnabled == true;
+
         private sealed class TagMapProvider : MapProvider
         {
             public override string Kind => FieldKind.TagMap;
             public override string KeyCatalog => "item/tag";
 
-            private static TagState Lookup(GameItem item, string key)
-            {
-                var state = item.modifiedState ?? item.state;
-                return state?.dict != null && state.dict.TryGetValue(key, out var tag) ? tag : null;
-            }
-
             public override Func<FieldValue, string, bool> Has => (root, key) =>
-                Lookup((GameItem)root.Receiver, key)?.valueEnabled == true;
+                Enabled((GameItem)root.Receiver, key);
 
             public override BoundMember Get(string key) =>
                 new BoundMember(TagEntry, (root, _) =>

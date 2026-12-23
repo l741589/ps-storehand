@@ -1,0 +1,18 @@
+[
+  {
+    "id": "ammo",
+    "supports": [
+      "AMMUNITION"
+    ],
+    "fields": {
+      "ammo_type": {
+        "kind": "string",
+        "tag": "AMMO_TYPE_TAG"
+      },
+      "caliber": {
+        "kind": "int",
+        "tag": "GUN_CALIBER_TAG"
+      }
+    }
+  }
+]

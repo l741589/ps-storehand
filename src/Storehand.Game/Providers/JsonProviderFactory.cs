@@ -34,55 +34,65 @@ namespace Storehand.Providers
             string location = "index";
             try
             {
-                var names = Strings(JArray.Parse(read(location), Settings));
-                if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
-                    throw new ArgumentException("Duplicate provider file");
-                var types = new Dictionary<string, JObject>();
-                if (names.Contains("types"))
+                var index = ObjectOf(JObject.Parse(read(location), Settings), "types providers");
+                IEnumerable<JToken> Definitions(string directory)
                 {
-                    location = "types";
-                    foreach (var type in ObjectOf(JObject.Parse(read("types"), Settings)).Properties())
+                    location = "index." + directory;
+                    var names = Strings(index[directory]);
+                    if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
+                        throw new ArgumentException("Duplicate file in " + directory);
+                    foreach (var name in names)
                     {
-                        string id = Id(type.Name);
-                        if (id == "enabled" || id == "double") throw new ArgumentException(id);
-                        var spec = ObjectOf(type.Value, "default members");
-                        var members = ObjectOf(spec["members"]);
-                        var scalars = new Dictionary<string, Provider>();
-                        foreach (var member in members.Properties())
+                        location = "index." + directory;
+                        var path = directory + "/" + Id(name);
+                        location = path;
+                        var entries = JArray.Parse(read(path), Settings);
+                        if (entries.Count == 0) throw new ArgumentException("Empty file");
+                        for (int i = 0; i < entries.Count; i++)
                         {
-                            var slot = ObjectOf(member.Value, "kind tag");
-                            var kind = Text(slot["kind"]);
-                            Scalar(kind, "_"); // Validate even unused definitions.
-                            if (slot["tag"] != null) Expand(Tag(slot["tag"]), _ => "_");
-                            scalars.Add(Id(member.Name), registry.Kind(ResultKind(kind)));
+                            location = path + "[" + i + "]";
+                            yield return entries[i];
                         }
-                        var provider = CompositeProvider.Create(id, scalars,
-                            spec["default"] == null ? null : Text(spec["default"]));
-                        registry.RegisterKind(provider);
-                        registry.RegisterCatalog(id, "members", provider.Members);
-                        types.Add(id, members);
                     }
                 }
-                foreach (var name in names.Where(n => n != "types"))
+
+                var types = new Dictionary<string, JObject>();
+                if (index["types"] != null)
+                    foreach (var entry in Definitions("types")) RegisterType(registry, types, entry);
+                foreach (var entry in Definitions("providers"))
                 {
-                    location = Id(name);
-                    if (name.Equals("index", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException(name);
-                    var groups = JArray.Parse(read(name), Settings);
-                    if (groups.Count == 0) throw new ArgumentException("Empty file");
-                    for (int i = 0; i < groups.Count; i++)
-                    {
-                        location = name + "[" + i + "]";
-                        var group = ObjectOf(groups[i], "id supports fields");
-                        var id = Id(Text(group["id"]));
-                        if (new[] { "tag", "feature", "type", "event" }.Contains(id))
-                            throw new ArgumentException(id);
-                        var tags = group["supports"] == null ? null : Strings(group["supports"]);
-                        var fields = ObjectOf(group["fields"]).Properties().Select(p => Field(p, types)).ToArray();
-                        registry.Register(new JsonItemProvider(id, tags, fields));
-                    }
+                    var group = ObjectOf(entry, "id supports fields");
+                    var id = Id(Text(group["id"]));
+                    if (new[] { "tag", "feature", "type", "event" }.Contains(id))
+                        throw new ArgumentException(id);
+                    var tags = group["supports"] == null ? null : Strings(group["supports"]);
+                    var fields = ObjectOf(group["fields"]).Properties().Select(p => Field(p, types)).ToArray();
+                    registry.Register(new JsonItemProvider(id, tags, fields));
                 }
             }
-            catch (Exception ex) { throw new ArgumentException("providers/" + location + ": " + ex.Message, ex); }
+            catch (Exception ex) { throw new ArgumentException("config/" + location + ": " + ex.Message, ex); }
+        }
+
+        private static void RegisterType(FieldRegistry registry, Dictionary<string, JObject> types, JToken entry)
+        {
+            var spec = ObjectOf(entry, "id default members");
+            string id = Id(Text(spec["id"]));
+            if (id == "enabled" || id == "double") throw new ArgumentException(id);
+            var members = ObjectOf(spec["members"]);
+            var scalars = new Dictionary<string, Provider>();
+            foreach (var member in members.Properties())
+            {
+                var slot = ObjectOf(member.Value, "kind tag");
+                var kind = Text(slot["kind"]);
+                Scalar(kind, "_"); // Validate even unused definitions.
+                if (slot["tag"] != null) Expand(Tag(slot["tag"]), _ => "_");
+                scalars.Add(Id(member.Name), registry.Kind(ResultKind(kind)));
+            }
+            var provider = CompositeProvider.Create(id, scalars,
+                spec["default"] == null ? null : Text(spec["default"]));
+            registry.RegisterKind(provider);
+            registry.RegisterCatalog(id, "members", provider.Members);
+            types.Add(id, members);
         }
 
         private static string Id(string s) => Regex.IsMatch(s, @"^[A-Za-z_][A-Za-z0-9_]*\z")

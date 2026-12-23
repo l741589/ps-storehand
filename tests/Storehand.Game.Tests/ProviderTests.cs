@@ -162,9 +162,10 @@ namespace Storehand.Game
                 {
                     var probe = new FieldRegistry();
                     probe.RegisterKind(new ItemFieldProvider());
-                    JsonProviderFactory.Load(probe, name => name == "index" ? "['types','example']" :
-                        name == "types" ? @"{'pair':{'members':{
-                            'x':{'kind':'int','tag':'{a}_{b}_{a}'},'y':{'kind':'string'}}}}" :
+                    JsonProviderFactory.Load(probe, name => name == "index" ? "{'providers':['example'],'types':['example','more']}" :
+                        name == "types/example" ? "[{'id':'other','members':{'n':{'kind':'int'}}}]" :
+                        name == "types/more" ? @"[{'id':'pair','members':{
+                            'x':{'kind':'int','tag':'{a}_{b}_{a}'},'y':{'kind':'string'}}}]" :
                         "[{'id':'example','fields':{'size_pair':{'kind':'pair','args':" + args +
                         ",'tags':{'y':'PAIR_TEXT'}}}}]");
                     return probe;
@@ -271,14 +272,24 @@ namespace Storehand.Game
             Check("Items18", english.Success, "English provider and catalog binding");
 
             var isolated = new FieldRegistryFactory.Snapshot();
-            isolated.Files.Add("index", "['one','two']");
-            isolated.Files.Add("one", "[{'id':'sample','fields':{'ok':{'kind':'int','tag':'A'}}}]");
-            isolated.Files.Add("two", "[{'id':'fish','fields':{'weight':{'kind':'int','tag':'B'}}}]");
+            isolated.Files.Add("index", "{'providers':['one','two']}");
+            isolated.Files.Add("providers/one", "[{'id':'sample','fields':{'ok':{'kind':'int','tag':'A'}}}]");
+            isolated.Files.Add("providers/two", "[{'id':'fish','fields':{'weight':{'kind':'int','tag':'B'}}}]");
             string failure = null;
             var fallback = FieldRegistryFactory.Build(isolated, error => failure = error.Message);
             Check("Items19", isolated.Rejected && failure != null && failure.Contains("two[0]") &&
                 !fallback.Has(FieldKind.Item, "sample:ok") && fallback.Has(FieldKind.Item, "item:value"),
                 "reject entire conflicting pack");
+
+            bool duplicateType = false;
+            try
+            {
+                JsonProviderFactory.Load(new FieldRegistry(), name => name == "index"
+                    ? "{'types':['first','second'],'providers':['one']}"
+                    : "[{'id':'shared','members':{'n':{'kind':'int'}}}]");
+            }
+            catch (ArgumentException e) { duplicateType = e.Message.Contains("types/second[0]"); }
+            Check("DuplicateType", duplicateType, "duplicate id across type files");
 
             int invalid = 0;
             foreach (var field in new[] {
@@ -294,16 +305,17 @@ namespace Storehand.Game
                 probe.RegisterKind(new ItemFieldProvider());
                 try
                 {
-                    JsonProviderFactory.Load(probe, name => name == "index" ? "['example']" :
+                    JsonProviderFactory.Load(probe, name => name == "index" ? "{'providers':['example']}" :
                         "[{'id':'example','fields':{'bad':" + field + "}}]");
                 }
                 catch (ArgumentException) { invalid++; }
             }
             Check("InvalidFields", invalid == 7, "rejected " + invalid + " invalid fields");
-            foreach (string bad in new[] { "[]", "[\"../file\"]", "[\"fish\",\"fish\"]" })
+            foreach (string bad in new[] { "[]", "{'providers':['../file']}", "{'providers':['fish','Fish']}",
+                "{'types':['../bad'],'providers':['fish']}", "{'types':['a','A'],'providers':['fish']}" })
             {
                 bool rejected = false;
-                try { JsonProviderFactory.Load(new FieldRegistry(), _ => bad); }
+                try { JsonProviderFactory.Load(new FieldRegistry(), name => name == "index" ? bad : throw new Exception("unsafe read: " + name)); }
                 catch (ArgumentException) { rejected = true; }
                 Check("Invalid" + bad, rejected, "invalid index");
             }

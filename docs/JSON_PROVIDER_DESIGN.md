@@ -28,7 +28,16 @@
 
 一个 ProviderId 是一个脚本命名空间。一个 JSON 对象或一个 C# 实例各自实现一组字段，有自己的 Supports。一个命名空间可以由多组共同提供。脚本不需要知道实现来源。
 
-首版在 `mod/config/providers/index.json` 放文件名列表，例如 `["fish", "animal"]`，由 ModHelper.ReadModFileText 读取本 MOD 的 `config/providers/<文件名>.json`。每个文件是一个数组，文件名只用于发现与诊断。以下是 `fish.json` 的最小示例。
+[mod/config/index.json](../mod/config/index.json) 分别列出类型和 Provider 文件名，省略目录和扩展名。例如：
+
+```json
+{
+  "types": ["animal", "gun"],
+  "providers": ["fish", "animal", "gun"]
+}
+```
+
+加载器通过 ModHelper.ReadModFileText 先读取 `config/types/<文件名>.json`，再读取 `config/providers/<文件名>.json`。不使用复合类型时可省略 `types`。两份列表各自按顺序加载，同一列表内的文件名忽略大小写判重，跨目录可以同名。文件名只用于定位和诊断。各文件均为非空数组，每条定义用 `id` 命名。类型 ID 在所有文件中必须唯一，详见[复合类型示例](FIELDS_AND_I18N.md#json-复合类型)。以下是 `providers/fish.json` 的最小示例。
 
 ```json
 [

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "gun_attribute",
+    "default": "value",
+    "members": {
+      "value": {
+        "kind": "int",
+        "tag": "GUN_CURRENT_{attr}_TAG"
+      },
+      "base": {
+        "kind": "int",
+        "tag": "GUN_{attr}_TAG"
+      }
+    }
+  }
+]

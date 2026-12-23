@@ -1,0 +1,28 @@
+[
+  {
+    "id": "gene",
+    "default": "value",
+    "members": {
+      "value": {
+        "kind": "float",
+        "tag": "{tag}"
+      },
+      "a": {
+        "kind": "float",
+        "tag": "{tag}_ALLELE_A"
+      },
+      "b": {
+        "kind": "float",
+        "tag": "{tag}_ALLELE_B"
+      },
+      "partner_a": {
+        "kind": "float",
+        "tag": "{tag}_PARTNER_ALLELE_A"
+      },
+      "partner_b": {
+        "kind": "float",
+        "tag": "{tag}_PARTNER_ALLELE_B"
+      }
+    }
+  }
+]

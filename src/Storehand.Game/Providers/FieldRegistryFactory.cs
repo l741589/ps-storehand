@@ -38,7 +38,7 @@ namespace Storehand.Game
                 JsonProviderFactory.Load(registry, name =>
                 {
                     if (replay) return files[name];
-                    var text = ModHelper.ReadModFileText("storehand", "config/providers/" + name + ".json");
+                    var text = ModHelper.ReadModFileText("storehand", "config/" + name + ".json");
                     files?.Add(name, text);
                     return text;
                 });

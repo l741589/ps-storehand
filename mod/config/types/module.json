@@ -1,0 +1,20 @@
+[
+  {
+    "id": "module_attribute",
+    "default": "value",
+    "members": {
+      "value": {
+        "kind": "int",
+        "tag": "BONUS_PERCENTAGE_{attr}_INT"
+      },
+      "temp": {
+        "kind": "int",
+        "tag": "TEMP_PERCENTAGE_{attr}_INT"
+      },
+      "learning_max": {
+        "kind": "int",
+        "tag": "LEARNING_ALGO_MAX_{attr}_INT"
+      }
+    }
+  }
+]

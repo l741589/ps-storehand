@@ -1,0 +1,30 @@
+{
+  "types": [
+    "animal",
+    "module",
+    "gun"
+  ],
+  "providers": [
+    "module",
+    "machine",
+    "power",
+    "battery",
+    "turbo",
+    "converter",
+    "animal",
+    "fish",
+    "plant",
+    "dna",
+    "berry",
+    "wine",
+    "food",
+    "chem",
+    "gun",
+    "gunmod",
+    "ammo",
+    "recipe",
+    "usage",
+    "document",
+    "item"
+  ]
+}

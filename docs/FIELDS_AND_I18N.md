@@ -8,7 +8,7 @@
 
 > 物品专属字段见[库存调查](ITEM_PROVIDER_PLAN.md)。现有及拟议字段的译名依据见[字段译名与计算规则](ITEM_FIELD_I18N.md)。
 
-> [Provider 重构设计](ITEM_MAP_DESIGN.md) 的基础类型与现有字段已接入。[JSON Provider](JSON_PROVIDER_DESIGN.md) 从 `config/providers/index.json` 按序加载。适用性、标签槽、Set 和 Percent 由配置指定。原生计算与领域 Map 由 C# 提供。
+> [Provider 重构设计](ITEM_MAP_DESIGN.md) 的基础类型与现有字段已接入。[JSON Provider](JSON_PROVIDER_DESIGN.md) 从 `config/index.json` 按序加载。适用性、标签槽、Set 和 Percent 由配置指定。原生计算与领域 Map 由 C# 提供。
 
 ## 1. 已实现的架构
 
@@ -35,7 +35,7 @@
 
 ## 2. 内置字段清单
 
-物品扩展见 [JSON 配置索引](../mod/config/providers/index.json)与 [C# 领域计算](../src/Storehand.Game/Providers/Domains)。225 个 JSON 字段与 19 个 C# 字段使用相同的绑定入口。状态字典不可用或分组不适用时整个字段缺失。适用时，enabled 将禁用或缺少的标记读为 false，其他标量要求标签启用。集合没有成员时返回空集。脚本重载重新读取配置，任一组无效则记录错误并仅保留基础字段。
+物品扩展见 [JSON 配置索引](../mod/config/index.json)与 [C# 领域计算](../src/Storehand.Game/Providers/Domains)。184 个 JSON 顶层字段与 19 个 C# 字段使用相同的绑定入口。状态字典不可用或分组不适用时整个字段缺失。适用时，enabled 将禁用或缺少的标记读为 false，其他标量要求标签启用。集合没有成员时返回空集。脚本重载重新读取配置，任一组无效则记录错误并仅保留基础字段。
 
 配方按材料 ID 合并同单位数量，单位冲突仍可用 has 检查存在性，数量和单位均不可读。植物按已注册的正等级特性查 rank。脚本示例见[物品专属条件](SCRIPT_LANGUAGE.md#物品专属条件)。
 
@@ -172,18 +172,19 @@
 
 ## JSON 复合类型
 
-在 [index.json](../mod/config/providers/index.json) 列出 `types` 后，加载器优先读取 [types.json](../mod/config/providers/types.json)。每个类型声明有序的 `members` 和可选的 `default`。以下为类型定义示例。
+[配置索引](../mod/config/index.json) 的 `types` 列出 [types 目录](../mod/config/types)下的文件名。每个文件是一个数组，可声明多个类型。类型用 `id` 命名，包含有序的 `members` 和可选的 `default`。以下为 [gun.json](../mod/config/types/gun.json) 的定义。
 
 ```json
-{
-  "gun_attribute": {
+[
+  {
+    "id": "gun_attribute",
     "default": "value",
     "members": {
       "value": { "kind": "int", "tag": "GUN_CURRENT_{attr}_TAG" },
       "base": { "kind": "int", "tag": "GUN_{attr}_TAG" }
     }
   }
-}
+]
 ```
 
 在 Provider 的 `fields` 中引用该类型。

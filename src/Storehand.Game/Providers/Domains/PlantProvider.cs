@@ -12,7 +12,13 @@ namespace Storehand.Providers
             Read("traits", "traits", i => FieldValue.Reference("traits", i)));
 
         internal static Provider CreateMapProvider() =>
-            new LookupMapProvider<GameItem, TraitEntry>("traits", "plant/trait", TraitEntryProvider.KindId, Trait);
+            new LookupMapProvider<GameItem, TraitEntry>("traits", "plant/trait", TraitEntryProvider.KindId, Trait, TraitKeys);
+
+        private static IEnumerable<string> TraitKeys(GameItem item)
+        {
+            foreach (var pair in PlantGeneticsHelper.GetTraits(item))
+                if (pair.Item2 > 0) yield return pair.Item1.id;
+        }
 
         private static TraitEntry Trait(GameItem item, string key)
         {

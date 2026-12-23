@@ -9,7 +9,8 @@
     "fields": {
       "plant_id": {
         "kind": "string",
-        "tag": "PLANT_ID_STRING"
+        "tag": "PLANT_ID_STRING",
+        "valueCatalog": "item"
       },
       "genetic_heat": {
         "kind": "int",
@@ -17,7 +18,8 @@
       },
       "harvest_id": {
         "kind": "string",
-        "tag": "HARVEST_ITEM_ID"
+        "tag": "HARVEST_ITEM_ID",
+        "valueCatalog": "item"
       },
       "harvest_quantity": {
         "kind": "int",
@@ -85,7 +87,8 @@
     "fields": {
       "taste_text": {
         "kind": "string",
-        "tag": "PLANT_TASTE_DISPLAY_STRING"
+        "tag": "PLANT_TASTE_DISPLAY_STRING",
+        "valueCatalog": "plant/trait"
       }
     }
   }

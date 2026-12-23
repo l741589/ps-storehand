@@ -94,6 +94,10 @@
 
 ### 3.2 哪些名称/值会绑定
 
+- 作物编号、收获物编号和配方产物使用 `item` 目录。口味和机器 DNA 特性使用 `plant/trait`。鱼种、动物物种和制造商分别从 `fish.species`、`animal.species`、`item.manufacturer` 的 `.keys.properties` 注册 ID 并查游戏原生表。
+- 已移除 55 条中文直接覆盖，其中 53 条与原生译文相同，另两条恢复原生字段名。旧脚本中的 `chem:注射器标签` 改用 `chem:标签`（`chem:injector_label`），`module:卡住` 改用 `module:模组卡住`（`module:stuck`）。`标签` 在这里表示注射器的标签编号，查询物品标签集合仍用 `tag has`。
+- 升级时注意旧安装目录中残留的 `animal.sex.zh.properties`、`animal.status.zh.properties`、`module.effect.zh.properties` 会优先于游戏表。保留自定义内容，移除未修改的旧版文件。
+
 | 对象 | 绑定方式 | 范围与边界 |
 |---|---|---|
 | 根、事件 | `alias/root`、`alias/event`；根域只允许公开根名 | 运行时 `RootRegistry.Reload` 总是读基础 `aliases.properties` + 当前玩家 locale 的 `.properties`/`.extra.properties`；`ScriptTranslations` 的脚本绑定仅在 `zh` 读含中文的基表，其余读声明 locale 文件 + `.extra`。当前仓库只有基表，没有各 locale 文件。 |

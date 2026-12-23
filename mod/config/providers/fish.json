@@ -9,7 +9,8 @@
     "fields": {
       "species": {
         "kind": "string",
-        "tag": "FISH_SPECIES_TAG"
+        "tag": "FISH_SPECIES_TAG",
+        "valueCatalog": "fish/species"
       },
       "age": {
         "kind": "int",

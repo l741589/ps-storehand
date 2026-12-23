@@ -1,4 +1,5 @@
 using System.Linq;
+using Storehand.Scripts;
 
 namespace Storehand.Providers
 {
@@ -6,6 +7,9 @@ namespace Storehand.Providers
     {
         internal static void Register(FieldRegistry registry)
         {
+            registry.RegisterCatalog("animal", "species", ScriptTranslations.CatalogIds("animal.species"));
+            registry.RegisterCatalog("fish", "species", ScriptTranslations.CatalogIds("fish.species"));
+            registry.RegisterCatalog("item", "manufacturer", ScriptTranslations.CatalogIds("item.manufacturer"));
             registry.RegisterCatalog("animal", "status", new[] { "dead", "diseased", "pregnant" });
             registry.RegisterCatalog("animal", "sex", new[] { "MALE", "FEMALE" });
             registry.RegisterCatalog("gunmod", "slot", new[] { "rail", "underbarrel", "barrel", "magazine", "stock", "special" });

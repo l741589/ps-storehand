@@ -1,10 +1,25 @@
 # 字段译名与计算规则
 
-对应[库存规划](ITEM_PROVIDER_PLAN.md)，游戏 1.0.1.5。按 Provider 分节，字段列就是 properties 左侧的 key，完整脚本名为 `ProviderId:字段`。中文列给出脚本短名。已接入的字段及限制见下表，现有字段以 [当前实现](FIELDS_AND_I18N.md) 为准。
+对应[库存规划](ITEM_PROVIDER_PLAN.md)，基础样本来自游戏 1.0.1.5，以下译名与值目录补充核对至 1.0.2.2。按 Provider 分节，字段列就是 properties 左侧的 key，完整脚本名为 `ProviderId:字段`。中文列给出脚本短名。已接入的字段及限制见下表，现有字段以 [当前实现](FIELDS_AND_I18N.md) 为准。
 
-- 每行的 Storehand 资源位置为 `<ProviderId>.fields.zh.properties`。有独立且唯一的原生名称时可在 `<ProviderId>.fields.keys.properties` 用同一字段名指向游戏键。原文默认来自 Mechanic，其他表注明表名。原文仅去掉首尾空白。
+- 字段名优先复用游戏译文，在 `<ProviderId>.fields.keys.properties` 中引用原生键。`<ProviderId>.fields.zh.properties` 用于补缺，加载时同名的直接译文优先。原文默认来自 Mechanic，其他表注明表名。原文仅去掉首尾空白。
 - 本地化 key 列列出可作译名依据的词条，包括同概念的其他界面用词和提示模板，不保证该物品直接调用该键。句子、同键多义、带占位符和派生字段采用中文短名，不能把整句直接绑定为字段名。“本地”标出了建议的文件及键（# 后是键名），表示未确认独立游戏键，使用所列 Storehand 中文名，不推断游戏一定没有文本。仅内部编号等可保留英文。
 - 除标明的运算外，规划字段直接读取对应标签，不从显示名反推。布尔开关读实际布尔值，存在性标签读启用位。枚举翻译见末尾。已实现字段中的新增短名亦为建议，不能据此假定当前可用。
+
+## 已接入的值目录示例
+
+字段名和比较值分别翻译。下表中的中文条件可用于中文脚本，内部 ID 也可直接使用。
+
+| 中文条件 | 值目录 | 内部 ID |
+|---|---|---|
+| `plant:口味="难以下咽"` | `plant/trait` | `unappetizing` |
+| `plant:作物编号="填料草种子"` | `item` | `fillerweed_seed` |
+| `plant:收获物编号="填料草"` | `item` | `fillerweed` |
+| `fish:鱼种="阴沟罗非鱼"` | `fish/species` | `FISH_GUTTER_TILAPIA` |
+| `animal:物种="老鼠"` | `animal/species` | `ANIMAL_RAT` |
+| `item:制造商="共和国海军"` | `item/manufacturer` | `republic_navy` |
+
+`machine:dna_trait` 与 `plant:traits` 的键共用 `plant/trait` 目录。`recipe:output_id` 与 `recipe:ingredients` 的键共用 `item` 目录。按物品生成的条件见[插入物品说明](SCRIPT_MANAGER.md)。
 
 ## 表格读法
 
@@ -328,7 +343,7 @@ state 为 Int，1 表示发酵中，2 表示成品。quality_tier 为 Int，按�
 | `narcotic_value` | Int | 麻醉值 | 本地 `chem.fields.zh.properties#narcotic_value` | — | `tag.NARCOTIC_VALUE.valueInt` |
 | `injector_model` | String | 注射器型号 | 本地 `chem.fields.zh.properties#injector_model` | — | `tag.INJECTOR_MODEL.valueString` |
 | `injector_company` | String | 注射器厂商 | 本地 `chem.fields.zh.properties#injector_company` | — | `tag.INJECTOR_COMPANY.valueString` |
-| `injector_label` | Int | 注射器标签 | `ins_inj_issue_label` | 标签 | 仅 CATEGORY_GENUINE_INJECTOR 可见且已揭露时读 `tag.INJECTOR_LABEL.valueInt`，其余六个外观字段按 InjectorUI.OnInit 读取 |
+| `injector_label` | Int | 标签 | `ins_inj_issue_label` | 标签 | 仅 CATEGORY_GENUINE_INJECTOR 可见且已揭露时读 `tag.INJECTOR_LABEL.valueInt`，其余六个外观字段按 InjectorUI.OnInit 读取 |
 | `injector_color` | Int | 注射器颜色 | 本地 `chem.fields.zh.properties#injector_color` | — | `tag.INJECTOR_COLOR.valueInt` |
 | `injector_body` | Int | 瓶体 | `ins_inj_issue_body` | 瓶体 | `tag.INJECTOR_BODY.valueInt` |
 | `injector_indicator` | Int | 指示灯 | `ins_inj_issue_indicator` | 指示灯 | `tag.INJECTOR_INDICATOR.valueInt` |

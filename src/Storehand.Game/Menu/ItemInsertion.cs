@@ -206,6 +206,36 @@ namespace Storehand.Menu
             ShowItemOptions(item, new ScriptTranslations(fields).For(file), fields);
         }
 
+        private static string CatalogValue(ScriptLanguage language, string catalog, string id, bool raw)
+        {
+            if (raw || catalog == null) return id;
+            string label = language.Display(catalog, id);
+            return language.Resolve(catalog, label) == id ? label : id;
+        }
+
+        private static IEnumerable<string> MapOptions(FieldRegistry registry, Provider map, IKeyEnumerable keys,
+            FieldValue value, string path, ScriptLanguage language, bool raw)
+        {
+            foreach (var id in keys.Keys(value))
+            {
+                var step = map.Get(id);
+                if (step == null || !(step.Read(value) is FieldValue entry)) continue;
+                string key = QuoteName(CatalogValue(language, map.KeyCatalog, id, raw));
+                yield return path + " has " + key;
+                string memberPath = path + "." + key;
+                var provider = registry.Kind(entry.Kind);
+                if (provider.AsNumber?.Invoke(entry) is Number number)
+                    yield return memberPath + "=" + number.Integer.ToString(CultureInfo.InvariantCulture);
+                if (!(provider is IEntryMembers members)) continue;
+                foreach (var name in members.AdditionalMembers)
+                {
+                    var member = provider.Get(name)?.Read(entry);
+                    if (member is FieldValue result && result.Kind == FieldKind.Bool)
+                        yield return memberPath + "." + name + (result.NumberValue.Integer == 0 ? "=false" : "=true");
+                }
+            }
+        }
+
         internal static IEnumerable<string> DomainOptions(GameItem item, FieldRegistry registry,
             ScriptLanguage lang, bool raw)
         {
@@ -225,11 +255,13 @@ namespace Storehand.Menu
                         key = label;
                     }
                     string path = group.ProviderId + ":" + key;
-                    string Value(string id)
+                    string Value(string id) => QuoteName(CatalogValue(lang, field.ValueCatalog, id, raw));
+                    var kind = registry.Kind(v.Kind);
+                    if (kind is IKeyEnumerable keys)
                     {
-                        if (raw || field.ValueCatalog == null) return QuoteName(id);
-                        var label = lang.Display(field.ValueCatalog, id);
-                        return QuoteName(lang.Resolve(field.ValueCatalog, label) == id ? label : id);
+                        foreach (var option in MapOptions(registry, kind, keys, v, path, lang, raw))
+                            yield return option;
+                        continue;
                     }
                     switch (v.Kind)
                     {

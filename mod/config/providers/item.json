@@ -12,7 +12,8 @@
       },
       "manufacturer": {
         "kind": "string",
-        "tag": "manufacturer"
+        "tag": "manufacturer",
+        "valueCatalog": "item/manufacturer"
       },
       "pinned": {
         "kind": "enabled",

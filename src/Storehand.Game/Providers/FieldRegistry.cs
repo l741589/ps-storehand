@@ -82,7 +82,7 @@ namespace Storehand.Providers
         }
 
         private static bool BuiltinCatalog(string name) =>
-            name == "item/type" || name == "item/tag" ||
+            name == "item" || name == "item/type" || name == "item/tag" ||
             name == "item/feature" || name == "item/contrabandLevel";
 
         private static void CheckId(string id)

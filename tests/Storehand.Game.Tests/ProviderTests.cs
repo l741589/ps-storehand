@@ -6,6 +6,7 @@ using Storehand.Core.Fields;
 using Storehand.Core.Lang;
 using Storehand.Providers;
 using Storehand.Scripts;
+using UnityEngine.Localization.Settings;
 
 namespace Storehand.Game
 {
@@ -50,7 +51,7 @@ namespace Storehand.Game
             Check("Items01", samples.ContainsKey("module") && samples.ContainsKey("fish"),
                 string.Join(", ", samples.Select(x => x.Key + "=" + x.Value)));
             var injectors = items.Where(i => i.IsTag("INS_INJECTOR_TAG") && i.itemFeatures != null).ToList();
-            var label = Match("chem:注射器标签 != 2147483647");
+            var label = Match("chem:标签 != 2147483647");
             bool Known(GameItem i) => i.itemFeatures.Any(f => f != null && f.identifier == "CATEGORY_GENUINE_INJECTOR"
                 && ItemQuery.Visible(i, f) && f.IsExposed()) && i.IsTag("INJECTOR_LABEL");
             Check("InjectorFeatures", injectors.Any(Known) && injectors.Any(i => !Known(i)) &&
@@ -89,6 +90,43 @@ namespace Storehand.Game
             var sample = items.First(premium);
             var options = Menu.ScriptMenuWindow.DomainOptions(sample, registry, lang, false).ToList();
             Check("Items09", options.Count > 0 && options.All(o => Match(o)(sample)), "menu round trip");
+            bool Localized(string catalog, string id, string label) =>
+                lang.Display(catalog, id) == label && lang.Resolve(catalog, label) == id;
+            Check("Items20", Localized("plant/trait", "unappetizing", "难以下咽")
+                && Localized("fish/species", "FISH_GUTTER_TILAPIA", "阴沟罗非鱼")
+                && Localized("item", "fillerweed_seed", "填料草种子")
+                && Localized("item", "fillerweed", "填料草")
+                && Localized("animal/species", "ANIMAL_RAT", "老鼠")
+                && Localized("item/manufacturer", "republic_navy", "共和国海军"), "localized values");
+            bool MenuMatches(GameItem source, string prefix, int count, bool raw)
+            {
+                var choices = Menu.ScriptMenuWindow.DomainOptions(source, registry, lang, raw)
+                    .Where(o => o.StartsWith(prefix) && (o.Contains(" has ") || o.Contains("."))).ToArray();
+                return choices.Length >= count && choices.All(o => Match(o)(source));
+            }
+            Check("Items21", new[] { true, false }.All(raw =>
+                MenuMatches(items.First(rank), raw ? "plant:traits" : "plant:植物特性", 2, raw)
+                && MenuMatches(items.First(metal), raw ? "recipe:ingredients" : "recipe:配方材料", 3, raw)), "map menu round trip");
+            var zh = LocalizationSettings.AvailableLocales.Locales.First(l => ScriptTranslations.Code(l) == "zh");
+            var duplicates = new List<string>();
+            foreach (string resource in registry.Providers.Select(p => p.ProviderId + ".fields")
+                .Concat(registry.Catalogs.Keys.Select(k => k.Replace('/', '.'))).Distinct())
+            {
+                Dictionary<string, string> ReadLabels(string suffix)
+                {
+                    string path = "config/i18n/" + resource + suffix + ".properties";
+                    return TranslationIndex.Properties(path, ModHelper.ModFileExists("storehand", path)
+                        ? ModHelper.ReadModFileText("storehand", path) : null, message => throw new Exception(message));
+                }
+                var direct = ReadLabels(".zh");
+                if (direct.Count == 0) continue;
+                var native = TranslationIndex.MergeLabels(new Dictionary<string, string>(), ReadLabels(".keys"),
+                    (table, key) => LocalizationSettings.StringDatabase.GetTable(table, zh)?.GetEntry(key)?.LocalizedValue);
+                foreach (var pair in direct)
+                    if (native.TryGetValue(pair.Key, out var nativeLabel) && nativeLabel == pair.Value)
+                        duplicates.Add(resource + "." + pair.Key);
+            }
+            Check("Items23", duplicates.Count == 0, "redundant zh overrides: " + string.Join(", ", duplicates));
             var qualifiedFish = items.First(fish);
             var dict = (qualifiedFish.modifiedState ?? qualifiedFish.state).dict;
             var snapshot = new Dictionary<string, TagState>(dict);
@@ -122,6 +160,9 @@ namespace Storehand.Game
                 Check("Items13", has(qualifiedFish) && !metal(qualifiedFish) && units(qualifiedFish), "count overflow");
                 Flag("REQUIRED_ITEM_IN_USES_1");
                 Check("Items14", has(qualifiedFish) && !metal(qualifiedFish) && !units(qualifiedFish), "mixed units");
+                var mixed = Menu.ScriptMenuWindow.DomainOptions(qualifiedFish, registry, lang, true)
+                    .Where(o => o.StartsWith("recipe:ingredients")).ToArray();
+                Check("Items22", mixed.Length == 1 && mixed[0].Contains(" has ") && Match(mixed[0])(qualifiedFish), "mixed menu");
                 Flag("power_source_item");
                 Int("power_source_item_energy", 40);
                 Int("power_source_item_max_energy", 0);
@@ -139,6 +180,18 @@ namespace Storehand.Game
                 var target = QueryTarget.ForItem(qualifiedFish, 0);
                 Check("Items17", registry.TryGet(target, "module:effects", out var effects)
                     && ((IReadOnlyCollection<string>)effects.Receiver).Count == 1, "deduplicate slots");
+                Str("ANIMAL_SPECIES_TAG", "ANIMAL_RAT");
+                Str("FISH_SPECIES_TAG", "FISH_GUTTER_TILAPIA");
+                Str("PLANT_ID_STRING", "fillerweed_seed");
+                Str("HARVEST_ITEM_ID", "fillerweed");
+                Str("PLANT_TASTE_DISPLAY_STRING", "unappetizing");
+                Str("manufacturer", "republic_navy");
+                var translated = Menu.ScriptMenuWindow.DomainOptions(qualifiedFish, registry, lang, false).ToList();
+                var wanted = new[] { "plant:口味=\"难以下咽\"", "plant:作物编号=\"填料草种子\"",
+                    "plant:收获物编号=\"填料草\"", "fish:鱼种=\"阴沟罗非鱼\"", "animal:物种=\"老鼠\"",
+                    "item:制造商=\"共和国海军\"" };
+                var missing = wanted.Where(o => !translated.Contains(o) || !Match(o)(qualifiedFish)).ToArray();
+                Check("Items24", missing.Length == 0, "missing or unmatched: " + string.Join(", ", missing));
             }
             finally
             {

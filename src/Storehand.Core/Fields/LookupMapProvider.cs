@@ -1,9 +1,20 @@
 using System;
+using System.Collections.Generic;
 
 namespace Storehand.Core.Fields
 {
+    public interface IKeyEnumerable
+    {
+        IEnumerable<string> Keys(FieldValue value);
+    }
+
+    public interface IEntryMembers
+    {
+        IReadOnlyList<string> AdditionalMembers { get; }
+    }
+
     // A map keeps its receiver. Both membership and keyed reads query the current state.
-    public sealed class LookupMapProvider<TSource, TEntry> : Provider<TSource>, IMembership
+    public sealed class LookupMapProvider<TSource, TEntry> : Provider<TSource>, IMembership, IKeyEnumerable
         where TSource : class where TEntry : class
     {
         public override string Kind { get; }
@@ -11,15 +22,20 @@ namespace Storehand.Core.Fields
         public Func<FieldValue, string, bool> Has { get; }
         private readonly string entryKind;
         private readonly Func<TSource, string, TEntry> find;
+        private readonly Func<TSource, IEnumerable<string>> keys;
 
-        public LookupMapProvider(string kind, string catalog, string entryKind, Func<TSource, string, TEntry> find)
+        public LookupMapProvider(string kind, string catalog, string entryKind, Func<TSource, string, TEntry> find,
+            Func<TSource, IEnumerable<string>> keys)
         {
             Kind = kind;
             KeyCatalog = catalog;
             this.entryKind = entryKind;
             this.find = find ?? throw new ArgumentNullException(nameof(find));
+            this.keys = keys ?? throw new ArgumentNullException(nameof(keys));
             Has = (value, key) => find((TSource)value.Receiver, key) != null;
         }
+
+        public IEnumerable<string> Keys(FieldValue value) => keys((TSource)value.Receiver);
 
         public override BoundMember Get(string key)
         {

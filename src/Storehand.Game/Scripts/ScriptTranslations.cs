@@ -47,6 +47,9 @@ namespace Storehand.Scripts
         private static string Read(string path) =>
             ModHelper.ModFileExists("storehand", path) ? ModHelper.ReadModFileText("storehand", path) : null;
 
+        internal static IEnumerable<string> CatalogIds(string resource) =>
+            Properties(resource + ".keys").Keys.OrderBy(id => id, StringComparer.Ordinal);
+
         private static Dictionary<string, string> Properties(string name)
         {
             string path = "config/i18n/" + name + ".properties";

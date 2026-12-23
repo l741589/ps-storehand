@@ -145,7 +145,7 @@ namespace Storehand.Core.Tests
                     var entries = new Dictionary<string, int[]>();
                     var map = new LookupMapProvider<Dictionary<string, int[]>, int[]>(
                         "test_map", "test/keys", "test_entry",
-                        (source, key) => source.TryGetValue(key, out var entry) ? entry : null);
+                        (source, key) => source.TryGetValue(key, out var entry) ? entry : null, source => source.Keys);
                     var target = FieldValue.Reference(map.Kind, entries);
                     var read = map.Get("key");
                     t.Equal("test/keys", map.KeyCatalog, "键目录");
@@ -153,11 +153,13 @@ namespace Storehand.Core.Tests
                     t.Equal(false, map.Has(target, "key"), "缺键");
                     t.Equal(false, read.Read(target).HasValue, "无条目");
                     entries["key"] = new[] { 0 };
+                    t.Equal("key", string.Join(",", map.Keys(target)), "枚举当前键");
                     t.Equal(true, map.Has(target, "key"), "零值键存在");
                     t.Equal(0, ((int[])read.Read(target).Value.Receiver)[0], "读取零值");
                     entries["key"] = new[] { 3 };
                     t.Equal(3, ((int[])read.Read(target).Value.Receiver)[0], "重新读取同一键");
                     entries.Remove("key");
+                    t.Equal("", string.Join(",", map.Keys(target)), "不缓存已删除的键");
                     t.Equal(false, read.Read(target).HasValue, "删除后缺失");
                 }
             });

@@ -7,7 +7,8 @@
     "fields": {
       "species": {
         "kind": "string",
-        "tag": "ANIMAL_SPECIES_TAG"
+        "tag": "ANIMAL_SPECIES_TAG",
+        "valueCatalog": "animal/species"
       },
       "sex": {
         "kind": "string",

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Storehand.Core.Fields;
 
 namespace Storehand.Providers
@@ -10,8 +11,9 @@ namespace Storehand.Providers
         public bool? InUses;
     }
 
-    internal sealed class IngredientEntryProvider : Provider<IngredientEntry>
+    internal sealed class IngredientEntryProvider : Provider<IngredientEntry>, IEntryMembers
     {
+        public IReadOnlyList<string> AdditionalMembers { get; } = Array.AsReadOnly(new[] { "in_uses" });
         internal const string KindId = "ingredients_entry";
         public override string Kind => KindId;
         protected override Func<IngredientEntry, Number?> ReadNumber =>

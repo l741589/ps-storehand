@@ -359,7 +359,9 @@ namespace Storehand.Game
                     cn.Resolve("field/Item", "容量") == "capacity" &&
                     cn.Resolve("field/Item/item", "液体量") == "liquid" &&
                     cn.Resolve("field/Inventory", "空余格数") == "free" &&
-                    cn.Resolve("field/Item", "标签") == "标签", "field resources and scope");
+                    cn.Resolve("field/Item", "标签") == "injector_label" &&
+                    cn.Resolve("field/Item/chem", "标签") == "injector_label" &&
+                    cn.Resolve("field/Item/module", "模组卡住") == "stuck", "field resources and scope");
                 var pane = TakeFrom(Compile("zh", "* from fridge::冷藏区"));
                 Verify("L13", pane.Source.From[0].Pane == "chill" && pane.Source.From[0].Name.Pane == "chill" &&
                     en.Blocks[0].Language.Resolve("pane", "冷藏区") == "冷藏区", "localized fridge pane");

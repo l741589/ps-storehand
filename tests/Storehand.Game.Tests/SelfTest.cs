@@ -1079,11 +1079,27 @@ namespace Storehand.Game
                     " from inv to `__absent_destination__` overflow stop take " + uid + " from inv end", "empty.pssh");
                 Add(suite, empty.Stats.Failed == 1 && empty.Stats.Taken == 0
                     ? Ok("X05", "empty destination stops block") : No("X05", empty.Stats.Summary));
+                var blocked = RunInline("on test do take " + uid +
+                    " from inv to `__absent_destination__` overflow repeat take " + uid + " from inv end", "blocked.pssh");
+                Add(suite, blocked.Error == null && blocked.Stats.Failed == 1 && blocked.Stats.Taken == 1
+                    ? Ok("RepeatBlocked", "stop on no progress and continue block")
+                    : No("RepeatBlocked", blocked.Error ?? blocked.Stats.Summary));
                 var relative = RunInline("on test do within back > do take " + uid +
                     " end take " + uid + " from inv > end", "relative.pssh");
                 Add(suite, relative.Stats.Taken == 1 && relative.Error == null
                     ? Ok("X06", "scope exit") : No("X06", relative.Error ?? relative.Stats.Summary));
                 break;
+            }
+
+            // Items already in inv drain memory one by one without a physical move.
+            foreach (var cap in new[] { " 1", " 2", "" })
+            {
+                var repeat = RunInline("on test do take 3 * from inv > put 1 to inv overflow repeat" +
+                    cap + " take 3 * from inv > end", "repeat.pssh");
+                string id = "RepeatPut" + cap.Trim();
+                int expected = cap == " 1" ? 4 : cap == " 2" ? 5 : 6;
+                Add(suite, repeat.Error == null && repeat.Stats.Taken == expected && repeat.Stats.Moved == 0
+                    ? Ok(id, repeat.Stats.Summary) : No(id, repeat.Error ?? repeat.Stats.Summary));
             }
 
             Add(suite, CheckNestedInventory(inv, back, suite));

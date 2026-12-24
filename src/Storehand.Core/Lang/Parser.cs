@@ -282,7 +282,7 @@ namespace Storehand.Core.Lang
                 if (IsKeyword("overflow"))
                 {
                     Advance();
-                    take.Overflow = ParseOverflow();
+                    take.Overflow = ParseOverflow(out take.RepeatLimit);
                     take.OverflowSpecified = true;
                 }
             }
@@ -319,7 +319,7 @@ namespace Storehand.Core.Lang
             if (IsKeyword("overflow"))
             {
                 Advance();
-                put.Overflow = ParseOverflow();
+                put.Overflow = ParseOverflow(out put.RepeatLimit);
                 put.OverflowSpecified = true;
             }
             return put;
@@ -425,8 +425,9 @@ namespace Storehand.Core.Lang
             return new UseOn { Source = source, Target = target, Line = start.Line, Column = start.Column };
         }
 
-        private Storehand.Core.Lang.Overflow ParseOverflow()
+        private Storehand.Core.Lang.Overflow ParseOverflow(out int repeatLimit)
         {
+            repeatLimit = 0;
             Token token = Current;
             if (token.Kind != TokenKind.Identifier)
             {
@@ -434,6 +435,18 @@ namespace Storehand.Core.Lang
             }
             if (token.IsKeyword("skip")) { Advance(); return Storehand.Core.Lang.Overflow.Skip; }
             if (token.IsKeyword("stop")) { Advance(); return Storehand.Core.Lang.Overflow.Stop; }
+            if (token.IsKeyword("repeat"))
+            {
+                Advance();
+                repeatLimit = 1000;
+                if (Current.Kind == TokenKind.Integer)
+                {
+                    if (!int.TryParse(Current.Text, out repeatLimit) || repeatLimit <= 0)
+                        throw Fail(Current, "parse.repeat_limit");
+                    Advance();
+                }
+                return Storehand.Core.Lang.Overflow.Repeat;
+            }
             throw Fail(token, "parse.overflow_invalid");
         }
 

@@ -141,7 +141,7 @@ stmt     = take | put | "forget" | within | pour | verb ;
 take     = "take" options source ["to" ("memory" | target [overflow])] ;
 put      = "put" options [flatList] [filter] "to" target [overflow] ;
 options  = [INT] [("max" | "min") "by" field] ;
-overflow = "overflow" ("skip" | "stop") ;
+overflow = "overflow" ("skip" | "stop" | "repeat" [positiveInteger]) ;
 source   = [paths] ["from" ("memory" | scopes)] [filter] ;
 filter   = "where" cond ;
 target   = paths [filter] ;
@@ -325,6 +325,15 @@ end
 3. 排序后截取数量，不限量也按同一顺序处理。搬出、登记暂存及多物品动作共用。**读取暂存**且未指定排序时保持入队顺序。
 4. 每件从第一个目标依次尝试；只有已直接位于该目标且满足显式落位才可直接完成。已在较后目标不妨碍尝试较前目标。禁止放入自身或后代。父容器先搬走时未入选内容物自然跟随；入选的子物品轮到时仍须独立取出落位。
 5. 单目标放不下试下一目标。全部尝试仍失败/目标集合为空，按当前源物品 `overflow` 处理：`skip`（默认）继续下一件，`stop` 结束整个块。已满足或失败的仍占名次，不递补。已完成操作不回滚。
+
+`overflow repeat [N]` 重复当前语句。每轮重新选择来源和目标、排序并应用数量限制，轮内按 `skip` 处理失败。整轮既无实际搬运也无暂存增减时立即继续下一句。已在目标位置的物品若从暂存移除，也算有进展。首名放不下时，限量 1 的语句会停下，不递补。仅在原本允许 `overflow` 的位置可用，包括显式 `to memory`。
+
+上限 N 为正整数（1–2147483647），默认 1000，首轮计入。最后一轮仍有进展时记录警告并继续下一句，已完成操作保留。各轮同步执行，大上限可能造成卡顿。
+
+```text
+take 1 `rat` from back to inv overflow repeat
+put 5 to back overflow repeat 9999
+```
 
 数量 N 对全部候选统一排名限量。`per` 为保留字，暂不支持。使用该关键字会导致整份脚本加载失败。请删除它以使用全局限额，同名物品用反引号引用。
 

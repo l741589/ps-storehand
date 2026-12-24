@@ -158,6 +158,7 @@ namespace Storehand.Core.Lang
         public bool ToSpecified;
         public Storehand.Core.Lang.Overflow Overflow = Storehand.Core.Lang.Overflow.Skip;
         public bool OverflowSpecified;
+        public int RepeatLimit;
 
         public override string Keyword
         {
@@ -175,6 +176,7 @@ namespace Storehand.Core.Lang
         public Addr[] To = new Addr[0];
         public Storehand.Core.Lang.Overflow Overflow = Storehand.Core.Lang.Overflow.Skip;
         public bool OverflowSpecified;
+        public int RepeatLimit;
 
         public override string Keyword
         {

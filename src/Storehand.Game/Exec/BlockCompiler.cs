@@ -93,6 +93,22 @@ namespace Storehand.Game
                 public StatementError(string location, Exception cause) : base(location + ": " + cause.Message, cause) { }
             }
 
+            private static ActionStep Repeat(ActionStep run, int limit, string location)
+            {
+                return (ctx, result) =>
+                {
+                    for (int round = 0; round < limit; round++)
+                    {
+                        int moved = result.Stats.Moved;
+                        int staged = ctx.Memory.Count;
+                        run(ctx, result);
+                        // A satisfied destination can drain memory without moving an item.
+                        if (ctx.Aborted || (moved == result.Stats.Moved && staged == ctx.Memory.Count)) return;
+                    }
+                    ShLog.Warn(location + " overflow repeat reached limit " + limit);
+                };
+            }
+
             private ActionStep CompileStatement(Statement statement, string path)
             {
                 if (statement is Take take)
@@ -102,7 +118,8 @@ namespace Storehand.Game
                     var sort = CompileSort(take.Sort, bindingLanguage);
                     var limit = take.Count;
                     var overflow = take.Overflow;
-                    return (ctx, result) => ctx.Executor.RunTake(source, to, sort, limit, overflow, ctx, result);
+                    ActionStep run = (ctx, result) => ctx.Executor.RunTake(source, to, sort, limit, overflow, ctx, result);
+                    return overflow == Overflow.Repeat ? Repeat(run, take.RepeatLimit, path + ":" + take.Line) : run;
                 }
                 if (statement is Put put)
                 {
@@ -112,7 +129,8 @@ namespace Storehand.Game
                     var sort = CompileSort(put.Sort, bindingLanguage);
                     var limit = put.Count;
                     var overflow = put.Overflow;
-                    return (ctx, result) => ctx.Executor.RunPut(what, where, to, sort, limit, overflow, ctx, result);
+                    ActionStep run = (ctx, result) => ctx.Executor.RunPut(what, where, to, sort, limit, overflow, ctx, result);
+                    return overflow == Overflow.Repeat ? Repeat(run, put.RepeatLimit, path + ":" + put.Line) : run;
                 }
                 if (statement is Forget) return (ctx, _) =>
                 {

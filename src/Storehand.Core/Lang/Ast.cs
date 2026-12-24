@@ -26,7 +26,8 @@ namespace Storehand.Core.Lang
     public enum Overflow
     {
         Skip = 0,
-        Stop = 1
+        Stop = 1,
+        Repeat = 2
     }
 
     /// <summary>Set of concrete ModHook names a block is bound to (spec section 11).</summary>

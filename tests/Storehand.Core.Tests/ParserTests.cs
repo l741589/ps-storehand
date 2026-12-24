@@ -12,6 +12,21 @@ namespace Storehand.Core.Tests
         {
             return new[]
             {
+                Case("Repeat01", "重复上限与语句边界",
+                    "on test do take 1 * from inv to memory overflow repeat put 1 to back overflow repeat 9999 forget end",
+                    (ctx, file) =>
+                {
+                    var steps = file.Blocks[0].Statements;
+                    ctx.Equal(3, steps.Count, "语句数");
+                    var take = (Take)steps[0];
+                    var put = (Put)steps[1];
+                    ctx.Equal(Overflow.Repeat, take.Overflow, "take");
+                    ctx.Equal(1000, take.RepeatLimit, "默认轮数");
+                    ctx.Equal(Overflow.Repeat, put.Overflow, "put");
+                    ctx.Equal(9999, put.RepeatLimit, "显式轮数");
+                    foreach (string bad in new[] { "repeat 0", "repeat -1", "repeat 1.5", "repeat 2147483648", "skip 2", "stop 2" })
+                        ctx.True(!new Compiler().Compile("on test do put to back overflow " + bad + " end", "bad.pssh").Success, bad);
+                }),
                 Case("HDR-01", "禁用脚本只保留 test，包括混合触发器和原生钩子",
                     "\uFEFF-- lang: zh\n-- disabled: true\nafter close_store, test do forget end\n" +
                     "on shutter_opened_early do forget end\non test do forget end", (ctx, file) =>

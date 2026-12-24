@@ -31,9 +31,11 @@ namespace Storehand.Game
         {
             try
             {
+                bool menuWasOpen = _menu != null && _menu.IsOpen;
                 if (_menu != null) _menu.Tick();
                 if (_menu != null && !_menu.IsInputFocused && !_menu.HasDialog && KeyBindHook.OpenPressed())
                 {
+                    menuWasOpen = true;
                     _menu.Toggle();
                 }
 
@@ -57,6 +59,8 @@ namespace Storehand.Game
 
                 if (_s0Done)
                 {
+                    Scripts.ScriptRuntime.Keys?.Tick(menuWasOpen || _menu == null || _menu.IsOpen ||
+                        _menu.HasDialog || _menu.IsInputFocused);
 #if STOREHAND_DEV_BUILD
                     PollRequests();
 #endif
@@ -83,6 +87,11 @@ namespace Storehand.Game
             {
                 ShLog.Error("Update", e);
             }
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) Scripts.ScriptRuntime.Keys?.Reset();
         }
 
         private void OnGUI()

@@ -11,6 +11,89 @@ namespace Storehand.Core.Tests
         {
             return new[]
             {
+                Case("KEY1", "组合键规范化和去重", "on test, key ' shift + CTRL + f6 ', key 'Ctrl+Shift+F6' when open = false do forget end",
+                    (ctx, r) =>
+                    {
+                        ctx.True(r.Success, "编译");
+                        var mask = r.Blocks[0].Hooks;
+                        ctx.True(mask.Count == 2 && mask.Contains("test") && mask.Contains("key_down:Ctrl+Shift+F6"), "标准名");
+                    }),
+                Case("KEY2", "仅松开绑定", "after key 'Ctrl+F6' do forget end",
+                    (ctx, r) =>
+                    {
+                        ctx.True(r.Success, "编译");
+                        var hooks = new HashSet<string>(r.Blocks[0].Hooks.Hooks);
+                        var p = new List<KeyPress>(KeyPress.Bind(hooks))[0];
+                        ctx.True(p.Up() == null, "未按先松");
+                        ctx.True(p.Down(KeyModifiers.Ctrl) == null, "按下不执行");
+                        ctx.True(p.Up() == "key_up:Ctrl+F6" && p.Up() == null, "松开不依赖当前修饰键且只触发一次");
+                        p.Down(KeyModifiers.None);
+                        ctx.True(p.Up() == null, "后按 Ctrl 无效");
+                        p.Down(KeyModifiers.Ctrl);
+                        p.Reset();
+                        ctx.True(p.Up() == null, "输入中断");
+                    }),
+                Case("KEY3", "禁用只留测试", "-- disabled: true\non key 'Num0', test do forget end\nafter key 'Alt+1' do forget end",
+                    (ctx, r) => ctx.True(r.Success && r.Blocks[0].Hooks.Count == 1 && r.Blocks[0].Hooks.Contains("test") &&
+                        r.Blocks[1].Hooks.Count == 0, "禁用")),
+                Case("KEY4", "无效键名和时序", "before key 'F6' do forget end",
+                    (ctx, r) =>
+                    {
+                        ctx.True(!r.Success && HasCode(r, "compile.key_before"), "禁止 before");
+                        foreach (string key in new[] { "", "Ctrl", "Ctrl+CTRL+A", "A+B", "F13", "Alt++1", "Mouse0", "1+Ctrl" })
+                        {
+                            var bad = new Compiler().Compile("on key '" + key + "' do forget end");
+                            ctx.True(!bad.Success && HasCode(bad, "compile.key_invalid"), key);
+                        }
+                        ctx.True(HasCode(new Compiler().Compile("on key F6 do forget end"), "parse.key_string"), "需要引号");
+                    }),
+                Case("KEY5", "按下松开配对与重载", "after key 'F6' do forget end\non key 'F6', key 'Ctrl+F6' do forget end",
+                    (ctx, r) =>
+                    {
+                        ctx.True(r.Success, "编译");
+                        var hooks = new HashSet<string>();
+                        foreach (var b in r.Blocks) hooks.UnionWith(b.Hooks.Hooks);
+                        var presses = new List<KeyPress>(KeyPress.Bind(hooks));
+                        ctx.True(presses.Count == 2, "同一组合仅监听一次");
+                        foreach (var p in presses)
+                        {
+                            bool ctrl = p.Chord.Modifiers == KeyModifiers.Ctrl;
+                            ctx.True(p.Down(KeyModifiers.Ctrl) == (ctrl ? "key_down:Ctrl+F6" : null), "精确匹配");
+                            ctx.True(p.Up() == null, "无误触");
+                            ctx.True(p.Down(KeyModifiers.None) == (ctrl ? null : "key_down:F6"), "单键");
+                        }
+                        foreach (var p in KeyPress.Bind(hooks)) ctx.True(p.Up() == null, "重载丢弃旧状态");
+                        foreach (var p in presses) ctx.True(p.Up() == (p.Chord.Modifiers == KeyModifiers.None ? "key_up:F6" : null), "配对");
+                    }),
+                Case("TAB1", "分页名与层级", "on test do take rat from back to `410806`::storage::第1页 take A::storage::\"幼鼠 区\" end",
+                    (ctx, r) =>
+                    {
+                        ctx.True(r.Success, "分页名");
+                        var tab = ((Take)r.Blocks[0].Statements[0]).To[0].Name;
+                        ctx.True(tab.BeforePane.Pane == "storage" && tab.TabCaption == "第1页" && !tab.QuotedPane, "目标分页");
+                        var quoted = ((Take)r.Blocks[0].Statements[1]).Source.What.Items[0];
+                        ctx.True(quoted.QuotedPane && quoted.TabCaption == "幼鼠 区", "引用分页名");
+                    }),
+                Case("DEEP1", "跨层面板", "on test do take `rat` from back to `410806`:::第1页 take A:has(:::幼鼠区) from B::storage:::\"0\"::0 end",
+                    (ctx, r) =>
+                    {
+                        ctx.True(r.Success, "跨层目标与来源");
+                        var tab = ((Take)r.Blocks[0].Statements[0]).To[0].Name;
+                        ctx.True(tab.DeepPane && tab.TabCaption == "第1页", "目标");
+                        var source = ((Take)r.Blocks[0].Statements[1]).Source;
+                        var path = source.From[0].Name;
+                        ctx.True(!path.DeepPane && path.BeforePane.DeepPane && path.BeforePane.QuotedPane &&
+                            !path.BeforePane.BeforePane.DeepPane && source.What.Items[0].Has.What.Items[0].DeepPane,
+                            "混合路径逐层保留");
+                    }),
+                Case("DEEP2", "跨层仅接受名称", "on test do take A:::0 end", (ctx, r) =>
+                {
+                    ctx.False(r.Success, "拒绝序号");
+                    foreach (var suffix in new[] { "*", "1", "\"\"", ":name" })
+                        ctx.False(new Compiler().Compile("on test do take A::: " + suffix + " end").Success, suffix);
+                }),
+                Case("DEEP3", "不同搜索深度", "on test do pour A from B::input into A from B:::input end",
+                    (ctx, r) => ctx.True(r.Success, "区分严格与跨层地址")),
                 Case("PAN1", "多层面板与计数", "on test do take A:has(::storage::*[locked] >= 2) end",
                     (ctx, r) =>
                     {

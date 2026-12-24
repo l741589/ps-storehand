@@ -16,7 +16,8 @@ namespace Storehand.Game
         private sealed class PathStep
         {
             public Func<Selector, GameItem, bool> Match, RootMatch;
-            public string Root, Pane;
+            public string Root, Pane, TabCaption;
+            public bool QuotedPane, DeepPane;
             public Relation Link, Tail;
             public PathStep Next, BeforePane;
             public TargetPredicate Filter;

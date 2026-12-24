@@ -266,6 +266,7 @@ namespace Storehand.Game
                     RootMatch = n.Modifiers?.Length > 0 ? Selector.CompileName(n, bindingLanguage, true) : null,
                     Link = n.Link, Tail = n.Tail, At = n.At, Cell = n.Cell,
                     Next = Path(n.Next), BeforePane = Path(n.BeforePane), Pane = n.Pane,
+                    TabCaption = n.TabCaption, QuotedPane = n.QuotedPane, DeepPane = n.DeepPane,
                     EmptyOnly = n.EmptyOnly, FullOnly = n.FullOnly, Filter = Filter(n.Filter),
                     Exclude = Selection(n.Exclude), Has = Count(n.Has)
                 };

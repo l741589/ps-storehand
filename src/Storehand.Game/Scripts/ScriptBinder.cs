@@ -32,7 +32,7 @@ namespace Storehand.Scripts
             {
                 block.Language = language;
                 foreach (var evt in block.Trigger.Events)
-                    if (!compiler.Events.TryResolve(evt.Name, out _, out _, false))
+                    if (evt.KeyText == null && !compiler.Events.TryResolve(evt.Name, out _, out _, false))
                         evt.Name = language.Resolve("alias/event", evt.Name);
                 Condition(block.When, true);
                 Statements(block.Statements);

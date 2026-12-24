@@ -112,6 +112,23 @@ namespace Storehand.Core.Lang
             for (int i = 0; i < block.Trigger.Events.Count; i++)
             {
                 EventRef reference = block.Trigger.Events[i];
+                if (reference.KeyText != null)
+                {
+                    var chord = KeyChord.Parse(reference.KeyText);
+                    if (block.Trigger.Timing == TimingWord.Before || chord == null)
+                    {
+                        diagnostics.Add(Diagnostic.Error(block.Path, reference.Line, reference.Column,
+                            block.Trigger.Timing == TimingWord.Before ? "compile.key_before" : "compile.key_invalid",
+                            reference.KeyText));
+                        ok = false;
+                        continue;
+                    }
+                    string hook = block.Trigger.Timing == TimingWord.On ? chord.DownHook : chord.UpHook;
+                    reference.BaseName = "key";
+                    AddHook(reference.Hooks, hook);
+                    if (!testOnly) AddHook(block.Hooks, hook);
+                    continue;
+                }
                 EventDef definition;
                 string hookName;
                 if (!_events.TryResolve(reference.Name, out definition, out hookName, block.Language == null))
@@ -314,11 +331,12 @@ namespace Storehand.Core.Lang
             Addr right = b.From[0];
             if (left.Memory || right.Memory || left.Name?.Next != null || right.Name?.Next != null) return false;
             if (left.Text != right.Text || left.Pane != right.Pane) return false;
-            var x = left.Name?.BeforePane;
-            var y = right.Name?.BeforePane;
+            var x = left.Name;
+            var y = right.Name;
             while (x != null && y != null)
             {
-                if (x.Pane != y.Pane) return false;
+                if (x.Pane != y.Pane || x.DeepPane != y.DeepPane || x.QuotedPane != y.QuotedPane ||
+                    x.TabCaption != y.TabCaption) return false;
                 x = x.BeforePane;
                 y = y.BeforePane;
             }

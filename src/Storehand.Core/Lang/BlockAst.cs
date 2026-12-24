@@ -302,6 +302,7 @@ namespace Storehand.Core.Lang
         public string Name;
         public int Line;
         public int Column;
+        public string KeyText;
         public string BaseName;
         public bool IsFullHookName;
         public readonly Storehand.Core.Lang.EventMask Hooks = new Storehand.Core.Lang.EventMask();

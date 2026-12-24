@@ -31,6 +31,33 @@ namespace Storehand.Game
             Check("R03", selector.Active && roots.Count > 0 && !roots.Contains(EmporiumEntry.Instance.soldElement),
                   "defaults=" + roots.Count + " state=" + PlayerStore.Instance.storeState);
             Check("R04", RootNames.TryResolve("柜台", out var name) && name == "counter", "aliases");
+            var tabs = new MachineryTabs();
+            tabs.AddTab("第1页", new GameGridInventory(2, 2));
+            var page = new Selector.Panel { Index = 0, Tabs = tabs };
+            Check("TAB1", page.Matches("第1页", null) && page.Matches("0", null) &&
+                page.Matches("*", null) && !page.Matches("第2页", null) &&
+                !new Selector.Panel().Matches("第1页", null), "tab caption and index");
+            tabs.SetCaption(0, "冷藏区");
+            Check("TAB2", !page.Matches("第1页", null) && page.Matches("chill", null, "冷藏区"),
+                "renamed caption retains original spelling");
+            tabs.SetCaption(0, "1");
+            Check("TAB3", !page.Matches("1", null) && page.Matches("1", null, "1", true),
+                "quoted numeric caption");
+            tabs.SetCaption(0, "幼鼠区");
+            var first = new Selector.Panel();
+            var second = new Selector.Panel();
+            var peer = new Selector.Panel { Index = 0, Tabs = tabs };
+            var layer = new List<Selector.Panel> { first, second };
+            first.Children.Add(page);
+            second.Children.Add(peer);
+            List<Selector.Panel> FindTabs(bool deep) => new List<Selector.Panel>(
+                Selector.MatchingPanels(layer, "幼鼠区", null, "幼鼠区", false, deep));
+            var matches = FindTabs(true);
+            Check("TAB4", FindTabs(false).Count == 0 && matches.Count == 2 &&
+                matches[0] == page && matches[1] == peer, "all peers in structural order");
+            second.Tabs = tabs;
+            matches = FindTabs(true);
+            Check("TAB5", matches.Count == 1 && matches[0] == second, "shallow match shadows deeper siblings");
             if (Resolve("inv").Count == 0) return suite;
             foreach (string nameKey in new[] { "doc", "trashbin" })
             {

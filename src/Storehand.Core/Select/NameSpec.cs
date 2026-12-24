@@ -37,6 +37,8 @@ namespace Storehand.Core.Select
         public Relation Link, Tail;
         public NameSpec Next, BeforePane;
         public string Pane;
+        public string TabCaption;
+        public bool QuotedPane, DeepPane;
         public Cond Filter;
         public HasSpec Has;
         public SelectorSpec Exclude;

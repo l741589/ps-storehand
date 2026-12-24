@@ -27,6 +27,8 @@ namespace Storehand.Scripts
             public readonly List<LoadSummary> Reports = new List<LoadSummary>();
             public readonly Dictionary<string, List<Block>> Hooks = new Dictionary<string, List<Block>>();
 
+            public KeyEventBridge Keys;
+
             public void Publish(Block block)
             {
                 Blocks.Add(block);
@@ -41,6 +43,7 @@ namespace Storehand.Scripts
 
         private static Generation current = new Generation();
         internal static Providers.FieldRegistry Fields => FieldRegistryFactory.Build(current.ProviderFiles);
+        internal static KeyEventBridge Keys => current.Keys;
         private static bool loaded;
         private static List<Block> Blocks => current.Blocks;
         private static HashSet<Block> Disabled => current.Disabled;
@@ -87,6 +90,7 @@ namespace Storehand.Scripts
                     Success = result.Success, Diagnostics = result.Diagnostics.ToArray()
                 });
             }
+            next.Keys = new KeyEventBridge(next.Hooks.Keys);
             current = next;
             loaded = true;
             return Blocks.Count;

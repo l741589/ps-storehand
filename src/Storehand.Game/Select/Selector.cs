@@ -221,13 +221,18 @@ namespace Storehand.Select
         {
             internal int Index;
             internal MachineryPanel Source;
+            internal MachineryTabs Tabs;
             internal readonly List<GameInventory> Spaces = new List<GameInventory>();
             internal readonly List<Panel> Children = new List<Panel>();
 
-            internal bool Matches(string key, Storehand.Core.Lang.ScriptLanguage language)
+            internal bool Matches(string key, Storehand.Core.Lang.ScriptLanguage language,
+                                  string caption = null, bool quoted = false)
             {
+                if (quoted) return Tabs != null && Tabs.GetCaption(Index) == caption;
                 if (key == "*" || key == Index.ToString()) return true;
-                if (int.TryParse(key, out _) || Source == null) return false;
+                if (int.TryParse(key, out _)) return false;
+                if (Tabs != null) return Tabs.GetCaption(Index) == (caption ?? key);
+                if (Source == null) return false;
                 return string.Equals(key, Source.role, StringComparison.OrdinalIgnoreCase) ||
                     (Source.label != null && (language == null ||
                         language.Uses(Storehand.Scripts.ScriptTranslations.Code(ModHelper.GetCurrentLocale()))) &&
@@ -239,6 +244,26 @@ namespace Storehand.Select
                 if (child.Spaces.Count == 0) return;
                 Children.Add(child);
                 AddUnique(Spaces, child.Spaces);
+            }
+        }
+
+        // Resolve the nearest named layer before applying filters or continuing the path.
+        internal static IEnumerable<Panel> MatchingPanels(List<Panel> level, string key,
+            Storehand.Core.Lang.ScriptLanguage language, string caption, bool quoted, bool deep)
+        {
+            while (level.Count != 0)
+            {
+                bool found = false;
+                foreach (var panel in level)
+                {
+                    if (!panel.Matches(key, language, caption, quoted)) continue;
+                    found = true;
+                    yield return panel;
+                }
+                if (!deep || found) yield break;
+                var next = new List<Panel>();
+                foreach (var panel in level) next.AddRange(panel.Children);
+                level = next;
             }
         }
 
@@ -260,10 +285,10 @@ namespace Storehand.Select
             return root.Children;
         }
 
-        private static void AddStorage(Panel parent, GameInventory inventory, int index)
+        private static void AddStorage(Panel parent, GameInventory inventory, int index, MachineryTabs tabs = null)
         {
             if (inventory == null) return;
-            var node = new Panel { Index = index };
+            var node = new Panel { Index = index, Tabs = tabs };
             node.Spaces.Add(inventory);
             parent.Add(node);
         }
@@ -285,7 +310,7 @@ namespace Storehand.Select
             }
             else if (content is MachineryTabs tabs)
             {
-                for (int i = 0; i < tabs.count; i++) AddStorage(parent, tabs.GetTabInventory(i), i);
+                for (int i = 0; i < tabs.count; i++) AddStorage(parent, tabs.GetTabInventory(i), i, tabs);
             }
             else if (content is MachineryContainer container)
             {

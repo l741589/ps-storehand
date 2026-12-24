@@ -67,9 +67,9 @@ namespace Storehand.Game
                 yield break;
             }
             foreach (var parent in SelectPanels(hit, step.BeforePane, ctx))
-            foreach (var panel in parent.Panel?.Children ?? Selector.Panels(parent.Item))
+            foreach (var panel in Selector.MatchingPanels(parent.Panel?.Children ?? Selector.Panels(parent.Item),
+                         step.Pane, _selector.Language, step.TabCaption, step.QuotedPane, step.DeepPane))
             {
-                if (!panel.Matches(step.Pane, _selector.Language)) continue;
                 var selected = new Hit { Item = parent.Item, Parent = parent.Parent, Panel = panel,
                     Spaces = panel.Spaces, Depth = parent.Depth, Branch = parent.Branch };
                 if (Check(selected, step, ctx)) yield return selected;

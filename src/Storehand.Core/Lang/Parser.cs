@@ -183,9 +183,11 @@ namespace Storehand.Core.Lang
                     throw Fail(name, "parse.event_name_required", trigger.TimingText);
                 }
                 Advance();
+                string keyText = name.IsKeyword("key") ? Expect(TokenKind.String, "parse.key_string").Text : null;
                 trigger.Events.Add(new EventRef
                 {
                     Name = name.Text,
+                    KeyText = keyText,
                     Line = name.Line,
                     Column = name.Column
                 });
@@ -674,15 +676,24 @@ namespace Storehand.Core.Lang
                     if (Current.Kind == TokenKind.Colon)
                     {
                         Advance();
-                        if (Current.Kind != TokenKind.Identifier && Current.Kind != TokenKind.Integer && Current.Kind != TokenKind.Star)
-                            throw Fail(Current, "parse.selector_required");
+                        bool deep = Current.Kind == TokenKind.Colon;
+                        if (deep) Advance();
+                        bool named = Current.Kind == TokenKind.Identifier ||
+                            (Current.Kind == TokenKind.String && !string.IsNullOrEmpty(Current.Text));
+                        if (!named && (deep || (Current.Kind != TokenKind.Integer && Current.Kind != TokenKind.Star)))
+                            throw Fail(Current, deep ? "parse.deep_pane_name" : "parse.selector_required");
                         core.BeforePane = new NameSpec { Pane = core.Pane, BeforePane = core.BeforePane, Filter = core.Filter, Has = core.Has, Exclude = core.Exclude,
+                            TabCaption = core.TabCaption, QuotedPane = core.QuotedPane, DeepPane = core.DeepPane,
                             EmptyOnly = core.EmptyOnly, FullOnly = core.FullOnly };
                         core.Filter = null;
                         core.Has = null;
                         core.Exclude = null;
                         core.EmptyOnly = core.FullOnly = false;
                         core.Pane = Current.Kind == TokenKind.Star ? "*" : Current.Text;
+                        core.DeepPane = deep;
+                        core.QuotedPane = Current.Kind == TokenKind.String;
+                        // Keep the spelling before localized panel roles are bound.
+                        core.TabCaption = named ? Current.Text : null;
                         Advance();
                         continue;
                     }

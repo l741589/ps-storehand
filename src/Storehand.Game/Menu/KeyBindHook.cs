@@ -48,11 +48,16 @@ namespace Storehand.Menu
             }
         }
 
-        public static bool OpenPressed()
+        internal static bool TextFocused()
         {
             var selected = UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject;
-            if (selected != null && (selected.GetComponentInParent<TMPro.TMP_InputField>()?.isFocused == true ||
-                selected.GetComponentInParent<UnityEngine.UI.InputField>()?.isFocused == true)) return false;
+            return selected != null && (selected.GetComponentInParent<TMPro.TMP_InputField>()?.isFocused == true ||
+                selected.GetComponentInParent<UnityEngine.UI.InputField>()?.isFocused == true);
+        }
+
+        public static bool OpenPressed()
+        {
+            if (TextFocused()) return false;
             EnsureRegistered();
             try
             {

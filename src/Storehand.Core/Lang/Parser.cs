@@ -252,18 +252,6 @@ namespace Storehand.Core.Lang
             Advance();
             var take = new Take { Line = start.Line, Column = start.Column };
 
-            if (Current.Kind == TokenKind.Integer)
-            {
-                take.Count = (int)Current.IntegerValue;
-                Advance();
-                if (IsKeyword("per")) Advance(); // Already diagnosed. Recover at the selector.
-            }
-
-            if (IsKeyword("max") || IsKeyword("min"))
-            {
-                take.Sort = ParseSort();
-            }
-
             take.Source = ParseItemRef();
 
             if (IsKeyword("to"))
@@ -277,7 +265,7 @@ namespace Storehand.Core.Lang
                 }
                 else
                 {
-                    take.To = ParseAddrList(false, true);
+                    take.To = ParseAddrList(out take.ToOptions, false, true);
                 }
                 if (IsKeyword("overflow"))
                 {
@@ -295,14 +283,7 @@ namespace Storehand.Core.Lang
             Advance();
             var put = new Put { Line = start.Line, Column = start.Column };
 
-            if (Current.Kind == TokenKind.Integer)
-            {
-                put.Count = (int)Current.IntegerValue;
-                Advance();
-                if (IsKeyword("per")) Advance(); // Already diagnosed. Recover at the selector.
-            }
-
-            if (IsKeyword("max") || IsKeyword("min")) put.Sort = ParseSort();
+            put.Options = ParseOptions();
             if (CanStartSelectorItem())
             {
                 put.What = ParseSelector();
@@ -315,7 +296,7 @@ namespace Storehand.Core.Lang
             }
 
             ExpectKeyword("to", "parse.put_needs_to");
-            put.To = ParseAddrList(false, true);
+            put.To = ParseAddrList(out put.ToOptions, false, true);
             if (IsKeyword("overflow"))
             {
                 Advance();
@@ -356,7 +337,7 @@ namespace Storehand.Core.Lang
                 Advance();
                 return new PourOperand { Drain = true, Line = token.Line, Column = token.Column };
             }
-            ItemRef itemRef = ParseItemRef();
+            ItemRef itemRef = ParseItemRef(true);
             return new PourOperand { Ref = itemRef, Line = itemRef.Line, Column = itemRef.Column };
         }
 
@@ -365,7 +346,7 @@ namespace Storehand.Core.Lang
             Token start = Current;
             Advance();
             var within = new Within { Line = start.Line, Column = start.Column };
-            within.Scope = ParseAddrList(true, true);
+            within.Scope = ParseAddrList(out within.ScopeOptions, true, true);
             ExpectKeyword("do", "parse.within_needs_do");
             _doDepth++;
             while (!AtEnd && !IsKeyword("end"))
@@ -460,10 +441,27 @@ namespace Storehand.Core.Lang
                     throw Fail(Current, "parse.memory_path");
         }
 
-        private ItemRef ParseItemRef()
+        private SelectionOptions ParseOptions()
+        {
+            var options = new SelectionOptions();
+            if (Current.Kind == TokenKind.Integer)
+            {
+                if (!int.TryParse(Current.Text, out int count)) throw Fail(Current, "parse.selection_count");
+                options.Count = count;
+                Advance();
+                if (IsKeyword("per")) Advance(); // Already diagnosed.
+            }
+            if (IsKeyword("max") || IsKeyword("min")) options.Sort = ParseSort();
+            return options;
+        }
+
+        private ItemRef ParseItemRef(bool pour = false)
         {
             var itemRef = new ItemRef { Line = Current.Line, Column = Current.Column };
-            if (CanStartSelectorItem()) itemRef.What = ParseSelector();
+            itemRef.Options = ParseOptions();
+            if (!CanStartSelectorItem() || (pour && (IsKeyword("faucet") || IsKeyword("drain"))))
+                throw Fail(Current, "parse.selector_required");
+            itemRef.What = ParseSelector();
 
             // v0.39 EBNF puts `where` after `from`, but the spec examples also use
             // `where ... from ...`; accept both orders, each clause at most once.
@@ -483,7 +481,7 @@ namespace Storehand.Core.Lang
                     }
                     else
                     {
-                        itemRef.From = ParseAddrList();
+                        itemRef.From = ParseAddrList(out itemRef.FromOptions);
                     }
                     continue;
                 }
@@ -534,8 +532,11 @@ namespace Storehand.Core.Lang
 
         // ------------------------------------------------------------ addresses
 
-        private Addr[] ParseAddrList(bool scope = true, bool filter = false)
+        private Addr[] ParseAddrList(out SelectionOptions options, bool scope = true, bool filter = false)
         {
+            options = ParseOptions();
+            if (Current.Kind == TokenKind.Identifier && IsMemoryWord(Current))
+                throw Fail(Current, "parse.selector_required");
             var addrs = new List<Addr>();
             addrs.Add(ParseAddr(scope));
             while (Current.Kind == TokenKind.Comma)

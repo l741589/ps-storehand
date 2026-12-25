@@ -80,7 +80,7 @@ namespace Storehand.Game
             var rank = Match("plant:traits.bountiful.rank >= 1");
             Check("Items07", items.Any(rank) && items.All(i => trait(i) == rank(i)), "plant map");
             var sorted = items.Where(age).ToList();
-            var order = Bind("max by age *").Sort;
+            var order = Bind("max by age *").Source.Options.Sort;
             long Age(GameItem i) => i.ReadTagInt(i.IsTag("ANIMAL_ITEM_TAG") ? "ANIMAL_AGE_TAG" :
                 i.IsTag("WINE_CONTAINER_TAG") ? "AGE_INT" : "FISH_AGE_TAG");
             var expected = sorted.OrderByDescending(Age).ToArray();
@@ -256,7 +256,7 @@ namespace Storehand.Game
                 Match("gun:accuracy = " + i.ReadTagInt("GUN_CURRENT_ACCURACY_TAG"))(i) &&
                 Match("gun:accuracy.base = " + i.ReadTagInt("GUN_ACCURACY_TAG"))(i)), "base and current gun slots");
             var sortedGuns = guns.ToList();
-            new BlockExecutor.Compiler(registry).Sort(null, sortedGuns, Bind("max by gun:accuracy *").Sort, null);
+            new BlockExecutor.Compiler(registry).Sort(null, sortedGuns, Bind("max by gun:accuracy *").Source.Options.Sort, null);
             Check("CompositeSort", guns.Count > 1 && sortedGuns.SequenceEqual(guns.OrderByDescending(i =>
                 i.ReadTagInt("GUN_CURRENT_ACCURACY_TAG"))), "default gun sort");
             var berries = items.Where(i => i.IsTag("BERRY_TAG")).ToList();

@@ -303,6 +303,15 @@ namespace Storehand.Core.Lang
 
         private static bool SamePourOperand(ItemRef a, ItemRef b)
         {
+            // Ranked lists may select different instances of the same item type.
+            bool Ranked(SelectionOptions o) => o.Count.HasValue || o.Sort.Specified;
+            if (a.What?.Items.Length == 1 && b.What?.Items.Length == 1 &&
+                a.What.Items[0].Kind == NameKind.Backtick && b.What.Items[0].Kind == NameKind.Backtick &&
+                a.What.Items[0].Next == null && b.What.Items[0].Next == null &&
+                a.What.Items[0].IsUid && a.What.Items[0].Text == b.What.Items[0].Text)
+                return true;
+            if (Ranked(a.Options) || Ranked(b.Options) || Ranked(a.FromOptions) || Ranked(b.FromOptions))
+                return false; // Runtime still skips source == target.
             // `pour `uid` into `uid`` — same explicit instance, no addresses given.
             if (a.From.Length == 0 && b.From.Length == 0 &&
                 a.What != null && b.What != null &&
@@ -361,7 +370,7 @@ namespace Storehand.Core.Lang
             {
                 if (!isTarget)
                 {
-                    // memory is a legal item source for item refs and `take from memory`.
+                    // memory is a legal item source for item refs and `take * from memory`.
                     return true;
                 }
                 if (isPutTarget)

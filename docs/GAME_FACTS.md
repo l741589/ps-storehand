@@ -66,7 +66,7 @@
 
 要点：
 
-1. **可进入的库存 ≠ 根名对应的槽位。** `doc/trashbin/cassette_player/vending_machine/vending_fountain` 等在 `EmporiumEntry` 先挂在家具槽里，Selector 取槽内家具后进入其内容库存。只有内部槽名（`doc_slot`、`trashbin_slot`、`vending_machine_slot`、`vending_fountain_slot`、`cassette_player_slot`、`faucet_slot`、`drain_slot`、`backpack_slot`）才直接取安装槽。它们没有公开中文别名、诊断会脱敏 `*_slot`，但当前 `RootNames.Names` 与 `Selector.Root` 接受原始名作为脚本入口（`CompilerTests R01` 验证 `take from doc_slot`、`backpack_slot::0` 报栏错误）；旧设计称“隐藏槽位名不作为脚本入口”与源码不符。普通玩家脚本应优先用公开根，理解 `backpack` 等虚拟根时需要知道其内部经这些槽解析。
+1. **可进入的库存 ≠ 根名对应的槽位。** `doc/trashbin/cassette_player/vending_machine/vending_fountain` 等在 `EmporiumEntry` 先挂在家具槽里，Selector 取槽内家具后进入其内容库存。只有内部槽名（`doc_slot`、`trashbin_slot`、`vending_machine_slot`、`vending_fountain_slot`、`cassette_player_slot`、`faucet_slot`、`drain_slot`、`backpack_slot`）才直接取安装槽。它们没有公开中文别名、诊断会脱敏 `*_slot`，但当前 `RootNames.Names` 与 `Selector.Root` 接受原始名作为脚本入口（`CompilerTests R01` 验证 `take * from doc_slot`、`backpack_slot::0` 报栏错误）；旧设计称“隐藏槽位名不作为脚本入口”与源码不符。普通玩家脚本应优先用公开根，理解 `backpack` 等虚拟根时需要知道其内部经这些槽解析。
 2. **`counter`（虚拟）** 依次合并当前可达的 `back`、`front`，按库存去重；发明家同时有前后台，店内打烊时前台不可达。**`default`（虚拟）** 是当前场景配置的默认根序列，不含自身。**`backpack`（虚拟）** 只取装备槽内第一件自有 `BACKPACK_TAG` 物品，再展开其可访问栏；不聚合其他库存中的背包。显式 `backpack` 可用名字查找；`ground/pocket1/pocket2/backpack_slot` 是配置里的普通规范根，不是硬编码的 `afterhours_*` 旧名。
 3. 外出区域的地面、两个口袋、背包槽是 `afterhourWindow` 下并列的四个独立 `GameSlotInventory`，不是地面库存的 pane。`pocket1/pocket2/backpack_slot` 的中文标题只是 UI 标题，不是栏 role。
 4. 不存在的脚本根：`afterhours`、`afterhours_ground`、`afterhours_pocket1`、`afterhours_pocket2`、`afterhours_backpack`、`back_counter`、`trash`、`trashcan`、`sold`、`bazar_left`、`swap_buffer`。探测/图导出工具可能保留这些原始枚举字段，不代表脚本可寻址。当前规范根全集由 `RootNames.cs` 的 `Names` 为准（另有 `default`、`counter` 虚拟名）。

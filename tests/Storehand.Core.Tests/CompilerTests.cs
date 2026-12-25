@@ -136,10 +136,10 @@ namespace Storehand.Core.Tests
                 Case("P08", "拒绝前置数量", "on test do take A:has(>= 3 B) end",
                     (ctx, r) => ctx.False(r.Success, "末尾比较")),
                 Case("R01", "机器栏与隐藏槽位",
-                    "on test do\n take from 磁带机::仓库\n put to vending_machine::inventory\n take from doc_slot\nend",
+                    "on test do\n take * from 磁带机::仓库\n put to vending_machine::inventory\n take * from doc_slot\nend",
                     (ctx, result) => ctx.True(result.Success, "支持双冒号栏和槽位")),
                 Case("R02", "槽位无栏且诊断隐藏内部名",
-                    "on test do\n take from backpack_slot::0\nend", (ctx, result) =>
+                    "on test do\n take * from backpack_slot::0\nend", (ctx, result) =>
                 {
                     ctx.True(HasCode(result, "compile.root_pane"), "拒绝槽位栏");
                     ctx.True(RootNames.TryResolve("柜台", out string name) && name == "counter", "柜台");
@@ -149,12 +149,12 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-01", "test 的中英文名与三种时机都只绑定 test 钩子",
-                    "before test do\n take from back\nend\n" +
-                    "after test do\n take from back\nend\n" +
-                    "on test do\n take from back\nend\n" +
-                    "before 测试 do\n take from back\nend\n" +
-                    "after 测试 do\n take from back\nend\n" +
-                    "on 测试 do\n take from back\nend",
+                    "before test do\n take * from back\nend\n" +
+                    "after test do\n take * from back\nend\n" +
+                    "on test do\n take * from back\nend\n" +
+                    "before 测试 do\n take * from back\nend\n" +
+                    "after 测试 do\n take * from back\nend\n" +
+                    "on 测试 do\n take * from back\nend",
                     (ctx, result) =>
                 {
                     ctx.True(result.Success, "无错误");
@@ -168,7 +168,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-02", "未知事件报错并只列出公开事件",
-                    "after no_such_event do\n take from back\nend", (ctx, result) =>
+                    "after no_such_event do\n take * from back\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
                     ctx.True(HasCode(result, "compile.unknown_event"), "提示未知事件");
@@ -179,7 +179,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-03", "公开事件不接受 on，只接受 before/after",
-                    "on open_store do\n take from back\nend", (ctx, result) =>
+                    "on open_store do\n take * from back\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
                     ctx.True(HasCode(result, "compile.timing_unsupported"), "提示时机不支持");
@@ -188,7 +188,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-04", "白名单原生钩子名只能配 on",
-                    "on shutter_closed_late do\n take from front\nend\nbefore shutter_closed_late do\n take from front\nend",
+                    "on shutter_closed_late do\n take * from front\nend\nbefore shutter_closed_late do\n take * from front\nend",
                     (ctx, result) =>
                 {
                     ctx.False(result.Success, "整体有错误");
@@ -200,7 +200,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-05", "根容器不能写栏",
-                    "on test do\n take from front::0\nend", (ctx, result) =>
+                    "on test do\n take * from front::0\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
                     ctx.True(HasCode(result, "compile.root_pane"), "提示栏错误");
@@ -220,7 +220,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-08", "faucet/drain 只能出现在 pour 的正确一侧",
-                    "on test do\n take from faucet\nend\non test do\n pour drain into 瓶 from back\nend\non test do\n pour faucet into drain\nend",
+                    "on test do\n take * from faucet\nend\non test do\n pour drain into 瓶 from back\nend\non test do\n pour faucet into drain\nend",
                     (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
@@ -230,14 +230,14 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-09", "cell auto/keep 只能写在目标地址",
-                    "on test do\n take from back:cell(auto)\nend", (ctx, result) =>
+                    "on test do\n take * from back:cell(auto)\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "有错误");
                     ctx.True(HasCode(result, "compile.cell_source_only"), "提示来源 cell");
                 }),
 
                 Case("C2-10", "中文根名规范化成内部名",
-                    "on test do\n take from 后台 to 展示柜\nend", (ctx, result) =>
+                    "on test do\n take * from 后台 to 展示柜\nend", (ctx, result) =>
                 {
                     ctx.True(result.Success, "无错误");
                     var take = (Take)result.Blocks[0].Statements[0];
@@ -254,7 +254,7 @@ namespace Storehand.Core.Tests
 
                 Case("C2-12", "完整脚本无错误",
                     "after close_store when day >= 10 do\n take 5 max by value contraband from front where value >= 200 to hidden:cell(2 3)\nend\n" +
-                    "after sleep do\n within back do\n take 5 from #BACKPACK_TAG[free >= 4]\n put to showcase\n end\nend",
+                    "after sleep do\n within back do\n take 5 * from #BACKPACK_TAG[free >= 4]\n put to showcase\n end\nend",
                     (ctx, result) =>
                 {
                     ctx.True(result.Success, "无错误");
@@ -262,7 +262,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("C2-13", "坏块损坏自身但不影响好块",
-                    "after close_store do\n take 1 from inv\nend\nafter close_store do\n totally bogus tokens\nend", (ctx, result) =>
+                    "after close_store do\n take 1 * from inv\nend\nafter close_store do\n totally bogus tokens\nend", (ctx, result) =>
                 {
                     ctx.False(result.Success, "整体有错误");
                     ctx.Equal(1, result.ValidBlocks().Count, "有效块数");

@@ -78,7 +78,7 @@ namespace Storehand.Game
                 void Verify(string id, bool ok, string detail) => Add(suite, ok ? Ok(id, detail) : No(id, detail));
 
                 var liquidSort = TakeFrom(Compile("zh", "max by 液体量 * where 容量 > 0"));
-                Verify("L15", liquidSort.Sort.Path == "liquid" &&
+                Verify("L15", liquidSort.Source.Options.Sort.Path == "liquid" &&
                     ((CondCompare)liquidSort.Source.Where).Path.Name == "capacity", "item liquid field translations");
                 var dry = items.First(i => !i.IsTag("LIQUID_CONTAINER_TAG"));
                 CheckItemGroups(fields, items.ToList(), suite);
@@ -88,13 +88,29 @@ namespace Storehand.Game
                 Verify("Delegate01", !shortCircuit(dryTarget) && shortOr(dryTarget) && probe.Calls == 0,
                     "short-circuit skips the right getter");
 
+                var ranked = binder.Compile("-- lang: zh\non test do " +
+                    "within 1 max by inventory:free inv > do take 2 min by value * end " +
+                    "take 1 * from 1 max by inventory:free inv > to 0 back " +
+                    "use 1 max by value * from inv > on 0 min by value * " +
+                    "pour 0 * into 1 max by value * end", "ranked.pssh");
+                if (!ranked.Success) throw new Exception(string.Join(" / ", ranked.Diagnostics));
+                var rankedRun = runtime.Run(executor.Compile(ranked.Blocks[0]));
+                Verify("Rank01", rankedRun.Error == null && rankedRun.Stats.Taken == 2 &&
+                    rankedRun.Stats.Failed == 1 && rankedRun.Stats.Moved == 0 && rankedRun.Stats.SkippedStatements == 2,
+                    rankedRun.Error ?? rankedRun.Stats.Summary);
+                Verify("Rank02", !Compile("zh", "* from 1 max by unknownRank inv").Success &&
+                    !Compile("zh", "* to 1 max by unknownRank back").Success &&
+                    !binder.Compile("on test do use A on 1 max by unknownRank B end", "bad.pssh").Success,
+                    "unknown sort fields rejected on scopes and targets");
+                selector.RebuildRoots();
+
                 var mutable = Compile("zh", "1 max by value * where size >= 0").Blocks[0];
                 var entry = executor.Compile(mutable);
                 var statement = (Take)mutable.Statements[0];
                 ((CondCompare)statement.Source.Where).Path.Steps.Clear();
                 ((CondCompare)statement.Source.Where).Value.IntValue = long.MaxValue;
                 statement.Source.What.Items[0].Filter = new CondCompare();
-                statement.Count = 0;
+                statement.Source.Options.Count = 0;
                 mutable.Statements.Clear();
                 var firstRun = runtime.Run(entry);
                 var nextRun = runtime.Run(entry);
@@ -114,7 +130,7 @@ namespace Storehand.Game
                     Compile("zh", "max by cash *").Success &&
                     Compile("zh", "* where world:cash >= 0 and probe:cash >= 0").Success,
                     "cross-kind dispatch in registration order");
-                var worldSort = TakeFrom(Compile("zh", "max by world:day *")).Sort;
+                var worldSort = TakeFrom(Compile("zh", "max by world:day *")).Source.Options.Sort;
                 var sorted = items.Take(3).ToList();
                 var initial = sorted.ToArray();
                 executor.Sort(selector.Language, sorted, worldSort, null);
@@ -127,7 +143,7 @@ namespace Storehand.Game
                 var localized = TakeFrom(zh);
                 var en = Compile("en", "max by value @Medical#stolen where type has 'Medical' and stolen from back");
                 var english = TakeFrom(en);
-                Verify("L01", localized.Sort.Path == "value" && localized.Source.From[0].Name.Text == "back" &&
+                Verify("L01", localized.Source.Options.Sort.Path == "value" && localized.Source.From[0].Name.Text == "back" &&
                     !Compile("en", "* where 是机器").Success && !Compile("zh", "max by tag *").Success &&
                     !Compile("zh", "max by missing *").Success, "localized roots, fields and rejected sort keys");
                 int count = 0;
@@ -156,9 +172,9 @@ namespace Storehand.Game
                 Verify("NS02", !Compile("zh", "* where storehand:value > 0").Success &&
                     !Compile("zh", "max by storehand:物品价值 *").Success &&
                     !Compile("zh", "* where item:WATER > 0").Success &&
-                    TakeFrom(Compile("zh", "max by item:物品价值 * where item:value >= 0")).Sort.Path == "item:value",
+                    TakeFrom(Compile("zh", "max by item:物品价值 * where item:value >= 0")).Source.Options.Sort.Path == "item:value",
                     "provider namespaces and rejected legacy qualifiers");
-                Verify("Part01", waterSort.Sort.Path == "part:WATER" &&
+                Verify("Part01", waterSort.Source.Options.Sort.Path == "part:WATER" &&
                     ((CondCompare)waterSort.Source.Where).Path.Name == "WATER" &&
                     !Compile("zh", "* where part:UNKNOWN_PART = 0").Success, "part binding");
                 var ordinary = items.First(i => !i.IsTag("CHEM_ITEM_TAG") && !i.IsTag("LIQUID_CONTAINER_TAG"));
@@ -175,7 +191,7 @@ namespace Storehand.Game
                     && !Compile("zh", "* where part:WATER.amount.unknown = 1").Success
                     && !Compile("zh", "max by depth *").Success, "bound getters and sorting opt-out");
                 var partItems = new List<GameItem> { ordinary, bottle };
-                executor.Sort(selector.Language, partItems, waterSort.Sort, null);
+                executor.Sort(selector.Language, partItems, waterSort.Source.Options.Sort, null);
                 Verify("Part04", partItems[0] == bottle && evaluator.EvalItem(Query("水 >= 0uL"), bottle),
                     "unavailable parts sort last");
                 var chemicals = items.Where(i => i.IsTag("CHEM_ITEM_TAG") && !i.IsTag("LIQUID_CONTAINER_TAG")).ToList();
@@ -315,7 +331,7 @@ namespace Storehand.Game
                     && ((CondIn)levels.Source.Where).Values[0].IntValue == 3, "integer catalog matches=" +
                     items.Count(i => evaluator.EvalItem(levels.Source.Where, i)));
                 var mixed = Compile("en, zh", "min by 名称 * where 是机器 or 是容器");
-                var sort = TakeFrom(mixed).Sort;
+                var sort = TakeFrom(mixed).Source.Options.Sort;
                 var names = mixed.Blocks[0].Language;
                 Verify("L04", names.Primary == "en" && sort.Path == "name" &&
                     names.Resolve("item/feature", "冰镇") == "chilled" &&
@@ -331,7 +347,7 @@ namespace Storehand.Game
                 executor.Sort(selector.Language, list, sort, null);
                 Verify("L05", list.Count > 0 && list.SequenceEqual(ordered), "primary language ordering");
                 var custom = TakeFrom(Compile("zh", "max by probe:rank * where probe:rank < 0"));
-                executor.Sort(selector.Language, list, custom.Sort, null);
+                executor.Sort(selector.Language, list, custom.Source.Options.Sort, null);
                 Verify("L06", probe.Calls == list.Count && list.SequenceEqual(list.OrderBy(i => i.uniqueId)) &&
                     evaluator.EvalItem(custom.Source.Where, list[0]), "provider sorting and qualification");
                 var automatic = Compile(null, "*");
@@ -342,7 +358,7 @@ namespace Storehand.Game
                     !binder.Compile("-- lang: en\nafter 关店 do forget end", "en").Success, "event language isolation");
                 Verify("L09", !Compile("zh", "max by probe:性能 *").Success &&
                     !Compile("zh", "* where probe:性能 < 0").Success &&
-                    TakeFrom(Compile("zh", "max by probe:second *")).Sort.Path == "probe:second",
+                    TakeFrom(Compile("zh", "max by probe:second *")).Source.Options.Sort.Path == "probe:second",
                     "ambiguous translated fields require raw keys");
                 var actual = binder.Compile("-- lang: zh\non 测试 when world:天数 >= 0 do take 1 max by item:占用格数 * where item:物品价值 >= 0 from 随身 end", "bound");
                 TakeFrom(actual);
@@ -406,6 +422,13 @@ namespace Storehand.Game
                     Spaces("default") > 1 && Spaces("counter[free >= 0]") == (counter == 1 ? 1 : 0),
                     "single and aggregate roots, accessible counter inventories=" + counter);
                 string uid = "`" + fridge.uniqueId + "`";
+                var panes = Selector.PanesOf(fridge, null);
+                var rankedPanes = executor.RankedSpaces(runtime, TakeFrom(Compile("zh",
+                    "* from 2 max by inventory:free " + uid + "::*," + uid + "::*")).Source);
+                Verify("Rank03", rankedPanes.Count == 2 && rankedPanes.Distinct().Count() == 2 &&
+                    rankedPanes.Select(i => InventoryMetrics.FreeSpace(i)).SequenceEqual(
+                        panes.Select(i => InventoryMetrics.FreeSpace(i)).OrderByDescending(x => x).Take(2)),
+                    "rank distinct panels of a single owner across paths");
                 Verify("PAN7", Spaces(uid + "::chill[free >= 0]") == 1 &&
                     Spaces(uid + ":has(::chill)") == Selector.PanesOf(fridge, null).Count &&
                     Spaces(uid + "[free >= 0]") == 0, "panel selection vs owner filtering");

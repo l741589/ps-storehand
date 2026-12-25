@@ -43,8 +43,8 @@ namespace Storehand.Scripts
         {
             foreach (var s in body)
             {
-                if (s is Take take) { Sort(take.Sort); Reference(take.Source); Addresses(take.To); }
-                else if (s is Put put) { Sort(put.Sort); Selection(put.What); Condition(put.Where); Addresses(put.To); }
+                if (s is Take take) { Sort(take.Source.Options.Sort); Reference(take.Source); Addresses(take.To); }
+                else if (s is Put put) { Sort(put.Options.Sort); Selection(put.What); Condition(put.Where); Addresses(put.To); }
                 else if (s is Within within) { Addresses(within.Scope); Statements(within.Body); }
                 else if (s is UseOn use) { Reference(use.Source); Reference(use.Target); }
                 else if (s is Verb verb) Reference(verb.Target);

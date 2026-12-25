@@ -3,13 +3,13 @@
 
 -- ① 日常补货：睡醒后把后仓的存货补到展示柜
 after sleep do
-    take 5 from back where not broken
+    take 5 * from back where not broken
     put to showcase
 end
 
 -- ② 清空机器产出：关店后把冰箱冷藏栏的东西收走
 after close_store do
-    take from fridge chill
+    take * from fridge chill
     put to back
 end
 
@@ -21,7 +21,7 @@ end
 
 -- ④ 批量归位：从夜间地点返回店里后，把所有背包里的东西倒回后台
 after return do
-    take from backpack
+    take * from backpack
     put to back
 end
 

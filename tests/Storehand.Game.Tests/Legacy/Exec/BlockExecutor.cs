@@ -147,11 +147,11 @@ namespace Storehand.Game
             context.Totals = new LegacyPartTotals();
             var candidates = Collect(sources, take.Source.What, take.Source.Where, context);
             candidates.RemoveAll(item => !Mover.CanTake(item));
-            Sort(candidates, take.Sort, context.Depths, context.Totals);
+            Sort(candidates, take.Source.Options.Sort, context.Depths, context.Totals);
             context.Totals = null;
-            if (take.Count.HasValue && candidates.Count > take.Count.Value)
+            if (take.Source.Options.Count.HasValue && candidates.Count > take.Source.Options.Count.Value)
             {
-                candidates.RemoveRange(take.Count.Value, candidates.Count - take.Count.Value);
+                candidates.RemoveRange(take.Source.Options.Count.Value, candidates.Count - take.Source.Options.Count.Value);
             }
 
             if (candidates.Count == 0)
@@ -198,11 +198,11 @@ namespace Storehand.Game
             var candidates = Collect(new[] { new Addr { Memory = true } }, put.What, put.Where, context);
             candidates.RemoveAll(i => !Mover.CanTake(i));
             var destinations = Destinations(put.To, context);
-            Sort(candidates, put.Sort, null, context.Totals);
+            Sort(candidates, put.Options.Sort, null, context.Totals);
             context.Totals = null;
-            if (put.Count.HasValue && candidates.Count > put.Count.Value)
+            if (put.Options.Count.HasValue && candidates.Count > put.Options.Count.Value)
             {
-                candidates.RemoveRange(put.Count.Value, candidates.Count - put.Count.Value);
+                candidates.RemoveRange(put.Options.Count.Value, candidates.Count - put.Options.Count.Value);
             }
 
             for (int i = 0; i < candidates.Count; i++)

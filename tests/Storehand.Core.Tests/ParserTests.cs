@@ -12,6 +12,31 @@ namespace Storehand.Core.Tests
         {
             return new[]
             {
+                Case("Options01", "独立操作数和范围",
+                    "on test do take 3 max by value A from 2 B, C > to 1 min by inventory:free D::* " +
+                    "use 1 A on 2 max by age B pour 2 A into 3 B within 1 C do pin 2 * on end end", (ctx, file) =>
+                {
+                    var steps = file.Blocks[0].Statements;
+                    var take = (Take)steps[0];
+                    ctx.Equal(3, take.Source.Options.Count.Value, "物品");
+                    ctx.Equal(2, take.Source.FromOptions.Count.Value, "范围");
+                    ctx.Equal(2, take.Source.From.Length, "来源分支");
+                    ctx.Equal("inventory:free", take.ToOptions.Sort.Path, "目标");
+                    ctx.Equal(2, ((UseOn)steps[1]).Target.Options.Count.Value, "use");
+                    ctx.Equal(3, ((Pour)steps[2]).To.Ref.Options.Count.Value, "pour");
+                    ctx.Equal(1, ((Within)steps[3]).ScopeOptions.Count.Value, "within");
+                }),
+                Case("Options02", "显式操作数与特殊端点",
+                    "on test do activate 1 #TAG toggle @TYPE unload [broken] put 2 to back pour faucet into 1 A pour 1 B into drain end",
+                    (ctx, file) =>
+                {
+                    ctx.True(new Compiler().Compile("on test do pour 1 max by 水 A from back into 1 min by 水 A from back end", "rank.pssh").Success, "同类容器");
+                    foreach (var bad in new[] { "take", "take 2 from back", "take where broken", "take A to",
+                        "activate", "toggle 1", "unload max by value", "pin on", "use on A", "use A on",
+                        "pour into A", "pour A into", "pour 2 faucet into A", "pour A into 2 drain",
+                        "take A, 2 B", "take A from 2 memory", "put to", "activate 2147483648 A" })
+                        ctx.False(new Compiler().Compile("on test do " + bad + " end", "bad.pssh").Success, bad);
+                }),
                 Case("Repeat01", "重复上限与语句边界",
                     "on test do take 1 * from inv to memory overflow repeat put 1 to back overflow repeat 9999 forget end",
                     (ctx, file) =>
@@ -70,13 +95,13 @@ namespace Storehand.Core.Tests
                     ctx.Equal("sleep", first.Trigger.Events[0].Name, "① 事件");
                     ctx.Equal(2, first.Statements.Count, "① 语句数");
                     var take = (Take)first.Statements[0];
-                    ctx.Equal(5, take.Count.HasValue ? take.Count.Value : -1, "① 数量");
+                    ctx.Equal(5, take.Source.Options.Count.HasValue ? take.Source.Options.Count.Value : -1, "① 数量");
                     ctx.True(take.Source.Where is CondNot, "① where not broken");
                     ctx.Equal("back", take.Source.From[0].Name.Text, "① 来源");
                     ctx.True(take.To == null, "① 默认写暂存");
                 }),
 
-                Case("L02", "最小块", "after sleep do\n take from hidden\n put to showcase\nend", (ctx, file) =>
+                Case("L02", "最小块", "after sleep do\n take * from hidden\n put to showcase\nend", (ctx, file) =>
                 {
                     ctx.Equal(1, file.Blocks.Count, "块数");
                     var take = (Take)file.Blocks[0].Statements[0];
@@ -91,10 +116,10 @@ namespace Storehand.Core.Tests
                     (ctx, file) =>
                 {
                     var take = (Take)file.Blocks[0].Statements[0];
-                    ctx.Equal(5, take.Count.Value, "数量");
-                    ctx.True(take.Sort.Specified, "排序已写");
-                    ctx.Equal("value", take.Sort.Path, "排序键");
-                    ctx.True(take.Sort.Descending, "max = 降序");
+                    ctx.Equal(5, take.Source.Options.Count.Value, "数量");
+                    ctx.True(take.Source.Options.Sort.Specified, "排序已写");
+                    ctx.Equal("value", take.Source.Options.Sort.Path, "排序键");
+                    ctx.True(take.Source.Options.Sort.Descending, "max = 降序");
                     ctx.Equal("contraband", take.Source.What.Items[0].Text, "选择器");
                     ctx.Equal("front", take.Source.From[0].Name.Text, "来源");
                     var cmp = (CondCompare)take.Source.Where;
@@ -105,7 +130,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L04", "memory：默认写入与 from memory",
-                    "on test do\n take 10 * from back\n take 5 from memory to front\nend", (ctx, file) =>
+                    "on test do\n take 10 * from back\n take 5 * from memory to front\nend", (ctx, file) =>
                 {
                     var t1 = (Take)file.Blocks[0].Statements[0];
                     ctx.True(t1.To == null, "t1 默认 memory");
@@ -119,10 +144,10 @@ namespace Storehand.Core.Tests
                     "on test do\n put 3 min by value contraband to hidden\nend", (ctx, file) =>
                 {
                     var put = (Put)file.Blocks[0].Statements[0];
-                    ctx.Equal(3, put.Count.Value, "数量");
-                    ctx.True(put.Sort.Specified, "排序");
-                    ctx.Equal("value", put.Sort.Path, "键");
-                    ctx.False(put.Sort.Descending, "min = 升序");
+                    ctx.Equal(3, put.Options.Count.Value, "数量");
+                    ctx.True(put.Options.Sort.Specified, "排序");
+                    ctx.Equal("value", put.Options.Sort.Path, "键");
+                    ctx.False(put.Options.Sort.Descending, "min = 升序");
                     ctx.Equal("contraband", put.What.Items[0].Text, "选择器");
                     ctx.Equal("hidden", put.To[0].Name.Text, "目标");
                 }),
@@ -170,7 +195,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L09", "cell：auto/keep/坐标+rot+flip",
-                    "on test do\n put to hidden:cell(2 3 rot 90 flip)\n put to back:cell(auto)\n take from back:cell(0 0)\nend", (ctx, file) =>
+                    "on test do\n put to hidden:cell(2 3 rot 90 flip)\n put to back:cell(auto)\n take * from back:cell(0 0)\nend", (ctx, file) =>
                 {
                     var p1 = (Put)file.Blocks[0].Statements[0];
                     ctx.Equal(CellKind.At, p1.To[0].Cell.Kind, "kind At");
@@ -185,7 +210,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L10", "has：地址内含物修饰",
-                    "on test do\n take from front:has(> contraband >= 3)\n take from #BACKPACK_TAG:has(违禁品)\nend", (ctx, file) =>
+                    "on test do\n take * from front:has(> contraband >= 3)\n take * from #BACKPACK_TAG:has(违禁品)\nend", (ctx, file) =>
                 {
                     var t1 = (Take)file.Blocks[0].Statements[0];
                     ctx.NotNull(t1.Source.From[0].Name.Has, "has 第1个");
@@ -198,7 +223,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L11", "属性只约束紧挨的地址",
-                    "on test do\n take from back[free >= 2], back_counter\nend", (ctx, file) =>
+                    "on test do\n take * from back[free >= 2], back_counter\nend", (ctx, file) =>
                 {
                     var take = (Take)file.Blocks[0].Statements[0];
                     ctx.Equal(2, take.Source.From.Length, "地址数");
@@ -207,7 +232,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L12", "多事件/中文事件/钩子全名",
-                    "before open_store, 关店 do\n take from back\nend\nafter 关店 do\n take from front\nend\non shutter_closed_late do\n take from front\nend", (ctx, file) =>
+                    "before open_store, 关店 do\n take * from back\nend\nafter 关店 do\n take * from front\nend\non shutter_closed_late do\n take * from front\nend", (ctx, file) =>
                 {
                     ctx.Equal(3, file.Blocks.Count, "块数");
                     ctx.Equal(2, file.Blocks[0].Trigger.Events.Count, "多事件");
@@ -240,7 +265,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L14", "坏语句只影响自身并给出诊断",
-                    "on test do\n take from\n take from back\nend", (ctx, file) =>
+                    "on test do\n take * from\n take * from back\nend", (ctx, file) =>
                 {
                     ctx.Equal(1, file.Blocks.Count, "块仍存在");
                     ctx.True(file.Diagnostics.Count > 0, "有诊断");
@@ -248,7 +273,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L15", "坏块恢复后继续解析下一个块",
-                    "after a when do\nend\nafter b do\n take from back\nend", (ctx, file) =>
+                    "after a when do\nend\nafter b do\n take * from back\nend", (ctx, file) =>
                 {
                     ctx.Equal(2, file.Blocks.Count, "两个块");
                     ctx.True(file.Diagnostics.Count > 0, "有诊断");
@@ -269,7 +294,7 @@ namespace Storehand.Core.Tests
                 }),
 
                 Case("L17", "虚拟根与暂存别名",
-                    "on test do\n take * from 默认\n put to 垃圾桶\n take * from trashbin\n take from 暂存 to back\nend", (ctx, file) =>
+                    "on test do\n take * from 默认\n put to 垃圾桶\n take * from trashbin\n take * from 暂存 to back\nend", (ctx, file) =>
                 {
                     var t1 = (Take)file.Blocks[0].Statements[0];
                     ctx.Equal("默认", t1.Source.From[0].Name.Text, "默认");
@@ -325,7 +350,7 @@ namespace Storehand.Core.Tests
                     ctx.Equal("parse.category_removed", attached.Diagnostics[0].Code, "紧贴核心词");
                 }),
                 Case("L18", "单行块与 CRLF",
-                    "after close_store do take from front put to hidden end\r\n", (ctx, file) =>
+                    "after close_store do take * from front put to hidden end\r\n", (ctx, file) =>
                 {
                     ctx.Equal(1, file.Blocks.Count, "块数");
                     ctx.Equal(2, file.Blocks[0].Statements.Count, "语句数");
@@ -335,10 +360,10 @@ namespace Storehand.Core.Tests
         }
 
         private const string SpecExample =
-            "-- ①\nafter sleep do\n    take 5 from back where not broken\n    put to showcase\nend\n" +
-            "-- ②\nafter close_store do\n    take from fridge::chill\n    put to back\nend\n" +
+            "-- ①\nafter sleep do\n    take 5 * from back where not broken\n    put to showcase\nend\n" +
+            "-- ②\nafter close_store do\n    take * from fridge::chill\n    put to back\nend\n" +
             "-- ③\nafter close_store when day >= 10 do\n    take max by value contraband from front where value >= 200\n    put to hidden\nend\n" +
-            "-- ④\nafter return do\n    take from #BACKPACK_TAG\n    put to back\nend\n" +
+            "-- ④\nafter return do\n    take * from #BACKPACK_TAG\n    put to back\nend\n" +
             "-- ⑤\nafter open_store when day >= 10 and cash < 5000 do\n    take * where value <= 50 from front\n    put to trashbin\nend";
 
         private static TestCase Case(string id, string description, string source, Action<Ctx, ScriptFile> body)

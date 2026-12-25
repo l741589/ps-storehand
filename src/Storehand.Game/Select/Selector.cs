@@ -220,6 +220,7 @@ namespace Storehand.Select
         internal sealed class Panel
         {
             internal int Index;
+            internal Panel Parent;
             internal MachineryPanel Source;
             internal MachineryTabs Tabs;
             internal readonly List<GameInventory> Spaces = new List<GameInventory>();
@@ -242,6 +243,7 @@ namespace Storehand.Select
             internal void Add(Panel child)
             {
                 if (child.Spaces.Count == 0) return;
+                child.Parent = this;
                 Children.Add(child);
                 AddUnique(Spaces, child.Spaces);
             }

@@ -64,7 +64,7 @@ event   = "key" string | identifier ;
 | `A B`、`A >> B` | A 的任意深度后代 B，不含 A 自身 |
 | `A > B` | A 的直接子级 B |
 | `A, B` | 独立路径并集；路径关系先于逗号结合；逗号后分支重新判断起点 |
-| `*` | 任意物品；省略选择对象的适当位置等价 `*` |
+| `*` | 任意物品；除 `put` 暂存筛选外，通配时必须显式书写 |
 | 裸词 / `"显示名"` / `` `id或uid` `` | 见名称匹配；引号只按显示名，反引号只按身份 |
 | `#TAG`、`@TYPE` | 启用的标签、类型；前导 `*` 可省，`#TAG@TYPE` 紧贴要求同时满足 |
 | `A[条件]` | 只过滤紧贴的节点 A；`A [条件]` 过滤 A 的后代 |
@@ -137,22 +137,27 @@ take 绷带 from 后台 >, 前台 医疗箱 to 背包   -- 一支表层，一支
 方括号为可选，花括号为重复，双引号内为字面符号。注释不是文法的一部分。
 
 ```ebnf
-stmt     = take | put | "forget" | within | pour | verb ;
-take     = "take" options source ["to" ("memory" | target [overflow])] ;
-put      = "put" options [flatList] [filter] "to" target [overflow] ;
-options  = [INT] [("max" | "min") "by" field] ;
-overflow = "overflow" ("skip" | "stop" | "repeat" [positiveInteger]) ;
-source   = [paths] ["from" ("memory" | scopes)] [filter] ;
-filter   = "where" cond ;
-target   = paths [filter] ;
-within   = "within" scopes [filter] "do" {stmt} "end" ;
-pour     = "pour" (faucet | source) "into" (drain | source) ;
-verb     = ("activate" | "toggle" | "unload") source
-         | "pin" source ("on" | "off")
-         | "use" source "on" source ;
+stmt      = take | put | "forget" | within | pour | verb ;
+take      = "take" source ["to" ("memory" | target) [overflow]] ;
+put       = "put" memorySelection "to" target [overflow] ;
+within    = "within" scope [filter] "do" {stmt} "end" ;
+pour      = "pour" ("faucet" | source) "into" ("drain" | source) ;
+verb      = ("activate" | "toggle" | "unload") source
+          | "pin" source ("on" | "off")
+          | "use" source "on" source ;
+source    = selection [fromClause [filter] | filter [fromClause]] ;
+fromClause = "from" ("memory" | scope) ;
+target    = selection [filter] ;
+scope     = options scopes ;
+selection = options paths ;
+memorySelection = options [flatList] [filter] ;
+options   = [INT] [("max" | "min") "by" sortField] ;
+sortField = [NAME ":"] NAME ;
+filter    = "where" cond ;
+overflow  = "overflow" ("skip" | "stop" | "repeat" [positiveInteger]) ;
 ```
 
-`to` 后直接写目标路径，不能再追加第二个 `from`。目标空路径是加载错误；合法路径运行时零命中按空目标处理。**实现边界**：编译器当前只检查引用对象非空，并未强制 `pour` / `use` 两侧都写出——`pour into B`、`use on B`、`use A on` 可被解析/编译，缺的一侧成为隐式通配引用；不要依赖这种省略，双操作数动作应显式写两侧。
+`to` 后直接写目标路径，不能再追加第二个 `from`。目标空路径是加载错误；合法路径运行时零命中按空目标处理。物品操作数必须有选择器，数量、排序、`from` 和 `where` 均不能代替选择器。仅 `put` 可省略暂存筛选。
 
 ### 4.1 选择器与条件文法
 
@@ -165,7 +170,7 @@ flatList   = node {"," node} ;
 node       = core {suffix} | suffix {suffix} ;
 core       = NAME | STRING | IDENTITY | "*" ;
 suffix     = ("#" | "@") (NAME | STRING)
-           | "[" cond "]" | "::" (NAME | INT | "*")
+           | "[" cond "]" | "::" (NAME | STRING | INT | "*") | ":::" (NAME | STRING)
            | ":empty" | ":full" | ":not(" paths ")"
            | ":has(" paths [op INT] ")"
            | ":at(" INT INT ")" | ":cell(" placement ")" ;
@@ -240,9 +245,9 @@ where tag has none (A, B)
 
 ```sql
 take 5 max by value contraband from back:has(contraband) where value >= 200
-take from back where tag.CONTRABAND_LEVEL = 1
-take from back where feature has 破旧
-take from back where feature.破旧.modValue = -75
+take * from back where tag.CONTRABAND_LEVEL = 1
+take * from back where feature has 破旧
+take * from back where feature.破旧.modValue = -75
 ```
 
 可用 `ProviderId:字段` 限定原始键或译名，例如 `world:天数`、`item:value`、`inventory:空余格数`、`part:水`。跨命名空间的裸名按注册顺序选择当前物品首个适用的提供器。比如 `age >= 2` 对老鼠读取动物年龄，对鱼读取鱼龄。选定后读取失败不切换提供器。排序遵循相同顺序，要求所有候选可排序且同型或都可转为数值。类型不兼容时请指定命名空间。排序也可写 `max by item:物品价值`。旧的 `storehand:字段` 不再支持。
@@ -308,7 +313,7 @@ on going_sleep_early        on waking_up_late
 
 ```sql
 after travel when event.location = "dr_jackson" do
-    take from ground where not owned
+    take * from ground where not owned
 end
 ```
 
@@ -316,7 +321,23 @@ end
 
 ## 7. 选择名次、限量与搬运
 
-### 7.1 默认顺序
+### 7.1 排序与限量
+
+数量和排序写在整组路径前。数量为 0 时选空，最大为 2147483647。各操作数独立计算，逗号分支合并后统一截取，不在单条分支、路径中间、`:has()` 或 `:not()` 内指定。特殊端点 `memory`、`faucet`、`drain` 不接受前缀。
+
+```text
+take 3 max by value A, B from 2 min by value 柜子 to 1 max by inventory:free 机器::storage::*
+use 1 min by value A on 1 max by age B
+pour faucet into 2 min by 水 瓶子
+within 1 max by value 柜子 do
+    pin 2 max by value * on
+end
+```
+
+`from`、`within` 和搬运目标先对路径末端节点排序、限量，再使用选中节点的库存。选一个柜子可包含多页，选一个分页只使用该页。相同节点的不同落位或搜索关系保留为不同选择。`take A from 2 B where value > 100` 过滤 A，过滤 B 写 `from 2 B[value > 100]`。`within` 的范围在进入时计算一次。
+
+数量限制候选数，失败不递补。`use` 允许多个来源作用于同一目标。`pour` 限制容器数，液体转移量仍由源余量和目标容量决定。
+
 
 **语句分支 → 层级 → 父容器内 y → x → UID**，均升序；先处理写在前面的分支，每支内由外到内广度优先，同层跨父容器按各自局部行列先上后下、同行左到右，最后 UID 消歧。多格物品用锚点。栏、格子边界、虚拟根不加层级。
 
@@ -354,7 +375,7 @@ put 5 to back overflow repeat 9999
 
 ### 7.3 目标与落位
 
-目标按默认键升序独立排序，来源显式排序不改变目标次序。目标可以是多个独立路径/分支（按顺序尝试）。
+目标未写排序时按默认键升序，来源显式排序不改变目标次序。目标可以是多个独立路径/分支（按顺序尝试）。
 
 - 缺省或 `:cell(auto)`：游戏原生寻位。
 - `:cell(keep)`：尽量保持源位置/策略；`:cell(X Y [rot N] [flip])`：明确落位，`rot` 限顺时针 0/90/180/270，`flip` 水平翻转；不符合明确要求不能回退任意空格。
@@ -376,7 +397,7 @@ put 5 to back overflow repeat 9999
 | `broken > 1` 用来挑出损坏物品 | 改用 `broken` 或 `broken = true`。布尔值最大为 1。 |
 | `value like "%"` | 数字不参与模式匹配。按实际意图改用数值条件，或去掉此筛选。 |
 
-仍可省略选择器，例如 `take from 后台` 与 `take * from 后台` 等价。强制显式写出操作数仍在 [ROADMAP](TODO.md#roadmap) 中。
+旧脚本中 `take from 后台` 改为 `take * from 后台`，单独的 `activate` 改为 `activate *`。`use` 与 `pour` 必须写出两侧。缺少必需操作数会阻止整个脚本文件加载。
 
 ### 加载诊断
 

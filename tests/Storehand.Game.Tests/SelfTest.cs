@@ -991,7 +991,7 @@ namespace Storehand.Game
                 ? Ok("P20", "scripts/*.pssh 全部编译通过: " + ok + "/" + results.Count)
                 : No("P20", "脚本编译有错误: " + ok + "/" + results.Count + "（目录 " + Storehand.Scripts.ScriptLoader.ScriptDir + "）"));
 
-            var bad = new Storehand.Core.Lang.Compiler().Compile("after close_store do\n    take from front\n", "inline.pssh");
+            var bad = new Storehand.Core.Lang.Compiler().Compile("after close_store do\n    take * from front\n", "inline.pssh");
             Add(suite, !bad.Success && bad.Diagnostics.Count > 0
                 ? Ok("P21", "坏的输入被拒绝，诊断数=" + bad.Diagnostics.Count + " 首条=" + bad.Diagnostics[0])
                 : No("P21", "坏输入没有被拒绝"));
@@ -1147,7 +1147,7 @@ namespace Storehand.Game
             }
 
             // X03: when false skips the block
-            var guarded = compiler.Compile("after close_store when day < 0 do\n take 1 from inv\n put to back\nend", "guard.pssh");
+            var guarded = compiler.Compile("after close_store when day < 0 do\n take 1 * from inv\n put to back\nend", "guard.pssh");
             if (!guarded.Success)
             {
                 Add(suite, No("X03", "编译失败: " + guarded.Diagnostics[0]));
@@ -1915,7 +1915,7 @@ namespace Storehand.Game
                                   + blocksB + " 块 (moved " + movedB + ")"));
 
                 // MENU5: compile error blocks the test and is reported
-                ScriptStore.Write(nameC, "after test do\n    take from\nend\n");
+                ScriptStore.Write(nameC, "after test do\n    take * from\nend\n");
                 ScriptRuntime.Reload(out List<Storehand.Core.Lang.CompileResult> results);
                 bool hasError = false;
                 for (int i = 0; i < results.Count; i++)
@@ -2038,7 +2038,7 @@ namespace Storehand.Game
                 }
             }
             // I06: one broken block does not take down the good one
-            const string mixed = "after close_store do\n take 1 from inv\nend\n"
+            const string mixed = "after close_store do\n take 1 * from inv\nend\n"
                                  + "after close_store do\n totally bogus tokens\nend";
             var mixedResult = new Storehand.Core.Lang.Compiler().Compile(mixed, "mixed.pssh");
             Add(suite, !mixedResult.Success && mixedResult.ValidBlocks().Count == 1

@@ -34,6 +34,12 @@ namespace Storehand.Game
             public Func<int, bool> Accept;
         }
 
+        private sealed class AddressGroup
+        {
+            public AddressPlan[] Paths;
+            public Ranking Ranking;
+        }
+
         private sealed class AddressPlan
         {
             public bool Memory, Machine, CellSpecified;
@@ -45,12 +51,13 @@ namespace Storehand.Game
         private sealed class SourcePlan
         {
             public bool FromMemory;
-            public AddressPlan[] From;
+            public AddressGroup From;
+            public Ranking Ranking;
             public SelectionPlan What;
             public TargetPredicate Where;
         }
 
-        private static readonly AddressPlan[] MemorySource = { new AddressPlan { Memory = true } };
+        private static readonly AddressGroup MemorySource = new AddressGroup { Paths = new[] { new AddressPlan { Memory = true } } };
         private static readonly PathStep[] AnyPath = { new PathStep { Match = (_, item) => item != null } };
 
     }

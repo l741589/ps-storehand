@@ -14,6 +14,7 @@ namespace Storehand.Game
         private sealed class Hit
         {
             public GameItem Item;
+            public AddressPlan Address;
             public Hit Parent;
             public Selector.Panel Panel;
             public List<GameInventory> Spaces;
@@ -156,11 +157,11 @@ namespace Storehand.Game
             return current;
         }
 
-        private List<Hit> Expand(AddressPlan[] addresses, List<Hit> scope, Context ctx)
+        private List<Hit> Expand(AddressGroup addresses, List<Hit> scope, Context ctx)
         {
             var result = new List<Hit>();
             int branch = 0;
-            foreach (var addr in addresses)
+            foreach (var addr in addresses.Paths)
             {
                 int previous = -1;
                 foreach (var hit in Query(addr.Name, scope, ctx))
@@ -169,10 +170,29 @@ namespace Storehand.Game
                     if (addr.CellSpecified) { hit.Cell = addr.Cell; hit.Tail = Relation.Direct; }
                     if (previous != hit.Branch) { previous = hit.Branch; branch++; }
                     hit.Branch = branch;
+                    hit.Address = addr;
                     result.Add(hit);
                 }
             }
+            var ranking = addresses.Ranking;
+            if (ranking.Sort != null || ranking.Limit.HasValue)
+            {
+                // Repeated paths share a slot, but distinct cells and search relations do not.
+                result = result.GroupBy(h => (h.Item, Root: h.Item == null ? h.Address.Name.Root : null,
+                    Panel: PanelKey(h.Panel), h.Tail, h.Cell, h.Address.Machine)).Select(g => g.First()).ToList();
+                ranking.Apply(result, h => ranking.Sort.Read(h.Item, QueryTarget.ForSelection(h.Item,
+                    h.Spaces.Count == 1 ? h.Spaces[0] : null, h.Depth, ctx.Event, ctx.Totals)));
+                // Subsequent path traversal orders by branch before depth.
+                for (int i = 0; i < result.Count; i++) result[i].Branch = i;
+            }
             return result;
+        }
+
+        private static string PanelKey(Selector.Panel panel)
+        {
+            string key = "";
+            for (; panel?.Parent != null; panel = panel.Parent) key = "/" + panel.Index + key;
+            return key;
         }
 
         private List<Hit> Scope(Context ctx)
@@ -181,10 +201,10 @@ namespace Storehand.Game
                 new List<Hit> { new Hit { Spaces = _selector.DefaultRoots() } };
         }
 
-        private List<GameItem> Collect(AddressPlan[] addresses, SelectionPlan what, TargetPredicate where, Context ctx)
+        private List<GameItem> Collect(AddressGroup addresses, SelectionPlan what, TargetPredicate where, Context ctx)
         {
             var scope = Scope(ctx);
-            if (addresses.Length > 0 && addresses[0].Memory)
+            if (addresses.Paths.Length > 0 && addresses.Paths[0].Memory)
                 return ctx.Memory.Where(i =>
                 {
                     var hit = new Hit { Item = i, Spaces = Selector.PanesOf(i, null) };
@@ -192,7 +212,7 @@ namespace Storehand.Game
                         what.Items.Any(n => n.Match(_selector, i) &&
                             SelectPanels(hit, n, ctx).Any(h => MatchesFilter(h, where, ctx)));
                 }).ToList();
-            if (addresses.Length > 0) scope = Expand(addresses, scope, ctx);
+            if (addresses.Paths.Length > 0) scope = Expand(addresses, scope, ctx);
             return SelectItems(scope, what, where, ctx);
         }
 

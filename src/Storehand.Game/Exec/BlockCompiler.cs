@@ -114,22 +114,19 @@ namespace Storehand.Game
                 if (statement is Take take)
                 {
                     var source = Source(take.Source);
-                    var to = Addresses(take.To);
-                    var sort = CompileSort(take.Sort, bindingLanguage);
-                    var limit = take.Count;
+                    var to = Addresses(take.To, take.ToOptions);
                     var overflow = take.Overflow;
-                    ActionStep run = (ctx, result) => ctx.Executor.RunTake(source, to, sort, limit, overflow, ctx, result);
+                    ActionStep run = (ctx, result) => ctx.Executor.RunTake(source, to, overflow, ctx, result);
                     return overflow == Overflow.Repeat ? Repeat(run, take.RepeatLimit, path + ":" + take.Line) : run;
                 }
                 if (statement is Put put)
                 {
                     var what = Selection(put.What);
                     var where = Filter(put.Where);
-                    var to = Addresses(put.To);
-                    var sort = CompileSort(put.Sort, bindingLanguage);
-                    var limit = put.Count;
+                    var to = Addresses(put.To, put.ToOptions);
+                    var ranking = Rank(put.Options);
                     var overflow = put.Overflow;
-                    ActionStep run = (ctx, result) => ctx.Executor.RunPut(what, where, to, sort, limit, overflow, ctx, result);
+                    ActionStep run = (ctx, result) => ctx.Executor.RunPut(what, where, to, ranking, overflow, ctx, result);
                     return overflow == Overflow.Repeat ? Repeat(run, put.RepeatLimit, path + ":" + put.Line) : run;
                 }
                 if (statement is Forget) return (ctx, _) =>
@@ -139,7 +136,7 @@ namespace Storehand.Game
                 };
                 if (statement is Within within)
                 {
-                    var scope = Addresses(within.Scope);
+                    var scope = Addresses(within.Scope, within.ScopeOptions);
                     var body = CompileSequence(within.Body, path);
                     return (ctx, result) =>
                     {
@@ -178,6 +175,9 @@ namespace Storehand.Game
                 throw new InvalidOperationException(statement.Keyword);
             }
 
+            private Ranking Rank(SelectionOptions options) =>
+                new Ranking { Limit = options.Count, Sort = CompileSort(options.Sort, bindingLanguage) };
+
             private SortStep CompileSort(SortKeySpec sort, ScriptLanguage language)
             {
                 if (sort == null || !sort.Specified) return null;
@@ -215,55 +215,35 @@ namespace Storehand.Game
                 (string Receiver, Func<QueryTarget, bool> Applies, BoundMember Reader, string Catalog)[] choices,
                 string catalog, bool descending, Comparison<FieldValue> compare)
             {
-                bool inventory = kind == FieldKind.Inventory || choices?.Any(c => c.Receiver == FieldKind.Inventory) == true;
-                return (items, depths, totals) =>
+                FieldValue? Read(GameItem item, QueryTarget ctx)
                 {
-                    var values = new Dictionary<GameItem, FieldValue>();
-                    var order = new Dictionary<GameItem, int>();
-                    for (int i = 0; i < items.Count; i++)
+                    var selected = reader;
+                    var source = kind;
+                    var labels = catalog;
+                    if (choices != null)
                     {
-                        var item = items[i];
-                        order[item] = i;
-                        int depth = 0;
-                        depths?.TryGetValue(item, out depth);
-                        var ctx = inventory ? QueryTarget.ForItem(item, depth, null, totals)
-                            : QueryTarget.ForSelection(item, null, depth, null, totals);
-                        var selected = reader;
-                        var source = kind;
-                        var labels = catalog;
-                        if (choices != null)
+                        selected = null;
+                        foreach (var choice in choices)
                         {
-                            selected = null;
-                            foreach (var choice in choices)
-                            {
-                                if (!choice.Applies(ctx)) continue;
-                                selected = choice.Reader;
-                                source = choice.Receiver;
-                                labels = choice.Catalog;
-                                break;
-                            }
+                            if (!choice.Applies(ctx)) continue;
+                            selected = choice.Reader;
+                            source = choice.Receiver;
+                            labels = choice.Catalog;
+                            break;
                         }
-                        if (selected == null || !ctx.TryResolve(source, out var receiver) ||
-                            !(selected.Read(receiver, ctx.Context) is FieldValue value)) continue;
-                        if (language != null && value.Kind == FieldKind.String)
-                        {
-                            if ((key == "name" || key == "item:name") && !GeneralHelper.HasCustomName(item))
-                                value = FieldValue.String(language.Display("item", item.identifier));
-                            else if (labels != null)
-                                value = FieldValue.String(language.Display(labels, (string)value.Receiver));
-                        }
-                        values[item] = value;
                     }
-                    items.Sort((a, b) =>
+                    if (selected == null || !ctx.TryResolve(source, out var receiver) ||
+                        !(selected.Read(receiver, ctx.Context) is FieldValue value)) return null;
+                    if (language != null && value.Kind == FieldKind.String)
                     {
-                        bool left = values.TryGetValue(a, out var x);
-                        bool right = values.TryGetValue(b, out var y);
-                        if (left != right) return left ? -1 : 1;
-                        if (!left) return order[a].CompareTo(order[b]);
-                        int c = descending ? compare(y, x) : compare(x, y);
-                        return c == 0 ? order[a].CompareTo(order[b]) : c;
-                    });
-                };
+                        if ((key == "name" || key == "item:name") && !GeneralHelper.HasCustomName(item))
+                            value = FieldValue.String(language.Display("item", item.identifier));
+                        else if (labels != null)
+                            value = FieldValue.String(language.Display(labels, (string)value.Receiver));
+                    }
+                    return value;
+                }
+                return new SortStep { Read = Read, Compare = descending ? (Comparison<FieldValue>)((x, y) => compare(y, x)) : compare };
             }
 
             private TargetPredicate Filter(Cond cond) => cond == null ? null : conditions.Compile(cond);
@@ -311,12 +291,13 @@ namespace Storehand.Game
                     addr.Pane == null && RootNames.Machine(addr.Name.Text)
             };
 
-            private AddressPlan[] Addresses(Addr[] addresses) => addresses?.Select(Address).ToArray();
+            private AddressGroup Addresses(Addr[] addresses, SelectionOptions options) => addresses == null ? null :
+                new AddressGroup { Paths = addresses.Select(Address).ToArray(), Ranking = Rank(options) };
 
             private SourcePlan Source(ItemRef source) => source == null ? null : new SourcePlan
             {
-                What = Selection(source.What), Where = Filter(source.Where), FromMemory = source.FromMemory,
-                From = source.FromMemory ? MemorySource : Addresses(source.From)
+                Ranking = Rank(source.Options), What = Selection(source.What), Where = Filter(source.Where), FromMemory = source.FromMemory,
+                From = source.FromMemory ? MemorySource : Addresses(source.From, source.FromOptions)
             };
 
         }

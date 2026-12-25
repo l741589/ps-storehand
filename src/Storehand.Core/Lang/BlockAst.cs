@@ -100,9 +100,16 @@ namespace Storehand.Core.Lang
         }
     }
 
-    /// <summary>`[selector] [from (addrList | memory)] [where cond]` (spec 4.4 itemRef).</summary>
+    public sealed class SelectionOptions
+    {
+        public int? Count;
+        public SortKeySpec Sort = SortKeySpec.Default;
+    }
+
     public sealed class ItemRef
     {
+        public SelectionOptions Options = new SelectionOptions();
+        public SelectionOptions FromOptions = new SelectionOptions();
         public SelectorSpec What;
         public Addr[] From = new Addr[0];
         public bool FromMemory;
@@ -150,10 +157,9 @@ namespace Storehand.Core.Lang
     /// <summary>`take [count] [sort] itemRef [to (memory|addrList) [overflow]]` (spec 7.1).</summary>
     public sealed class Take : Statement
     {
-        public int? Count;
-        public SortKeySpec Sort = SortKeySpec.Default;
         public ItemRef Source = new ItemRef();
         /// <summary>null = default target `memory`; otherwise the explicit `to` list.</summary>
+        public SelectionOptions ToOptions = new SelectionOptions();
         public Addr[] To;
         public bool ToSpecified;
         public Storehand.Core.Lang.Overflow Overflow = Storehand.Core.Lang.Overflow.Skip;
@@ -169,10 +175,10 @@ namespace Storehand.Core.Lang
     /// <summary>`put [count] [sort] [selector] [where] to addrList [overflow]` (spec 7.2).</summary>
     public sealed class Put : Statement
     {
-        public int? Count;
-        public SortKeySpec Sort = SortKeySpec.Default;
+        public SelectionOptions Options = new SelectionOptions();
         public SelectorSpec What;
         public Storehand.Core.Lang.Cond Where;
+        public SelectionOptions ToOptions = new SelectionOptions();
         public Addr[] To = new Addr[0];
         public Storehand.Core.Lang.Overflow Overflow = Storehand.Core.Lang.Overflow.Skip;
         public bool OverflowSpecified;
@@ -216,6 +222,7 @@ namespace Storehand.Core.Lang
     /// <summary>`within addrList do stmt* end` (spec 7.6).</summary>
     public sealed class Within : Statement
     {
+        public SelectionOptions ScopeOptions = new SelectionOptions();
         public Addr[] Scope = new Addr[0];
         public readonly List<Statement> Body = new List<Statement>();
 

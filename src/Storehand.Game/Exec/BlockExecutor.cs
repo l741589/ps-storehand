@@ -62,7 +62,35 @@ namespace Storehand.Game
         }
 
         private delegate void ActionStep(Context context, RunResult result);
-        private delegate void SortStep(List<GameItem> items, Dictionary<GameItem, int> depths, PartTotals totals);
+        private sealed class SortStep
+        {
+            public Func<GameItem, QueryTarget, FieldValue?> Read;
+            public Comparison<FieldValue> Compare;
+        }
+
+        private sealed class Ranking
+        {
+            public int? Limit;
+            public SortStep Sort;
+
+            public void Apply<T>(List<T> items, Func<T, FieldValue?> read)
+            {
+                if (Sort != null && items.Count > 1)
+                {
+                    var rows = new List<(T Item, FieldValue? Value, int Index)>(items.Count);
+                    for (int i = 0; i < items.Count; i++) rows.Add((items[i], read(items[i]), i));
+                    rows.Sort((a, b) =>
+                    {
+                        if (a.Value.HasValue != b.Value.HasValue) return a.Value.HasValue ? -1 : 1;
+                        int c = a.Value.HasValue ? Sort.Compare(a.Value.Value, b.Value.Value) : 0;
+                        return c != 0 ? c : a.Index.CompareTo(b.Index);
+                    });
+                    for (int i = 0; i < rows.Count; i++) items[i] = rows[i].Item;
+                }
+                if (Limit.HasValue && items.Count > Limit.Value)
+                    items.RemoveRange(Limit.Value, items.Count - Limit.Value);
+            }
+        }
 
         internal sealed class CompiledBlock
         {
@@ -73,18 +101,9 @@ namespace Storehand.Game
             public override string ToString() => Path + ":" + Line;
         }
 
-        private void RunTake(SourcePlan source, AddressPlan[] to, SortStep sort, int? limit, Overflow overflow, Context context, RunResult result)
+        private void RunTake(SourcePlan source, AddressGroup to, Overflow overflow, Context context, RunResult result)
         {
-            context.Totals = new PartTotals();
-            var candidates = Collect(source.From, source.What, source.Where, context);
-            candidates.RemoveAll(item => !Mover.CanTake(item));
-            sort?.Invoke(candidates, context.Depths, context.Totals);
-            context.Totals = null;
-            if (limit.HasValue && candidates.Count > limit.Value)
-            {
-                candidates.RemoveRange(limit.Value, candidates.Count - limit.Value);
-            }
-
+            var candidates = ResolveItems(source, context, true);
             if (candidates.Count == 0)
             {
                 result.Stats.SkippedStatements++;
@@ -96,7 +115,7 @@ namespace Storehand.Game
                 foreach (var candidate in candidates)
                     Observe(candidate, context.Depths.TryGetValue(candidate, out var depth) ? depth : 0);
 #endif
-            if (to == null || to[0].Memory)
+            if (to == null || to.Paths[0].Memory)
             {
                 for (int i = 0; i < candidates.Count; i++)
                 {
@@ -123,19 +142,14 @@ namespace Storehand.Game
             }
         }
 
-        private void RunPut(SelectionPlan what, TargetPredicate where, AddressPlan[] to, SortStep sort, int? limit, Overflow overflow, Context context, RunResult result)
+        private void RunPut(SelectionPlan what, TargetPredicate where, AddressGroup to, Ranking ranking, Overflow overflow, Context context, RunResult result)
         {
             context.Totals = new PartTotals();
             var candidates = Collect(MemorySource, what, where, context);
             candidates.RemoveAll(i => !Mover.CanTake(i));
             var destinations = Destinations(to, context);
-            sort?.Invoke(candidates, null, context.Totals);
+            RankItems(candidates, ranking, true, context);
             context.Totals = null;
-            if (limit.HasValue && candidates.Count > limit.Value)
-            {
-                candidates.RemoveRange(limit.Value, candidates.Count - limit.Value);
-            }
-
             for (int i = 0; i < candidates.Count; i++)
             {
                 GameItem item = candidates[i];
@@ -162,14 +176,13 @@ namespace Storehand.Game
             public CellSpec Cell;
         }
 
-        private List<Destination> Destinations(AddressPlan[] addresses, Context context)
+        private List<Destination> Destinations(AddressGroup addresses, Context context)
         {
             var result = new List<Destination>();
             var scope = Scope(context);
-            foreach (var addr in addresses)
-            foreach (var hit in Expand(new[] { addr }, scope, context))
-                result.Add(new Destination { Spaces = hit.Spaces, Cell = addr.Cell,
-                    Machine = addr.Machine ? hit.Item : null });
+            foreach (var hit in Expand(addresses, scope, context))
+                result.Add(new Destination { Spaces = hit.Spaces, Cell = hit.Address.Cell,
+                    Machine = hit.Address.Machine ? hit.Item : null });
             return result;
         }
 
@@ -368,10 +381,25 @@ namespace Storehand.Game
             if (item.parentInventory == null) RemoveFromMemory(context, item);
         }
 
-        private List<GameItem> ResolveItems(SourcePlan itemRef, Context context)
+        private List<GameItem> ResolveItems(SourcePlan itemRef, Context context, bool movable = false)
         {
             if (itemRef == null) return new List<GameItem>();
-            return Collect(itemRef.From, itemRef.What, itemRef.Where, context);
+            context.Totals = new PartTotals();
+            var items = Collect(itemRef.From, itemRef.What, itemRef.Where, context);
+            if (movable) items.RemoveAll(item => !Mover.CanTake(item));
+            RankItems(items, itemRef.Ranking, itemRef.FromMemory, context);
+            context.Totals = null;
+            return items;
+        }
+
+        private static void RankItems(List<GameItem> items, Ranking ranking, bool memory, Context context)
+        {
+            ranking.Apply(items, item =>
+            {
+                int depth = 0;
+                if (!memory) context.Depths.TryGetValue(item, out depth);
+                return ranking.Sort.Read(item, QueryTarget.ForItem(item, depth, context.Event, context.Totals));
+            });
         }
 
         private static void AddUnique(List<GameItem> list, GameItem item)

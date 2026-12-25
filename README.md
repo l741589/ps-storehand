@@ -11,6 +11,8 @@
 
 ### 现有脚本升级提示
 
+- 除 `put` 的暂存筛选外，物品操作数必须显式书写。将 `take from back` 改为 `take * from back`。每组路径可独立指定数量和排序，例如 `use 1 A on 1 max by age B`。
+
 - 字段限定名统一使用 ProviderId，例如 `world:day`、`item:value`、`inventory:free` 和 `part:水`。旧的 `storehand:字段` 不再识别。自定义译名请按[资源命名规范](docs/FIELDS_AND_I18N.md)更新文件名。
 
 - 裸关键字 `per` 会阻止整份脚本加载。删除它后，数量上限由全部来源共享。需要分别限额时，为每个明确来源单独写一条语句。

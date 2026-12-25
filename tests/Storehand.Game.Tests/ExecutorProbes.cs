@@ -32,7 +32,15 @@ namespace Storehand.Game
         internal sealed partial class Compiler
         {
             internal void Sort(ScriptLanguage language, List<GameItem> items, SortKeySpec sort, Dictionary<GameItem, int> depths, PartTotals totals = null)
-                => CompileSort(sort, language)?.Invoke(items, depths, totals);
+                {
+                var ranking = new Ranking { Sort = CompileSort(sort, language) };
+                ranking.Apply(items, item =>
+                {
+                    int depth = 0;
+                    depths?.TryGetValue(item, out depth);
+                    return ranking.Sort.Read(item, QueryTarget.ForItem(item, depth, null, totals));
+                });
+            }
 
             internal bool ProbeMemory(BlockExecutor runtime, GameItem item, ItemRef reference)
             {
@@ -44,7 +52,14 @@ namespace Storehand.Game
             internal int ProbeScope(BlockExecutor runtime, Addr address)
             {
                 var ctx = new Context(runtime, null);
-                return runtime.Expand(new[] { Address(address) }, runtime.Scope(ctx), ctx).SelectMany(h => h.Spaces).Distinct().Count();
+                return runtime.Expand(Addresses(new[] { address }, new SelectionOptions()), runtime.Scope(ctx), ctx).SelectMany(h => h.Spaces).Distinct().Count();
+            }
+
+            internal List<GameInventory> RankedSpaces(BlockExecutor runtime, ItemRef source)
+            {
+                var ctx = new Context(runtime, null);
+                return runtime.Expand(Addresses(source.From, source.FromOptions), runtime.Scope(ctx), ctx)
+                    .SelectMany(h => h.Spaces).ToList();
             }
 
             internal bool ProbePanel(BlockExecutor runtime, GameItem item, Selector.Panel panel, NameSpec path)

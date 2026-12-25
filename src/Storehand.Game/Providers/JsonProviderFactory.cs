@@ -87,7 +87,7 @@ namespace Storehand.Providers
             var scalars = new Dictionary<string, Provider>();
             foreach (var member in members.Properties())
             {
-                var slot = ObjectOf(member.Value, "kind tag valueCatalog");
+                var slot = ObjectOf(member.Value, "kind tag valueCatalog args");
                 var kind = Text(slot["kind"]);
                 if (slot["valueCatalog"] != null)
                 {
@@ -95,8 +95,18 @@ namespace Storehand.Providers
                         throw new ArgumentException("Invalid member catalog type " + kind);
                     values.Add(member.Name, Text(slot["valueCatalog"]));
                 }
-                Scalar(kind, "_"); // Validate even unused definitions.
-                if (slot["tag"] != null) Expand(Tag(slot["tag"]), _ => "_");
+                if (kind == "gene_number")
+                {
+                    if (slot["tag"] == null) throw new ArgumentException("Missing gene_number tag");
+                    Expand(Tag(slot["tag"]), _ => "_");
+                    ValidateGeneNumberArgs(slot["args"], _ => "_");
+                }
+                else
+                {
+                    if (slot["args"] != null) throw new ArgumentException("Unexpected args");
+                    Scalar(kind, "_"); // Validate even unused definitions.
+                    if (slot["tag"] != null) Expand(Tag(slot["tag"]), _ => "_");
+                }
                 scalars.Add(Id(member.Name), registry.Kind(ResultKind(kind)));
             }
             var provider = CompositeProvider.Create(id, scalars,
@@ -149,8 +159,11 @@ namespace Storehand.Providers
                 var obj = ObjectOf(prop.Value);
                 string kind = Text(obj["kind"]);
                 bool composite = types.TryGetValue(kind, out var members);
-                ObjectOf(obj, "kind sortable valueCatalog " +
-                    (composite ? "args tags" : kind == "percent" ? "amount total" : kind == "set" ? "source tags" : "tag"));
+                ObjectOf(obj, composite ? "kind sortable valueCatalog args tags" :
+                    kind == "percent" ? "kind sortable valueCatalog amount total" :
+                    kind == "set" ? "kind sortable valueCatalog source tags" :
+                    kind == "gene_number" ? "kind sortable tag args" :
+                    "kind sortable valueCatalog tag");
                 string Optional(string name) => obj[name] == null ? null : Text(obj[name]);
                 bool? Flag(string name)
                 {
@@ -163,6 +176,10 @@ namespace Storehand.Providers
                 switch (kind)
                 {
                     case "set": read = Set(obj); break;
+                    case "gene_number":
+                        var gene = GeneArgument(obj["args"], null);
+                        read = GeneNumberReader.Create(Tag(obj["tag"]), gene);
+                        break;
                     case "percent":
                         var amount = Numeric(obj["amount"]);
                         var total = Numeric(obj["total"]);
@@ -190,6 +207,24 @@ namespace Storehand.Providers
             return Tag(new JValue(result));
         }
 
+        private static void ValidateGeneNumberArgs(JToken token, Func<string, string> resolve)
+        {
+            GeneArgument(token, resolve);
+        }
+
+        private static string GeneArgument(JToken token, Func<string, string> resolve)
+        {
+            var args = ObjectOf(token, "gene");
+            string template = Tag(args["gene"]);
+            if (resolve == null)
+            {
+                if (template.Contains("{") || template.Contains("}"))
+                    throw new ArgumentException("Unexpected placeholder " + template);
+                return template;
+            }
+            return Expand(template, resolve);
+        }
+
         private static Func<GameItem, FieldValue?> Composite(string kind, JObject members, JObject field)
         {
             var args = field["args"] == null ? new JObject() : ObjectOf(field["args"]);
@@ -208,7 +243,10 @@ namespace Storehand.Providers
             {
                 string name = member.Name;
                 string tag = tags[name] != null ? Tag(tags[name]) : Expand(Tag(member.Value["tag"]), Resolve);
-                var read = Scalar(Text(member.Value["kind"]), tag);
+                string memberKind = Text(member.Value["kind"]);
+                Func<GameItem, FieldValue?> read = memberKind == "gene_number"
+                    ? GeneNumberReader.Create(tag, GeneArgument(member.Value["args"], Resolve))
+                    : Scalar(memberKind, tag);
                 readers.Add(name, source => read((GameItem)source));
             }
             foreach (var arg in args.Properties())

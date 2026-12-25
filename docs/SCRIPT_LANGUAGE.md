@@ -228,7 +228,25 @@ value      = ["-"] (INT | DECIMAL) | VOLUME | PERCENT | STRING | NAME | "true" |
 
 占比分母是当前全部成分的总量。总量为零时，`水 = 0` 成立，所有直接百分比比较（含 `!=`）均不成立。无成分系统的物品连 `水 = 0` 也不匹配。详见[成分字段](PART_FIELD_DESIGN.md)。
 
-双方均为字符串时按区分大小写的序数比较。数字或布尔参与时按数值比较，布尔值对应 0 和 1。字符串须为完整十进制数字才能参与数值比较，否则仅 `!=` 成立。读取失败时所有直接比较均为假。`in` 对各候选执行等值比较。`like` 和 `regexp` 仅匹配字符串或字符串集合，`like` 中的 `\%` 和 `\_` 表示字面字符。详见 [字段与本地化 §5](FIELDS_AND_I18N.md)。
+以上是通用标量规则。双方均为字符串时按区分大小写的序数比较；数字或布尔参与时按数值比较，布尔值对应 0 和 1；字符串须为完整十进制数字才能参与数值比较，否则仅 `!=` 成立。读取失败时所有直接比较均为假。`in` 对各候选执行等值比较。`like` 和 `regexp` 仅匹配字符串或字符串集合，`like` 中的 `\%` 和 `\_` 表示字面字符。详见 [字段与本地化 §5](FIELDS_AND_I18N.md)。
+
+**基因字段的等级与百分比**
+
+`animal:fertility`、`growth_rate`、`hunger_rate`、`immunity`、`litter_size`、`max_health`、`longevity` 的默认 `.value` 以及 `.a`、`.b`、`.partner_a`、`.partner_b` 使用独立的 `gene_number` 比较规则：
+
+```sql
+where animal:fertility >= 120%
+where animal:fertility.a >= "A"
+where animal:hunger_rate >= "a"
+```
+
+- 数字：仍比较所选成员的原始值；排序和裸字段真假判断也仍按原始值。
+- 等级字符串：只接受单个 ASCII 字母 `A/B/C/S`，忽略大小写。先按当前物种的基因基础值、有利方向及 Item Details 1.0.1 的统一阈值把原始值分档，再按 `C < B < A < S` 比较。`> "A"` 只匹配 S 档，`>= "A"` 匹配 A、S 档；`= "A"` 匹配整个 A 档。饥饿速度原始值越低档位越好，但好等级仍是 S。
+- 百分比：`p%` 表示阈值 `基础值 × p / 100`，再按原始值比较。例如繁殖力基础值 50，`animal:fertility >= 120%` 等价于原始值 `>= 60`；`animal:hunger_rate <= 90%` 等价于原始值 `<= 58.5`。方向不影响百分比阈值，阈值不取整。
+- 基因字段上的其他字符串一律不匹配，包括 `!=` 和大小比较；`"56"` 这样的数字字符串不回退成数字。`in` 逐候选等值判断，非法候选不匹配。原子比较为假后，外层 `not` 仍按普通布尔逻辑取反。
+- 字符串分档和基础值百分比只用于基因字段；`animal:health >= 80%`、`WATER >= 95%` 仍表示占当前总量的百分比。
+
+直接写 `.value` 与 Item Details 显示的两份等位基因评级不是同一个输入；需要对照界面评级时用 `.a`、`.b`。基础值和方向在运行时从当前物种的 `AnimalSpecies.geneticBaseValues` 与 `HusbandryHelper.StatHigherIsBetter` 读取，不依赖 Item Details 是否安装。完整语义、配置和边界见[基因比较与配置设计](GENE_COMPARISON_DESIGN.md)。
 
 ### 5.1 `type`、`tag`、`feature` 成员
 

@@ -170,6 +170,17 @@ internal static class Program
             foreach (var field in JArray.Parse(File.ReadAllText(path)).SelectTokens("$..valueCatalog"))
                 resources.Require((string)field);
         Check(true, "all provider value references");
+        var animalFields = JArray.Parse(File.ReadAllText("mod/config/providers/animal.json"))
+            .SelectMany(group => ((JObject)group["fields"]).Properties()).ToArray();
+        var geneFields = animalFields.Where(field => (string)field.Value["kind"] == "gene").ToArray();
+        Check(geneFields.Length == 7 && geneFields.All(field =>
+                field.Value["args"]?["gene"] != null && field.Value["args"]["tag"] == null),
+            "animal gene fields use the gene argument");
+        var geneMembers = (JObject)JArray.Parse(File.ReadAllText("mod/config/types/animal.json"))[0]["members"];
+        Check(geneMembers.Count == 5 && geneMembers.Properties().All(member =>
+                (string)member.Value["kind"] == "gene_number" &&
+                (string)member.Value["args"]?["gene"] == "{gene}"),
+            "gene_number members receive the gene argument");
         Check(new CatalogRef("storehand", "/other/items/name").Id == "other/items/name", "absolute reference");
         var manifest = new ResourceManifest(new[] { "zh" });
         manifest.Register("storehand", "mixed.ZH.alias.properties", out var suffix);

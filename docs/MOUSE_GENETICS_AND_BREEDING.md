@@ -422,6 +422,14 @@ P(X ≤ x) = (x−0.5)²，x∈[0.5,1]
 
 这与上面的 `Grade` 函数无关，是相对当前玩家收藏池的动态染色。
 
+### 8.6 Storehand 脚本中的分档与百分比
+
+Storehand 为七个基因字段及 `.value`、`.a`、`.b`、`.partner_a`、`.partner_b` 成员提供 `gene_number` 比较。数字仍按原始值；字符串 `A/B/C/S` 忽略 ASCII 大小写，先按当前值的 `q` 分档，再按 `C < B < A < S` 比较。一个值属于某档后，严格大于该档只匹配更好的档；例如 `> "A"` 只匹配 S，`>= "A"` 匹配 A、S。其余字符串的所有原子比较都为假，包括 `!=`。
+
+百分比字面量 `p%` 表示基础值 `b × p / 100` 的数值阈值，再与原始值比较。方向只影响分档，不影响百分比；例如饥饿速度基础值 65，`<= 90%` 的阈值是 58.5。
+
+运行时基础值取自当前物种的 `AnimalSpecies.geneticBaseValues`，方向取自 `HusbandryHelper.StatHigherIsBetter`，不是 Storehand 配置或面板数值。分档阈值固定兼容 Item Details 1.0.1，但不依赖该 MOD 安装。`.value` 的分档对象是默认基因值，不能直接当作 Item Details 给 `.a`、`.b` 显示的两个字母。完整规则、配置和边界见[基因比较与配置设计](GENE_COMPARISON_DESIGN.md)。
+
 ## 9. 实践结论
 
 - 要稳定提高遗传质量，应看 A/B 两份原始等位基因；“表现好”不等于高拷贝纯合。

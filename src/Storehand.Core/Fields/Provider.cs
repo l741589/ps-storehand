@@ -86,6 +86,7 @@ namespace Storehand.Core.Fields
             yield return new StringProvider();
             yield return new SetProvider();
             yield return new PercentProvider();
+            yield return new GeneNumberProvider();
         }
 
         public static Func<int, bool> CompileOperator(CompareOp op)

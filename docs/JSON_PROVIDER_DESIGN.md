@@ -95,8 +95,11 @@
 | set，source=values | 固定标签的非空 valueString | Set |
 | set，source=enabled | 固定映射中标签已启用的成员 ID | Set |
 | percent | amount 和 total 分别取值 | Percent |
+| gene_number | valueFloat，并附加当前物种的基因规则 | GeneNumber |
 
 例如 converter:on 使用 bool，fish:fertilized 使用 enabled，chem:purity 使用 double。只写 Bool 或 Float 两种脚本类型无法确定这四种来源。槽位由声明固定，读取到零不尝试其他槽。
+
+`gene_number` 还要声明 `args.gene`，表示查询基础值和方向所用的游戏基因 ID；`tag` 仍只指定读取标签。复合类型模板中的 `args.gene` 可从外层字段参数替换。游戏数据缺失时仍返回原始数字，等级和百分比比较不匹配。该类型的比较与配置见[基因比较与配置](GENE_COMPARISON_DESIGN.md)。
 
 通过 supports 且有有效状态字典后，enabled 返回目标标记是否启用，缺少标记为 false。其他标量缺标签或标签禁用时读取失败，保留已启用槽中的 0、false 和空串。省略 supports 的 enabled 适用于所有有状态的物品，只适合 pinned 等通用标志。不能用被测状态本身作唯一适用标志，否则永远读不到 false。
 

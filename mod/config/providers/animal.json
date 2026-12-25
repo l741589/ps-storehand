@@ -37,7 +37,7 @@
       "max_health": {
         "kind": "gene",
         "args": {
-          "tag": "ANIMAL_MAX_HEALTH_TAG"
+          "gene": "ANIMAL_MAX_HEALTH_TAG"
         }
       },
       "hunger": {
@@ -107,31 +107,31 @@
       "fertility": {
         "kind": "gene",
         "args": {
-          "tag": "ANIMAL_FERTILITY_TAG"
+          "gene": "ANIMAL_FERTILITY_TAG"
         }
       },
       "growth_rate": {
         "kind": "gene",
         "args": {
-          "tag": "ANIMAL_GROWTH_RATE_TAG"
+          "gene": "ANIMAL_GROWTH_RATE_TAG"
         }
       },
       "hunger_rate": {
         "kind": "gene",
         "args": {
-          "tag": "ANIMAL_HUNGER_RATE_TAG"
+          "gene": "ANIMAL_HUNGER_RATE_TAG"
         }
       },
       "immunity": {
         "kind": "gene",
         "args": {
-          "tag": "ANIMAL_IMMUNITY_TAG"
+          "gene": "ANIMAL_IMMUNITY_TAG"
         }
       },
       "litter_size": {
         "kind": "gene",
         "args": {
-          "tag": "ANIMAL_LITTER_SIZE_TAG"
+          "gene": "ANIMAL_LITTER_SIZE_TAG"
         }
       },
       "litter_variance": {
@@ -141,7 +141,7 @@
       "longevity": {
         "kind": "gene",
         "args": {
-          "tag": "ANIMAL_LONGEVITY_TAG"
+          "gene": "ANIMAL_LONGEVITY_TAG"
         }
       }
     }

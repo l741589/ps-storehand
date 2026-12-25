@@ -180,6 +180,8 @@ dotnet tests/Storehand.Catalog.Tests/bin/Release/netcoreapp3.1/Storehand.Catalog
 
 采用统一的 **标量宽容比较**，但明确排除空串自动变 0、十六进制/Infinity 等怪癖。类型转换只由两侧的值和类型决定，不取决于谁是字段、谁是字面量；`=`、`!=` 和四个大小比较使用同一套类型判定。
 
+本节规则不覆盖 `gene_number`。七个动物基因字段及五个数值成员使用该专用 kind：数字仍按原始值比较；等级字符串和百分比字面量走独立的等级/基础值语义，非法字符串不能回退到本节规则。详见[基因比较与配置](GENE_COMPARISON_DESIGN.md)。
+
 - 数值：Int/Long/Float/小数/容量/百分数按数值处理；Bool 在数值上下文为 `false=0`、`true=1`。
 - 字符串只有在**整串是合法十进制数值**（可带正负号、小数）时才转成数值；空串、纯空白、`"abc"`、`"true"`/`"false"`、带单位的字符串、十六进制等都不算数值，不转成 0。
 - 两边都是字符串时按序数比较，区分大小写；只要一边是数字或布尔，就走数值比较（合法数值字符串先转数值）。
@@ -229,4 +231,4 @@ dotnet tests/Storehand.Catalog.Tests/bin/Release/netcoreapp3.1/Storehand.Catalog
 - 标签中的 `{参数名}` 在加载时按同名 `args` 字符串替换一次，允许多个参数和重复引用。参数名遵循 ASCII 标识符规则，区分大小写。字段级 `tags` 对象可按成员名指定完整标签，优先于模板。缺少标签、缺少或多余参数、递归引用、未知覆盖成员和无效默认成员会使整包加载失败。
 - 成员独立取值。`has` 判断能否读到该成员，零、false 和空字符串均算有值。成员名支持 `<类型>.members.zh.properties` 等目录译名。拼错成员在绑定时报错。
 - 默认成员决定直接比较、AsNumber、AsString、AsBool 和排序能力。无默认成员时只能查询成员或用 `has`。排序仅使用默认成员，缺失排末尾，同值保持原顺序。
-- 三个内置复合类型以 `value` 为默认成员。`gene` 另含 `a`、`b`、`partner_a`、`partner_b`，`module_attribute` 另含 `temp`、`learning_max`，`gun_attribute` 另含 `base`。旧平铺字段不再注册。Percent 和 Set 沿用现有规则。
+- 三个内置复合类型以 `value` 为默认成员。`gene` 另含 `a`、`b`、`partner_a`、`partner_b`，五个成员的值类型均为 `gene_number`；`module_attribute` 另含 `temp`、`learning_max`，`gun_attribute` 另含 `base`。旧平铺字段不再注册。Percent 和 Set 沿用现有规则。

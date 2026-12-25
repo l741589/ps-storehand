@@ -4,7 +4,8 @@ namespace Storehand.Core.Fields
     {
         public const string Item = "Item", Inventory = "Inventory", World = "World", Event = "Event";
         public const string Int = "int", Long = "long", Float = "float", Bool = "bool", String = "string";
-        public const string Number = "number", Set = "set", Percent = "percent", TagMap = "tag_map", FeatureMap = "feature_map";
+        public const string Number = "number", Set = "set", Percent = "percent", GeneNumber = "gene_number",
+            TagMap = "tag_map", FeatureMap = "feature_map";
     }
 
     public readonly struct Number : System.IComparable<Number>
@@ -46,6 +47,8 @@ namespace Storehand.Core.Fields
         public static FieldValue Long(long value) => new FieldValue(FieldKind.Long, value);
         public static FieldValue Float(double value) => new FieldValue(FieldKind.Float, value);
         public static FieldValue Numeric(Number value) => new FieldValue(FieldKind.Number, value);
+        public static FieldValue GeneNumber(Number value, GeneRule rule) =>
+            new FieldValue(FieldKind.GeneNumber, value, rule);
         public static FieldValue Bool(bool value) => new FieldValue(FieldKind.Bool, value ? 1L : 0L);
         public static FieldValue String(string value) => Reference(FieldKind.String, value ?? "");
         public static FieldValue Reference(string kind, object receiver) => new FieldValue(kind, default, receiver);

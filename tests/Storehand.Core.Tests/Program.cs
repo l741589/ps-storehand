@@ -165,6 +165,7 @@ namespace Storehand.Core.Tests
             });
             cases.AddRange(ParserTests.Cases());
             cases.AddRange(AliasTests.Cases());
+            cases.AddRange(GeneNumberTests.Cases());
             Storehand.Core.Lang.AliasConfig.Load(new[] {
                 System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "aliases.properties"))
             }, message => throw new Exception(message));

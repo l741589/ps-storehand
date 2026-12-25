@@ -4,24 +4,39 @@
     "default": "value",
     "members": {
       "value": {
-        "kind": "float",
-        "tag": "{tag}"
+        "kind": "gene_number",
+        "tag": "{gene}",
+        "args": {
+          "gene": "{gene}"
+        }
       },
       "a": {
-        "kind": "float",
-        "tag": "{tag}_ALLELE_A"
+        "kind": "gene_number",
+        "tag": "{gene}_ALLELE_A",
+        "args": {
+          "gene": "{gene}"
+        }
       },
       "b": {
-        "kind": "float",
-        "tag": "{tag}_ALLELE_B"
+        "kind": "gene_number",
+        "tag": "{gene}_ALLELE_B",
+        "args": {
+          "gene": "{gene}"
+        }
       },
       "partner_a": {
-        "kind": "float",
-        "tag": "{tag}_PARTNER_ALLELE_A"
+        "kind": "gene_number",
+        "tag": "{gene}_PARTNER_ALLELE_A",
+        "args": {
+          "gene": "{gene}"
+        }
       },
       "partner_b": {
-        "kind": "float",
-        "tag": "{tag}_PARTNER_ALLELE_B"
+        "kind": "gene_number",
+        "tag": "{gene}_PARTNER_ALLELE_B",
+        "args": {
+          "gene": "{gene}"
+        }
       }
     }
   }

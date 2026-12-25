@@ -293,7 +293,7 @@ namespace Storehand.Menu
                 case FieldKind.Bool:
                     yield return path + (v.NumberValue.Integer == 0 ? "=false" : "=true");
                     break;
-                case FieldKind.Int: case FieldKind.Long: case FieldKind.Float: case FieldKind.Percent:
+                case FieldKind.Int: case FieldKind.Long: case FieldKind.Float: case FieldKind.Percent: case FieldKind.GeneNumber:
                     var n = v.Kind == FieldKind.Percent ? ((PercentValue)v.Receiver).Amount : v.NumberValue;
                     string text = n.Floating ? n.Real.ToString("R", CultureInfo.InvariantCulture)
                         : n.Integer.ToString(CultureInfo.InvariantCulture);

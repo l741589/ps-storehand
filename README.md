@@ -17,6 +17,7 @@
 
 - 裸关键字 `per` 会阻止整份脚本加载。删除它后，数量上限由全部来源共享。需要分别限额时，为每个明确来源单独写一条语句。
 - 数字和布尔参与比较时按数值判断。只有两个字符串才按序数比较。升级前请检查依赖旧排序、布尔大小比较或数字模式匹配的条件。详见 [比较规则](docs/FIELDS_AND_I18N.md#5-标量比较)。
+- 基因字段另有比较规则：数字仍比较原始值；`A/B/C/S`（大小写不敏感）先分档再按 `C < B < A < S` 比较；`120%` 等百分比按“物种基因基础值 × 百分比”得到数值阈值。基因上的其他字符串一律不匹配，包括 `!=`。详见[基因比较与配置](docs/GENE_COMPARISON_DESIGN.md)。
 - 管理器标题显示当前快捷键。左栏顶部的清单图标（悬停显示“全部脚本加载状态”）列出上次加载结果和错误行列。“测试”只执行当前文件的测试块，可能实际移动物品。建议先在测试档验证。
 
 ## 1. 架构速览
@@ -91,7 +92,7 @@ ps-storage-task/
 | [docs/FIELDS_AND_I18N.md](docs/FIELDS_AND_I18N.md) | 4 个内置 provider、成分字段及其他字段/类型/可排序性、值目录、脚本语言绑定、翻译资源、已实现与未实现边界 | 改字段、条件、排序、本地化、菜单插入物品 |
 | [docs/GAME_FACTS.md](docs/GAME_FACTS.md) | 游戏基线/哈希、场景匹配与可达根、根↔`EmporiumEntry` 成员、垃圾桶家具、13 钩子/事件边界、同步派发与过夜设备顺序、ModHelper 配置边界、复测方法 | 涉及游戏内容、根/场景、事件时序、游戏 API 时先核对 |
 | [docs/MOUSE_GENETICS_AND_BREEDING.md](docs/MOUSE_GENETICS_AND_BREEDING.md) | Probably Stolen 1.0.2.2 原生老鼠七基因、突变/繁殖、环境修正与实现偏差；原版染色与 Item Details 1.0.1 的 S/A/B/C 分档及理论分位来源 | 查老鼠遗传机制、配种规则、基因等级，或区分原版颜色与第三方评级 |
-| [基因比较设计](docs/GENE_COMPARISON_DESIGN.md) | 设计稿，尚未实现：基因数字、等级字符串和基础值百分比的比较语义，`gene_number` provider、游戏数据读取与 `animal.json` 配置 | 实现或评审基因比较功能时 |
+| [基因比较与配置](docs/GENE_COMPARISON_DESIGN.md) | 基因数字、等级字符串和基础值百分比的比较语义，`gene_number` provider、游戏数据读取与 `animal.json` 配置 | 写基因筛选脚本，或修改基因比较实现与配置时 |
 | [docs/SCRIPT_MANAGER.md](docs/SCRIPT_MANAGER.md) | 脚本管理器实际按钮/焦点/插入物品/禁用、运行时目录+zip 快照+清理、保存提交（`SavePatchApplied` 的 Harmony Prefix） | 改菜单 UI、脚本存储、存档生命周期 |
 | [docs/TESTING.md](docs/TESTING.md) | 构建/测试命令、自检夹具、2026-12-20 实测（Core 73/73，游戏 all 120/120）、覆盖边界与恢复流程 | 改代码后复测、判断旧通过数是否可信 |
 | [docs/CUSTOM_UI_API.md](docs/CUSTOM_UI_API.md) | Probably Stolen 1.0.1.5 CustomUI 组件族结构与 IL 行为参考（正文保留，开头已注明局限性） | 需要游戏原生 UI API 结构时 |
@@ -113,7 +114,7 @@ ps-storage-task/
 ### 常用命令（Core 测试、玩家/dev 只构建、dev 完整循环已于 2026-12-20 实测；直接部署玩家版前请按需自行确认游戏目录）
 
 ```powershell
-# Core 单元测试（不启动游戏，当前 80 项）
+# Core 单元测试（不启动游戏，当前 97 项）
 dotnet build tests\Storehand.Core.Tests\Storehand.Core.Tests.csproj -c Release
 dotnet tests\Storehand.Core.Tests\bin\Release\netcoreapp3.1\Storehand.Core.Tests.dll
 dotnet build tests\Storehand.Catalog.Tests -c Release

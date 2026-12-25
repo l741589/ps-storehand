@@ -136,6 +136,7 @@ namespace Storehand.Game
                 void Put(string key, TagState tag) => dict[key] = tag;
                 void Flag(string key) => Put(key, new TagState(key).Enable());
                 void Int(string key, int n) => Put(key, new TagState(key).Enable().SetInt(n));
+                void Float(string key, float n) => Put(key, new TagState(key).Enable().SetFloat(n));
                 void Str(string key, string s) => Put(key, new TagState(key).Enable().SetString(s));
                 Flag("ANIMAL_ITEM_TAG");
                 Flag("MODULE_TAG");
@@ -190,6 +191,45 @@ namespace Storehand.Game
                 Flag("ANIMAL_FERTILITY_TAG_PARTNER_ALLELE_A");
                 Check("CompositeGene", Match("animal:fertility has partner_a and animal:fertility.partner_a = 0")(qualifiedFish),
                     "gene tag expansion");
+                Str("ANIMAL_SPECIES_TAG", "ANIMAL_RAT");
+                Float("ANIMAL_FERTILITY_TAG", 56);
+                Float("ANIMAL_FERTILITY_TAG_ALLELE_A", 70);
+                var genePath = (CondCompare)Bind("* where animal:fertility = 56").Source.Where;
+                var allelePath = (CondCompare)Bind("* where animal:fertility.a = 56").Source.Where;
+                Check("GeneConfig",
+                    genePath.Path.Steps.Last().Kind == FieldKind.GeneNumber &&
+                    allelePath.Path.Steps.Last().Kind == FieldKind.GeneNumber,
+                    "configured default and allele gene_number fields");
+                Check("GeneCompare",
+                    Match("animal:fertility = 56")(qualifiedFish) &&
+                    Match("animal:fertility = \"A\"")(qualifiedFish) &&
+                    Match("animal:fertility = \"a\"")(qualifiedFish) &&
+                    Match("animal:fertility >= \"A\"")(qualifiedFish) &&
+                    !Match("animal:fertility > \"A\"")(qualifiedFish) &&
+                    !Match("animal:fertility != \"D\"")(qualifiedFish) &&
+                    !Match("animal:fertility != \"56\"")(qualifiedFish) &&
+                    Match("animal:fertility.a > \"A\"")(qualifiedFish) &&
+                    !Match("animal:fertility >= 120%")(qualifiedFish) &&
+                    Match("animal:fertility <= 120%")(qualifiedFish),
+                    "numeric, rank and percentage comparison");
+                Float("ANIMAL_FERTILITY_TAG", 60);
+                Check("GenePercent", Match("animal:fertility >= 120%")(qualifiedFish) &&
+                    Match("animal:fertility = 60%")(qualifiedFish) == false,
+                    "base percentage threshold");
+                Float("ANIMAL_HUNGER_RATE_TAG", 45);
+                Check("GeneDirection", Match("animal:hunger_rate >= \"A\"")(qualifiedFish) &&
+                    !Match("animal:hunger_rate <= \"A\"")(qualifiedFish),
+                    "lower raw value is a better rank");
+                Float("ANIMAL_HUNGER_RATE_TAG", 60);
+                Check("GenePercentDirection", !Match("animal:hunger_rate <= 90%")(qualifiedFish) &&
+                    Match("animal:hunger_rate <= 100%")(qualifiedFish),
+                    "percentage never reverses for lower-is-better");
+                dict.Remove("ANIMAL_SPECIES_TAG");
+                Check("GeneMissingRule", Match("animal:fertility = 60")(qualifiedFish) &&
+                    !Match("animal:fertility = \"A\"")(qualifiedFish) &&
+                    !Match("animal:fertility >= 120%")(qualifiedFish),
+                    "raw number survives missing game rule");
+                Str("ANIMAL_SPECIES_TAG", "ANIMAL_RAT");
                 Int("ANIMAL_AGE_TAG", 31);
                 Int("FISH_AGE_TAG", 17);
                 Check("Items10", Match("age = 31")(qualifiedFish) && !Match("age = 17")(qualifiedFish)
@@ -299,6 +339,9 @@ namespace Storehand.Game
                 "{'kind':'bool','tag':'a','unexpected':true}",
                 "{'kind':'int','tag':'a','valueCatalog':'x/y'}",
                 "{'kind':'percent','amount':{'kind':'string','tag':'a'}}",
+                "{'kind':'gene_number','tag':'a'}",
+                "{'kind':'gene_number','tag':'a','args':{'gene':'G','extra':'X'}}",
+                "{'kind':'gene_number','tag':'a','args':{'gene':'{G}'}}",
                 "{'kind':'unknown','tag':'a'}" })
             {
                 var probe = new FieldRegistry();
@@ -310,7 +353,7 @@ namespace Storehand.Game
                 }
                 catch (ArgumentException) { invalid++; }
             }
-            Check("InvalidFields", invalid == 7, "rejected " + invalid + " invalid fields");
+            Check("InvalidFields", invalid == 10, "rejected " + invalid + " invalid fields");
             foreach (string bad in new[] { "[]", "{'providers':['../file']}", "{'providers':['fish','Fish']}",
                 "{'types':['../bad'],'providers':['fish']}", "{'types':['a','A'],'providers':['fish']}" })
             {

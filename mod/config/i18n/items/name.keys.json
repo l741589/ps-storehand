@@ -1,0 +1,10 @@
+{
+  "sources": [
+    {
+      "type": "gameTable",
+      "table": "Item",
+      "prefix": "item_",
+      "suffix": "_name"
+    }
+  ]
+}

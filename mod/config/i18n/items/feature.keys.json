@@ -1,0 +1,6 @@
+{
+  "suppressWhenEqual": {
+    "bargainBuyingDiscount": "bargainDiscount",
+    "bargainBuyingMarkup": "bargainMarkup"
+  }
+}

@@ -277,7 +277,7 @@
       "dna_trait": {
         "kind": "string",
         "tag": "DNA_OPERATION_TRAIT_STRING",
-        "valueCatalog": "plant/trait"
+        "valueCatalog": "enums/plant/trait"
       },
       "dna_success": {
         "kind": "int",

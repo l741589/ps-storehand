@@ -34,12 +34,12 @@
       "effect1": {
         "kind": "string",
         "tag": "MODULE_EFFECT1_TAG",
-        "valueCatalog": "module/effect"
+        "valueCatalog": "enums/module/effect"
       },
       "effect2": {
         "kind": "string",
         "tag": "MODULE_EFFECT2_TAG",
-        "valueCatalog": "module/effect"
+        "valueCatalog": "enums/module/effect"
       },
       "effects": {
         "kind": "set",
@@ -48,7 +48,7 @@
           "MODULE_EFFECT1_TAG",
           "MODULE_EFFECT2_TAG"
         ],
-        "valueCatalog": "module/effect"
+        "valueCatalog": "enums/module/effect"
       },
       "additional_effect": {
         "kind": "string",

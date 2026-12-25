@@ -16,7 +16,7 @@
           "stock": "MOD_STOCK_TAG",
           "special": "MOD_SPECIAL_TAG"
         },
-        "valueCatalog": "gunmod/slot"
+        "valueCatalog": "enums/gunmod/slot"
       },
       "accuracy": {
         "kind": "int",

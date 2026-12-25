@@ -1,0 +1,14 @@
+{
+  "sources": [
+    {
+      "type": "gameTable",
+      "table": "Mechanic",
+      "prefix": "type_",
+      "transform": "upperInvariant",
+      "exclude": [
+        "ALL_TYPE",
+        "ALL_TYPE_EXCEPT_CONTRABAND"
+      ]
+    }
+  ]
+}

@@ -8,7 +8,7 @@
       "trait": {
         "kind": "string",
         "tag": "DNA_DISK_TRAIT_STRING",
-        "valueCatalog": "plant/trait"
+        "valueCatalog": "enums/plant/trait"
       },
       "rank": {
         "kind": "int",

@@ -1,0 +1,12 @@
+{
+  "sources": [
+    {
+      "type": "catalog",
+      "domain": "items/type",
+      "view": "source",
+      "exclude": [
+        "CONTRABAND"
+      ]
+    }
+  ]
+}

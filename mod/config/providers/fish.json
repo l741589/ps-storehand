@@ -10,7 +10,7 @@
       "species": {
         "kind": "string",
         "tag": "FISH_SPECIES_TAG",
-        "valueCatalog": "fish/species"
+        "valueCatalog": "enums/fish/species"
       },
       "age": {
         "kind": "int",
@@ -39,7 +39,7 @@
       "sex": {
         "kind": "string",
         "tag": "FISH_SEX_TAG",
-        "valueCatalog": "animal/sex"
+        "valueCatalog": "enums/animal/sex"
       },
       "dead": {
         "kind": "enabled",

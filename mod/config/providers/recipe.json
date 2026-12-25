@@ -8,7 +8,7 @@
       "output_id": {
         "kind": "string",
         "tag": "PROGRESS_ITEM_TARGET_ITEM_ID_TAG",
-        "valueCatalog": "item"
+        "valueCatalog": "items/name"
       },
       "output_count": {
         "kind": "int",

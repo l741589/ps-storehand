@@ -13,7 +13,7 @@
       "manufacturer": {
         "kind": "string",
         "tag": "manufacturer",
-        "valueCatalog": "item/manufacturer"
+        "valueCatalog": "items/manufacturer"
       },
       "pinned": {
         "kind": "enabled",

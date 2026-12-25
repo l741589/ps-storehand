@@ -11,3 +11,5 @@ catalog
 retain n
 翻译问题
 插入 parts
+基因等级支持，聚合查询支持
+if

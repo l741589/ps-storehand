@@ -10,7 +10,7 @@
       "plant_id": {
         "kind": "string",
         "tag": "PLANT_ID_STRING",
-        "valueCatalog": "item"
+        "valueCatalog": "items/name"
       },
       "genetic_heat": {
         "kind": "int",
@@ -19,7 +19,7 @@
       "harvest_id": {
         "kind": "string",
         "tag": "HARVEST_ITEM_ID",
-        "valueCatalog": "item"
+        "valueCatalog": "items/name"
       },
       "harvest_quantity": {
         "kind": "int",
@@ -88,7 +88,7 @@
       "taste_text": {
         "kind": "string",
         "tag": "PLANT_TASTE_DISPLAY_STRING",
-        "valueCatalog": "plant/trait"
+        "valueCatalog": "enums/plant/trait"
       }
     }
   }

@@ -8,12 +8,12 @@
       "species": {
         "kind": "string",
         "tag": "ANIMAL_SPECIES_TAG",
-        "valueCatalog": "animal/species"
+        "valueCatalog": "enums/animal/species"
       },
       "sex": {
         "kind": "string",
         "tag": "ANIMAL_SEXE_TAG",
-        "valueCatalog": "animal/sex"
+        "valueCatalog": "enums/animal/sex"
       },
       "age": {
         "kind": "int",
@@ -79,7 +79,7 @@
           "diseased": "ANIMAL_DISEASED_TAG",
           "pregnant": "ANIMAL_PREGNANT_TAG"
         },
-        "valueCatalog": "animal/status"
+        "valueCatalog": "enums/animal/status"
       },
       "gestation_period": {
         "kind": "float",

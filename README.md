@@ -90,6 +90,8 @@ ps-storage-task/
 | [Catalog 设计](docs/I18N_DESIGN.md) · [迁移前盘点](docs/I18N_INVENTORY.md) · [验收记录](docs/TESTING.md) | 资源目录、绑定顺序、旧版 60 个输入的归属及尚未验证的场景 | 修改加载器、迁移或复测 |
 | [docs/FIELDS_AND_I18N.md](docs/FIELDS_AND_I18N.md) | 4 个内置 provider、成分字段及其他字段/类型/可排序性、值目录、脚本语言绑定、翻译资源、已实现与未实现边界 | 改字段、条件、排序、本地化、菜单插入物品 |
 | [docs/GAME_FACTS.md](docs/GAME_FACTS.md) | 游戏基线/哈希、场景匹配与可达根、根↔`EmporiumEntry` 成员、垃圾桶家具、13 钩子/事件边界、同步派发与过夜设备顺序、ModHelper 配置边界、复测方法 | 涉及游戏内容、根/场景、事件时序、游戏 API 时先核对 |
+| [docs/MOUSE_GENETICS_AND_BREEDING.md](docs/MOUSE_GENETICS_AND_BREEDING.md) | Probably Stolen 1.0.2.2 原生老鼠七基因、突变/繁殖、环境修正与实现偏差；原版染色与 Item Details 1.0.1 的 S/A/B/C 分档及理论分位来源 | 查老鼠遗传机制、配种规则、基因等级，或区分原版颜色与第三方评级 |
+| [基因比较设计](docs/GENE_COMPARISON_DESIGN.md) | 设计稿，尚未实现：基因数字、等级字符串和基础值百分比的比较语义，`gene_number` provider、游戏数据读取与 `animal.json` 配置 | 实现或评审基因比较功能时 |
 | [docs/SCRIPT_MANAGER.md](docs/SCRIPT_MANAGER.md) | 脚本管理器实际按钮/焦点/插入物品/禁用、运行时目录+zip 快照+清理、保存提交（`SavePatchApplied` 的 Harmony Prefix） | 改菜单 UI、脚本存储、存档生命周期 |
 | [docs/TESTING.md](docs/TESTING.md) | 构建/测试命令、自检夹具、2026-12-20 实测（Core 73/73，游戏 all 120/120）、覆盖边界与恢复流程 | 改代码后复测、判断旧通过数是否可信 |
 | [docs/CUSTOM_UI_API.md](docs/CUSTOM_UI_API.md) | Probably Stolen 1.0.1.5 CustomUI 组件族结构与 IL 行为参考（正文保留，开头已注明局限性） | 需要游戏原生 UI API 结构时 |

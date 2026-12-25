@@ -108,4 +108,6 @@ Storehand 的桥订阅 **13 个 `ModHook` 成员**：10 个向脚本开放 + 3 �
 3. 根/库存树：`tools/roottree/roottree.cmd --url http://127.0.0.1:18775/mcp`（逐实例、不折叠）；需要游戏内部 `MachineryPanelRow` 等精确 tab 图时用 dev 图导出，输出 `Mods/Storehand/graphdump.json`。这些工具的桥原始根枚举可能与 Storehand 脚本根名不同，以本文与源码为准。
 4. 静态复查：反编译工具和 IL 扫描说明见 [tools/Dump/README.md](../tools/Dump/README.md)；程序集版本/哈希变化先记录新基线，再按方法名重查，不沿用旧偏移结论。游戏存档、MOD 安装物和临时导出均不入库。
 
+> 范围说明：本文第 1–7 节保留 2026-12-20 的 Storehand 基线。2026-12-25 在游戏 1.0.2.2 上另行核对的[老鼠遗传、繁殖与基因评级](MOUSE_GENETICS_AND_BREEDING.md)记录于独立专题（含第三方 Item Details 的字母评级），不把其程序集哈希或第三方行为混入本文旧基线。
+>
 > 已知的旧文档不一致、未覆盖项与本次处理方式集中记录在 [DOC_CLEANUP_REPORT.md](DOC_CLEANUP_REPORT.md)。

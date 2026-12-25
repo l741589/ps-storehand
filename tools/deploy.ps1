@@ -44,6 +44,7 @@ $requestPath = Join-Path $modDir "selftest.request"
 $donePath = Join-Path $modDir "selftest.request.done"
 
 if ($DevBuild) {
+    Copy-Item (Join-Path $root 'tests\Storehand.Game.Tests\Legacy\catalog-750e1b0.json') $modDir -Force
     $scriptsSrc = Join-Path $root "mod\scripts"
     if (Test-Path $scriptsSrc) {
         New-Item -ItemType Directory -Force -Path $scriptsDst | Out-Null
@@ -60,6 +61,8 @@ if ($DevBuild) {
     $request | ConvertTo-Json -Depth 3 | Set-Content -Path $requestPath -Encoding UTF8
 }
 else {
+    $legacy = Join-Path $modDir 'catalog-750e1b0.json'
+    if (Test-Path $legacy) { Remove-Item -LiteralPath $legacy }
     # Player build: no dev request, no report directory, no script examples in the mod folder.
     if (Test-Path $requestPath) { Remove-Item $requestPath -Force }
     if (Test-Path $donePath) { Remove-Item $donePath -Force }

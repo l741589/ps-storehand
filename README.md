@@ -1,9 +1,9 @@
 # Storehand（店伙计）
 
-《深空当铺 / Probably Stolen》1.0.1.5 的事件驱动仓储脚本 MOD。玩家用 `.pssh` 脚本描述「在哪个游戏事件、满足什么条件时，把哪些物品从哪个容器/空间搬到哪个空间」；MOD 负责解析脚本、订阅白名单游戏事件、按统一选择器寻找物品与目标并调用游戏原生搬运逻辑。
+《深空当铺 / Probably Stolen》的事件驱动仓储脚本 MOD。玩家用 `.pssh` 脚本描述「在哪个游戏事件、满足什么条件时，把哪些物品从哪个容器/空间搬到哪个空间」；MOD 负责解析脚本、订阅白名单游戏事件、按统一选择器寻找物品与目标并调用游戏原生搬运逻辑。
 
 - 模块 ID：`storehand`；版本 `0.0.1`；脚本扩展名 `.pssh`
-- 运行环境：Probably Stolen 1.0.1.5 / Unity 2021.3.45f2 / Mono；程序集 `Storehand.Core.dll` + `Storehand.dll`
+- 最近实测环境：Probably Stolen 1.0.2.2 / Unity 2021.3.45f2 / Mono；程序集 `Storehand.Core.dll` + `Storehand.dll`
 - 脚本管理器快捷键：默认 `I`，通过游戏原生按键设置改绑
 - 现行脚本写法：**统一选择器**，见 [脚本语言参考](docs/SCRIPT_LANGUAGE.md)。旧版 `SCRIPT_SPEC.md` / `SELECTOR_DESIGN.md` 已原样归档到 [docs/归档](docs/归档/README.md)，不要从那里复制脚本。
 
@@ -13,7 +13,7 @@
 
 - 除 `put` 的暂存筛选外，物品操作数必须显式书写。将 `take from back` 改为 `take * from back`。每组路径可独立指定数量和排序，例如 `use 1 A on 1 max by age B`。
 
-- 字段限定名统一使用 ProviderId，例如 `world:day`、`item:value`、`inventory:free` 和 `part:水`。旧的 `storehand:字段` 不再识别。自定义译名请按[资源命名规范](docs/FIELDS_AND_I18N.md)更新文件名。
+- 字段限定名统一使用 ProviderId，例如 `world:day`、`item:value`、`inventory:free` 和 `part:水`。旧的 `storehand:字段` 不再识别。自定义译名需在 [i18n 清单](mod/config/i18n/index.json) 中登记。旧版 aliases 目录可用[离线迁移工具](docs/FIELDS_AND_I18N.md#旧别名离线迁移)转换，先保留原文件。
 
 - 裸关键字 `per` 会阻止整份脚本加载。删除它后，数量上限由全部来源共享。需要分别限额时，为每个明确来源单独写一条语句。
 - 数字和布尔参与比较时按数值判断。只有两个字符串才按序数比较。升级前请检查依赖旧排序、布尔大小比较或数字模式匹配的条件。详见 [比较规则](docs/FIELDS_AND_I18N.md#5-标量比较)。
@@ -66,8 +66,8 @@ ps-storage-task/
 |---|---|
 | `src/Storehand.Core` | `Lang/` 解析/编译/事件表/别名、`Fields/` 字段定义与值模型、`Select/` 名称规格。只依赖 BCL，不引用 Unity/游戏类型。 |
 | `src/Storehand.Game` | `StorehandMod`/`StorehandDriver` 生命周期、`Events/` 事件桥、`Scripts/` 运行时/存储/本地化绑定、`Exec/` 条件与块执行、`Select/` 根表与选择/Mover、`Providers/` 内置字段、`Menu/` 原生 CustomUI 脚本管理器与插入物品、`GraphDump` 等 dev 功能。 |
-| `tests` | Core 单测可独立运行。游戏内测试随开发版编译，包含旧执行器对拍和委托生命周期检查，见[测试记录](docs/TESTING.md)。 |
-| `mod` | `manifest.xml`（玩家版，空能力）与 `manifest.dev.xml`（`files` 能力，自检/图导出）；`config/scenes.json`、`config/aliases/aliases.properties`、`config/i18n/*`；`scripts/*.pssh` 仅是 dev 夹具。 |
+| `tests` | Core 和 Catalog 单测可独立运行。游戏内测试随开发版编译，包含旧执行器对拍和委托生命周期检查，见[测试记录](docs/TESTING.md)。 |
+| `mod` | `manifest.xml`（玩家版，空能力）与 `manifest.dev.xml`（`files` 能力，自检/图导出）；`config/scenes.json`、`config/i18n/index.json` 与清单所列资源；`scripts/*.pssh` 仅是 dev 夹具。 |
 | `docs` | 见下一节。改行为前先查现行事实来源；归档只读。 |
 | `tools` | `deploy.ps1`/`cycle.ps1` 构建部署与启停；`Dump`/`IlScan` 游戏程序集核实；`roottree` 逐实例导出；`ProbeFieldNames.ps1` 译名探测。 |
 
@@ -87,6 +87,7 @@ ps-storage-task/
 | 文档 | 内容 | 什么时候读 |
 |---|---|---|
 | [docs/SCRIPT_LANGUAGE.md](docs/SCRIPT_LANGUAGE.md) | 统一选择器版语言参考：词法/标头、根与路径、选择器、全部语句文法、条件/字段写法、事件、排序/限量/落位、迁移 | 写/改脚本、解析器、编译器、执行器、选择器行为 |
+| [Catalog 设计](docs/I18N_DESIGN.md) · [迁移前盘点](docs/I18N_INVENTORY.md) · [验收记录](docs/TESTING.md) | 资源目录、绑定顺序、旧版 60 个输入的归属及尚未验证的场景 | 修改加载器、迁移或复测 |
 | [docs/FIELDS_AND_I18N.md](docs/FIELDS_AND_I18N.md) | 4 个内置 provider、成分字段及其他字段/类型/可排序性、值目录、脚本语言绑定、翻译资源、已实现与未实现边界 | 改字段、条件、排序、本地化、菜单插入物品 |
 | [docs/GAME_FACTS.md](docs/GAME_FACTS.md) | 游戏基线/哈希、场景匹配与可达根、根↔`EmporiumEntry` 成员、垃圾桶家具、13 钩子/事件边界、同步派发与过夜设备顺序、ModHelper 配置边界、复测方法 | 涉及游戏内容、根/场景、事件时序、游戏 API 时先核对 |
 | [docs/SCRIPT_MANAGER.md](docs/SCRIPT_MANAGER.md) | 脚本管理器实际按钮/焦点/插入物品/禁用、运行时目录+zip 快照+清理、保存提交（`SavePatchApplied` 的 Harmony Prefix） | 改菜单 UI、脚本存储、存档生命周期 |
@@ -104,7 +105,7 @@ ps-storage-task/
 ### 前置条件
 
 - Windows；.NET SDK 3.1 或更高（本次用 **11.0.101** 构建成功；`netcoreapp3.1` 测试目标有 EOL 警告但可运行，机器也有 3.1/6/11 运行时）。
-- 已安装 Probably Stolen **1.0.1.5**，`GameManaged` 指向 `<游戏>\Probably Stolen_Data\Managed`；`Directory.Build.props` 提供默认本机路径，显式环境变量/`-p:GameManaged=` 优先。
+- 已安装 Probably Stolen（本轮实测 **1.0.2.2**），`GameManaged` 指向 `<游戏>\Probably Stolen_Data\Managed`；`Directory.Build.props` 提供默认本机路径，显式环境变量/`-p:GameManaged=` 优先。
 - 工程使用 C# 8、`netstandard2.0`、`NoStdLib`，运行时引用来自游戏 Mono 程序集。
 
 ### 常用命令（Core 测试、玩家/dev 只构建、dev 完整循环已于 2026-12-20 实测；直接部署玩家版前请按需自行确认游戏目录）
@@ -113,6 +114,8 @@ ps-storage-task/
 # Core 单元测试（不启动游戏，当前 80 项）
 dotnet build tests\Storehand.Core.Tests\Storehand.Core.Tests.csproj -c Release
 dotnet tests\Storehand.Core.Tests\bin\Release\netcoreapp3.1\Storehand.Core.Tests.dll
+dotnet build tests\Storehand.Catalog.Tests -c Release
+dotnet tests\Storehand.Catalog.Tests\bin\Release\netcoreapp3.1\Storehand.Catalog.Tests.dll
 
 # 只构建、不部署：默认玩家版 / 开发版
 powershell -File tools\deploy.ps1 -NoDeploy
@@ -151,5 +154,6 @@ powershell -File tools\cycle.ps1 -DevBuild -Suite i18n
 4. **遵守 MOD 加载器限制。** 事件订阅/成员访问走 `ModReflect`，裸 `System.Reflection` 会被扫描器拒绝；玩家版不注册 F8/Quantum Console 自定义命令、不依赖 `dynamiccode`；脚本存储走官方 `ModHelper` ModData API，不声明 `files`、不直接写任意路径、不用 `ZipFile`；Harmony 由游戏提供，仅 `PlayerStore.SaveGame` Prefix 提交脚本快照，事件桥不用 Harmony 补丁。
 5. **dev 代码隔离。** 自检、请求轮询、运行时图导出等只在 `#if STOREHAND_DEV_BUILD`；玩家 `mod/manifest.xml` 保持空能力，dev `manifest.dev.xml` 才 `files`。发布前同时核对产物与 manifest 配套。
 6. **改行为同步改现行文档和测试。** 待决策/待办见 [TODO.md](docs/TODO.md)；若采纳严格操作数提案等，以新源码+实测重新定稿，不默默沿用旧行为或旧设计文字。保存提交已确认走 `SavePatchApplied` 的当前实现，不再按旧稿恢复回退分支。不要把本机生成物/存档/worldId/UID 报告提交版本库。
-7. ** 默认允许的权限 ** 除非用户明文禁止，默认允许agent自行启停游戏，允许agent修改存档，允许在游戏内执行存档操作
-8. ** 不用考虑向前兼容 ** 当前尚未发布，默认不用考虑向前兼容。当会话提到已发布时，提醒用户修改这段内容。
+7. **默认允许** 除非用户明文禁止，默认允许自行启停游戏、修改存档、部署 MOD，测试前备份，结束后恢复存档，保留新mod安装。
+8. **默认禁止** 除非用户明文允许，默认禁止使用compute use, browser skill等工具直接操作电脑和浏览器，需要调试时应该使用 tools 目录的脚本和 PS Bridge Lite
+8. **不用考虑向前兼容** 当前尚未发布，默认不用考虑向前兼容。当会话提到已发布时，提醒用户修改这段内容。

@@ -27,4 +27,15 @@
     <Reference Include="$(GameManaged)/System.dll"><Private>false</Private></Reference>
     <Reference Include="$(GameManaged)/System.Core.dll"><Private>false</Private></Reference>
   </ItemGroup>
+  <!-- Core can format diagnostics before a game locale is attached. -->
+  <Target Name="GenerateMessageDefaults" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <MessagePath>$(MSBuildProjectDirectory)/../../mod/config/i18n/messages/compile</MessagePath>
+      <En>$([System.IO.File]::ReadAllText('$(MessagePath).en.properties').Replace('&quot;','&quot;&quot;'))</En>
+      <Zh>$([System.IO.File]::ReadAllText('$(MessagePath).zh.properties').Replace('&quot;','&quot;&quot;'))</Zh>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)MessageDefaults.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
+      Lines='namespace Storehand.Core.Lang { internal static class MessageDefaults { internal const string En = @"$(En)"%3B internal const string Zh = @"$(Zh)"%3B } }' />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)MessageDefaults.cs" /></ItemGroup>
+  </Target>
 </Project>

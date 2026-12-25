@@ -1,117 +1,45 @@
-using System;
-using UnityEngine;
-using Storehand.Game;
-
 namespace Storehand.Menu
 {
-    /// <summary>zh/en UI text. Game locale `zh*` selects Chinese; everything else English.</summary>
     internal static class MenuText
     {
-        private static bool? _chinese;
+        internal static string Get(string id) => Storehand.Scripts.ScriptTranslations.Text("ui/menu", id);
+        internal static string Format(string id, params object[] args) => string.Format(Get(id), args);
 
-        public static bool Chinese
-        {
-            get
-            {
-                if (_chinese.HasValue) return _chinese.Value;
-                bool zh = false;
-                try
-                {
-                    object locale = ModReflect.CallStatic("UnityEngine.Localization.Settings.LocalizationSettings", "get_SelectedLocale", null);
-                    if (locale != null)
-                    {
-                        object identifier = ModReflect.Get(locale, "Identifier");
-                        object code = identifier != null ? ModReflect.Get(identifier, "Code") : null;
-                        zh = code is string && ((string)code).StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-                    }
-                }
-                catch (Exception)
-                {
-                    zh = Application.systemLanguage == SystemLanguage.Chinese ||
-                         Application.systemLanguage == SystemLanguage.ChineseSimplified ||
-                         Application.systemLanguage == SystemLanguage.ChineseTraditional;
-                }
-                _chinese = zh;
-                return zh;
-            }
-        }
+        public static string Title => Get("Title");
+        public static string Subtitle => Get("Subtitle");
+        public static string OpenScriptManager => Get("OpenScriptManager");
+        public static string New => Get("New");
+        public static string Refresh => Get("Refresh");
+        public static string LoadStatus => Get("LoadStatus");
+        public static string Test => Get("Test");
+        public static string Delete => Get("Delete");
+        public static string Enable => Get("Enable");
+        public static string Disable => Get("Disable");
+        public static string Cancel => Get("Cancel");
+        public static string Ok => Get("Ok");
+        public static string Close => Get("Close");
+        public static string NoSave => Get("NoSave");
+        public static string NoScripts => Get("NoScripts");
+        public static string DeleteTitle => Get("DeleteTitle");
+        public static string NewTitle => Get("NewTitle");
+        public static string NameLabel => Get("NameLabel");
+        public static string Create => Get("Create");
+        public static string TestErrorTitle => Get("TestErrorTitle");
+        public static string CopyErrors => Get("CopyErrors");
+        public static string ErrorsCopied => Get("ErrorsCopied");
+        public static string CopyFailed => Get("CopyFailed");
+        public static string StatusReady => Get("StatusReady");
+        public static string Deleted => Get("Deleted");
+        public static string Refreshed => Get("Refreshed");
+        public static string ScriptsCount => Get("ScriptsCount");
+        public static string BlocksCount => Get("BlocksCount");
+        public static string FolderHint => Get("FolderHint");
+        public static string MigrationHint => Get("MigrationHint");
 
-        public static void Invalidate()
-        {
-            _chinese = null;
-        }
-
-        private static string T(string zh, string en)
-        {
-            return Chinese ? zh : en;
-        }
-
-        public static string Title { get { return T("店伙计 · 脚本管理器", "Storehand · Script Manager"); } }
-        public static string Subtitle { get { return T("管理当前存档的 .pssh 脚本", "Manage this save's .pssh scripts"); } }
-        public static string OpenScriptManager { get { return T("打开脚本管理器", "Open Script Manager"); } }
-        public static string New { get { return T("新建", "New"); } }
-        public static string Refresh { get { return T("刷新", "Refresh"); } }
-        public static string LoadStatus { get { return T("全部脚本加载状态", "All scripts: load status"); } }
-        public static string Test { get { return T("测试", "Test"); } }
-        public static string Delete { get { return T("删除", "Delete"); } }
-        public static string Enable { get { return T("启用", "Enable"); } }
-        public static string Disable { get { return T("禁用", "Disable"); } }
-        public static string Cancel { get { return T("取消", "Cancel"); } }
-        public static string Ok { get { return T("知道了", "OK"); } }
-        public static string Close { get { return T("关闭", "Close"); } }
-        public static string NoSave { get { return T("请先载入存档", "Load a save first"); } }
-        public static string NoScripts { get { return T("这个存档还没有脚本", "This save has no scripts yet"); } }
-        public static string DeleteTitle { get { return T("删除脚本", "Delete script"); } }
-        public static string NewTitle { get { return T("新建脚本", "New script"); } }
-        public static string NameLabel { get { return T("脚本名", "Script name"); } }
-        public static string Create { get { return T("创建", "Create"); } }
-        public static string TestErrorTitle { get { return T("无法测试：当前脚本有错误", "Cannot test: current script has errors"); } }
-        public static string CopyErrors { get { return T("复制错误信息", "Copy errors"); } }
-        public static string ErrorsCopied { get { return T("已复制", "Copied"); } }
-        public static string CopyFailed { get { return T("复制失败，重试", "Retry copy"); } }
-        public static string StatusReady { get { return T("就绪", "Ready"); } }
-        public static string Deleted { get { return T("已删除", "Deleted"); } }
-        public static string Refreshed { get { return T("已刷新", "Refreshed"); } }
-        public static string ScriptsCount { get { return T("脚本", "Scripts"); } }
-        public static string BlocksCount { get { return T("已加载块", "Blocks"); } }
-        public static string FolderHint { get { return T("运行时脚本目录（可在游戏外复制）", "Runtime script folder (copy files outside the game)"); } }
-        public static string MigrationHint
-        {
-            get
-            {
-                return T(
-                    "旧版脚本目录不再自动加载；如需继续使用旧脚本，请把它们复制到当前存档的脚本目录。",
-                    "The old scripts folder is no longer loaded; copy old scripts into this save's script folder to keep using them.");
-            }
-        }
-
-        public static string DeleteBody(string name)
-        {
-            return Chinese
-                ? "确定删除脚本「" + name + "」？此操作不可撤销。"
-                : "Delete script \"" + name + "\"? This cannot be undone.";
-        }
-
-        public static string TestResult(int blocks, int moved)
-        {
-            return Chinese
-                ? "测试执行 " + blocks + " 块，搬动 " + moved + " 件"
-                : "Test ran " + blocks + " blocks, moved " + moved;
-        }
-
-        public static string NoTestBlocks
-        {
-            get { return T("没有监听 test 的块", "No block listens to test"); }
-        }
-
-        public static string Errors(int count)
-        {
-            return Chinese ? "错误 " + count + " 个" : count + " error(s)";
-        }
-
-        public static string OpenHint(string keyName)
-        {
-            return Chinese ? "打开：" + keyName : "Open: " + keyName;
-        }
+        public static string NoTestBlocks => Get("NoTestBlocks");
+        public static string DeleteBody(string name) => Format("DeleteBody", name);
+        public static string TestResult(int blocks, int moved) => Format("TestResult", blocks, moved);
+        public static string Errors(int count) => Format("Errors", count);
+        public static string OpenHint(string keyName) => Format("OpenHint", keyName);
     }
 }

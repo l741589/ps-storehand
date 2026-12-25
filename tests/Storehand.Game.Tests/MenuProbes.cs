@@ -33,7 +33,7 @@ namespace Storehand.Menu
                 if (picker.value != 1 || picker.options.Count != 4 || !picker.options[0].text.EndsWith("(0)")) return false;
                 foreach (var page in language.Pages())
                 {
-                    string name = page.Display("item", item.identifier);
+                    string name = page.Display("items/name", item.identifier);
                     if (name == item.identifier || !labels.Contains(QuoteName(name))) return false;
                 }
                 core.value = 2;

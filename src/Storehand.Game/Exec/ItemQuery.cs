@@ -48,7 +48,7 @@ namespace Storehand.Game
         private sealed class TagMapProvider : MapProvider
         {
             public override string Kind => FieldKind.TagMap;
-            public override string KeyCatalog => "item/tag";
+            public override string KeyCatalog => "items/tag";
 
             public override Func<FieldValue, string, bool> Has => (root, key) =>
                 Enabled((GameItem)root.Receiver, key);
@@ -65,7 +65,7 @@ namespace Storehand.Game
         private sealed class FeatureMapProvider : MapProvider, IProjection
         {
             public override string Kind => FieldKind.FeatureMap;
-            public override string KeyCatalog => "featureCategory";
+            public override string KeyCatalog => "items/featureCategory";
 
             public override Func<FieldValue, string, bool> Has => HasFeature;
 
@@ -177,8 +177,7 @@ namespace Storehand.Game
         {
             if (condition.category != "CATEGORY_WATER_PURITY") return condition.identifier;
             string value = condition.customValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            string id = language.Resolve("waterId", value);
-            return id == value ? condition.identifier : id;
+            return Storehand.Scripts.ScriptTranslations.WaterIds.TryGetValue(value, out var id) ? id : condition.identifier;
         }
 
         internal static IEnumerable<FieldValue> FeatureValues(GameItem item, ProjectionKey path, IEnumerable<ItemFeature> features)
@@ -196,7 +195,7 @@ namespace Storehand.Game
                 }
                 var c = f.GetCurrentItemCondition();
                 string id = ConditionId(path.Language, c);
-                string domain = "condition/" + f.category;
+                string domain = "items/condition/" + f.category;
                 switch (path.Member)
                 {
                     case "modValue": yield return FieldValue.Int(c.modValue); break;

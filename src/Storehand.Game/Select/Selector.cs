@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using Storehand.Core.Select;
 using Storehand.Game;
@@ -410,7 +411,7 @@ namespace Storehand.Select
             for (int i = 0; i < modifiers.Length; i++)
             {
                 var m = spec.Modifiers[i];
-                var catalog = m.Kind == ModifierKind.Tag ? "item/tag" : "item/type";
+                var catalog = m.Kind == ModifierKind.Tag ? "items/tag" : "items/type";
                 modifiers[i] = new Modifier(m.Kind, language?.Resolve(catalog, m.Value) ?? m.Value);
             }
             return (selector, item) =>
@@ -448,11 +449,11 @@ namespace Storehand.Select
         }
 
         private bool MatchesTag(GameItem item, string text) =>
-            item.IsTag(Language?.Resolve("item/tag", text) ?? text);
+            item.IsTag(Language?.Resolve("items/tag", text) ?? text);
 
         private bool MatchesType(GameItem item, string text)
         {
-            string id = Language?.Resolve("item/type", text) ?? text;
+            string id = Language?.Resolve("items/type", text) ?? text;
             return item.IsGameItemType(id) || HasType(item, id);
         }
 
@@ -500,8 +501,8 @@ namespace Storehand.Select
             if (Language != null)
             {
                 if (GeneralHelper.HasCustomName(item)) return DisplayName(item) == text;
-                string id = Language.Resolve("item", text);
-                if (id != text) return item.identifier == id;
+                var ids = Language.ResolveAll("items/name", text);
+                if (ids.Count != 0) return ids.Contains(item.identifier);
                 return Language.Uses(Storehand.Scripts.ScriptTranslations.Code(ModHelper.GetCurrentLocale())) &&
                     DisplayName(item) == text;
             }

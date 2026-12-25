@@ -191,13 +191,13 @@ namespace Storehand.Game
                     if (!(fields.Kind(bound.Kind) is CompositeProvider composite)) return bound;
                     var scalar = composite.Get(composite.DefaultKey);
                     return new BoundMember(scalar.Kind, (target, context) =>
-                        bound.Read(target, context) is FieldValue v ? scalar.Read(v, context) : null);
+                        bound.Read(target, context) is FieldValue v ? scalar.Read(v, context) : null, scalar.ValueCatalog);
                 }
                 var reader = SortReader(kind, key);
                 var compare = ((IOrdered)fields.Kind(reader.Kind)).CompareSame;
                 var choices = sort.Alternatives?.Select(a => (a.Receiver,
                     Applies: fields.Applicable(a.Receiver, a.Key), Reader: SortReader(a.Receiver, a.Key),
-                    Catalog: fields.Definition(a.Receiver, a.Key).ValueCatalog)).ToArray();
+                    Catalog: SortReader(a.Receiver, a.Key).ValueCatalog ?? fields.Definition(a.Receiver, a.Key).ValueCatalog)).ToArray();
                 if (choices != null && choices.Any(c => c.Reader.Kind != reader.Kind))
                 {
                     var conversions = choices.Select(c => c.Reader.Kind).Distinct()
@@ -205,7 +205,7 @@ namespace Storehand.Game
                     compare = NumericComparison(conversions);
                 }
                 return BuildSort(language, key, kind, reader, choices,
-                    definition.ValueCatalog, sort.Descending, compare);
+                    reader.ValueCatalog ?? definition.ValueCatalog, sort.Descending, compare);
             }
 
             private static Comparison<FieldValue> NumericComparison(Dictionary<string, Func<FieldValue, Number?>> conversions)
@@ -237,7 +237,7 @@ namespace Storehand.Game
                     if (language != null && value.Kind == FieldKind.String)
                     {
                         if ((key == "name" || key == "item:name") && !GeneralHelper.HasCustomName(item))
-                            value = FieldValue.String(language.Display("item", item.identifier));
+                            value = FieldValue.String(language.Display("items/name", item.identifier));
                         else if (labels != null)
                             value = FieldValue.String(language.Display(labels, (string)value.Receiver));
                     }

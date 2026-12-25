@@ -18,17 +18,23 @@ namespace Storehand.Scripts
         private readonly Dictionary<string, LocaleNames> cache = new Dictionary<string, LocaleNames>();
         internal ScriptTranslations(FieldRegistry registry) { this.registry = registry; }
 
+        // Test the real Unity tables without mutating the game-wide Addressables state.
+#if STOREHAND_DEV_BUILD
+        internal static Locale TestLocale;
+        private static Locale CurrentLocale => TestLocale ?? ModHelper.GetCurrentLocale();
+#else
+        private static Locale CurrentLocale => ModHelper.GetCurrentLocale();
+#endif
         internal static string Code(Locale locale)
         {
             string code = locale?.Identifier.Code ?? "en";
-            if (code.Equals("pt-BR", StringComparison.OrdinalIgnoreCase)) return "ptBR";
-            return code.Split('-', '_')[0].ToLowerInvariant();
+            return Resources.Locale(code);
         }
 
         internal ScriptLanguage For(ScriptFile file)
         {
             var ordered = new List<LocaleNames>();
-            var current = ModHelper.GetCurrentLocale();
+            var current = CurrentLocale;
             if (!file.LanguageDeclared)
                 file.Diagnostics.Add(Diagnostic.Warning(file.Path, 1, 1, "compile.default_language", Code(current)));
             foreach (var code in file.LanguageDeclared ? file.Languages : new List<string> { Code(current) })
@@ -47,127 +53,142 @@ namespace Storehand.Scripts
         private static string Read(string path) =>
             ModHelper.ModFileExists("storehand", path) ? ModHelper.ReadModFileText("storehand", path) : null;
 
-        internal static IEnumerable<string> CatalogIds(string resource) =>
-            Properties(resource + ".keys").Keys.OrderBy(id => id, StringComparer.Ordinal);
-
-        private static Dictionary<string, string> Properties(string name)
+        private static CatalogResources resources;
+        internal static Dictionary<string, string> EnglishItems()
         {
-            string path = "config/i18n/" + name + ".properties";
-            return TranslationIndex.Properties("storehand/" + path, Read(path), s => ShLog.Warn(s));
+            var locale = LocalizationSettings.AvailableLocales.Locales.FirstOrDefault(l => Code(l) == "en");
+            return Resources.Load("en", Tables(locale), Builtins(), path => path == "items/name")["items/name"].Display;
+        }
+        internal static CatalogResources Resources => resources ??= new CatalogResources(
+            file => Read("config/i18n/" + file), message => ShLog.Warn(message));
+        private static Dictionary<string, string> water;
+        internal static Dictionary<string, string> WaterIds => water ??= TranslationIndex.Properties(
+            "waterId", Read("config/data/waterId.properties"), s => throw new ArgumentException(s));
+
+        private static Dictionary<string, IEnumerable<string>> Builtins() =>
+            new Dictionary<string, IEnumerable<string>> {
+                { "script/root", RootNames.CatalogIds }, { "script/event", EventTable.CatalogIds }
+            };
+
+        private static Func<string, IDictionary<string, string>> Tables(Locale locale)
+        {
+            var cache = new Dictionary<string, IDictionary<string, string>>();
+            return name =>
+            {
+                if (cache.TryGetValue(name, out var found)) return found;
+                var values = new Dictionary<string, string>();
+                var table = locale == null ? null : LocalizationSettings.StringDatabase.GetTable(name, locale);
+                if (table != null && table.LocaleIdentifier.Equals(locale.Identifier))
+                    foreach (var entry in table.Values)
+                        if (entry.Key != null) values[entry.Key] = entry.LocalizedValue;
+                return cache[name] = values;
+            };
+        }
+
+        private static readonly Dictionary<string, Dictionary<string, CatalogResources.Labels>> globals =
+            new Dictionary<string, Dictionary<string, CatalogResources.Labels>>();
+
+        private static bool Global(string path) => path.StartsWith("ui/", StringComparison.Ordinal) ||
+            path.StartsWith("messages/", StringComparison.Ordinal) || path == "script/root" || path == "script/event";
+
+        private static Dictionary<string, CatalogResources.Labels> GlobalLabels(string code)
+        {
+            if (!globals.TryGetValue(code, out var result))
+            {
+                var locale = LocalizationSettings.AvailableLocales.Locales.FirstOrDefault(l => Code(l) == code);
+                globals[code] = result = Resources.Load(code, Tables(locale), Builtins(), Global);
+            }
+            return result;
+        }
+
+        internal static string Text(string domain, string id)
+        {
+            var code = Code(CurrentLocale);
+            foreach (var lang in new[] { code }.Concat(Resources.Fallback))
+                if (GlobalLabels(lang).TryGetValue(domain, out var labels) &&
+                    labels.Display.TryGetValue(id, out var text) && text != null) return text;
+            return id;
+        }
+
+        internal static void ReloadGlobals()
+        {
+            resources = null;
+            globals.Clear();
+            Storehand.Select.AliasIndex.Invalidate();
+            water = null;
+            AliasConfig.Apply(Array.Empty<AliasEntry>(), null);
+            var primary = Code(CurrentLocale);
+            var entries = new List<AliasEntry>();
+            foreach (var code in new[] { primary, "zh" }.Distinct())
+                foreach (var domain in new[] { "script/root", "script/event" })
+                {
+                    var labels = GlobalLabels(code)[domain];
+                    var ns = domain.Substring("script/".Length);
+                    if (code == primary)
+                        foreach (var p in labels.Display)
+                            if (p.Value != null) entries.Add(new AliasEntry(ns, p.Key, p.Value));
+                    foreach (var p in labels.Aliases) entries.Add(new AliasEntry(ns, p.Key, p.Value));
+                }
+            AliasConfig.Apply(entries, message => throw new ArgumentException(message));
+            foreach (var code in Resources.Languages)
+            {
+                var map = new Dictionary<string, string>();
+                foreach (var pair in GlobalLabels(code).Where(x => x.Key.StartsWith("messages/", StringComparison.Ordinal)))
+                    foreach (var p in pair.Value.Display)
+                        if (p.Value != null) map.Add(p.Key, p.Value);
+                MessageCatalog.RegisterLocale(code, map);
+            }
+            MessageCatalog.Locale = primary;
         }
 
         private LocaleNames Load(string code, Locale locale)
         {
             var names = new LocaleNames(code, s => ShLog.Warn(s));
-            var tables = new Dictionary<string, StringTable>();
-            StringTable Table(string name)
+            var ids = Builtins();
+            foreach (var pair in registry.Catalogs) ids.Add(pair.Key, pair.Value);
+            foreach (var group in registry.Providers.GroupBy(p => p.FieldCatalog))
             {
-                if (locale == null) return null;
-                if (!tables.TryGetValue(name, out var table))
+                ids[group.Key] = group.SelectMany(p => p.Fields).Select(x => x.Key).Distinct();
+                foreach (var provider in group)
                 {
-                    table = LocalizationSettings.StringDatabase.GetTable(name, locale);
-                    if (table != null && !table.LocaleIdentifier.Equals(locale.Identifier)) table = null;
-                    tables.Add(name, table);
+                    if (group.Key != "providers/" + provider.ProviderId + "/fields") Resources.Require(group.Key);
+                    foreach (var field in provider.Fields)
+                        if (field.ValueCatalog != null) Resources.Require(field.ValueCatalog);
                 }
-                return table;
             }
-            string Text(string table, string key) => Table(table)?.GetEntry(key)?.LocalizedValue;
-            // Direct translations override game table references for this locale.
-            Dictionary<string, string> Labels(string resource) =>
-                TranslationIndex.MergeLabels(Properties(resource + "." + code), Properties(resource + ".keys"), Text);
-
-            var fieldLabels = new Dictionary<string, Dictionary<string, string>>();
+            foreach (var type in registry.Kinds)
+            {
+                if (type.KeyCatalog != null && type.KeyCatalog != "types/" + type.Kind + "/members")
+                    Resources.Require(type.KeyCatalog);
+                if (type is Storehand.Core.Fields.CompositeProvider composite)
+                    foreach (var member in composite.Members)
+                        if (type.Get(member).ValueCatalog is string valueCatalog) Resources.Require(valueCatalog);
+            }
+            var resolved = Resources.Load(code, Tables(locale), ids, path => !Global(path));
+            foreach (var domain in new[] { "script/root", "script/event" }) resolved.Add(domain, GlobalLabels(code)[domain]);
+            foreach (var pair in resolved)
+            {
+                var index = names.Index(pair.Key);
+                foreach (var entry in pair.Value.Display) index.Add(entry.Key, entry.Value);
+                foreach (var alias in pair.Value.Aliases) index.AddAlias(alias.Key, alias.Value);
+            }
             foreach (var provider in registry.Providers)
             {
-                if (!fieldLabels.TryGetValue(provider.ProviderId, out var labels))
-                    fieldLabels[provider.ProviderId] = labels = Labels(provider.ProviderId + ".fields");
+                resolved.TryGetValue(provider.FieldCatalog, out var labels);
                 foreach (var d in provider.Fields)
                 {
-                    if (!labels.TryGetValue(d.Key, out var label) && d.LabelKey != null)
-                        label = Text(d.LabelTable, d.LabelKey);
-                    if (!d.Translate) label = null;
+                    string label = null;
+                    labels?.Display.TryGetValue(d.Key, out label);
                     names.AddFieldLabel(provider.Kind, provider.ProviderId, d.Key, label);
                     names.Index("field/" + provider.Kind).Add(d.Key, label);
                     names.Index("field/" + provider.Kind + "/" + provider.ProviderId).Add(d.Key, label);
+                    if (labels != null)
+                        foreach (var alias in labels.Aliases)
+                            if (alias.Key == d.Key)
+                                names.AddFieldLabel(provider.Kind, provider.ProviderId, d.Key, alias.Value, true);
                 }
             }
-            foreach (var pair in registry.Catalogs)
-            {
-                var labels = Labels(pair.Key.Replace('/', '.'));
-                foreach (var id in pair.Value)
-                {
-                    labels.TryGetValue(id, out var label);
-                    names.Index(pair.Key).Add(id, label);
-                }
-            }
-            var tags = names.Index("item/tag");
-            var tagLabels = Labels("item.tag");
-            foreach (var pair in tagLabels) tags.Add(pair.Key, pair.Value);
-            var excluded = Properties("item.tag.exclude");
-            var typeLabels = Labels("item.type");
-            var mechanic = Table("Mechanic");
-            if (mechanic != null)
-                foreach (var entry in mechanic.Values.OrderBy(e => e.Key, StringComparer.Ordinal))
-                {
-                    if (entry.Key == null || !entry.Key.StartsWith("type_", StringComparison.Ordinal)) continue;
-                    string id = entry.Key.Substring(5).ToUpperInvariant();
-                    if (id == "ALL_TYPE" || id == "ALL_TYPE_EXCEPT_CONTRABAND") continue;
-                    names.Index("item/type").Add(id, typeLabels.TryGetValue(id, out var type) ? type : entry.LocalizedValue);
-                    if (!excluded.TryGetValue(id, out var skip) || skip != "true")
-                        tags.Add(id, entry.LocalizedValue);
-                }
-            foreach (var pair in Labels("pane")) names.Index("pane").Add(pair.Key, pair.Value);
-            var items = Table("Item");
-            if (items != null)
-                foreach (var entry in items.Values.OrderBy(e => e.Key, StringComparer.Ordinal))
-                {
-                    string key = entry.Key;
-                    if (key != null && key.Length > 10 && key.StartsWith("item_", StringComparison.Ordinal)
-                        && key.EndsWith("_name", StringComparison.Ordinal))
-                        names.Index("item").Add(key.Substring(5, key.Length - 10), entry.LocalizedValue);
-                }
-            foreach (var pair in Labels("item.featureCategory"))
-                names.Index("featureCategory").Add(pair.Key, pair.Value);
-            foreach (var pair in Properties("item.waterId"))
-                names.Index("waterId").Add(pair.Value, pair.Key);
-            foreach (var pair in Labels("item.condition"))
-            {
-                int split = pair.Key.IndexOf('.');
-                if (split < 1) continue;
-                string category = pair.Key.Substring(0, split);
-                string id = pair.Key.Substring(split + 1);
-                names.Index("condition/" + category).Add(id, pair.Value);
-            }
-            var featureKeys = Labels("item.feature");
-            foreach (var pair in featureKeys.OrderBy(p => p.Key, StringComparer.Ordinal))
-            {
-                // Several locales give buying and selling the same bargaining display name.
-                // Keep both IDs available, exposing the localized input only once.
-                string label = pair.Value;
-                if ((pair.Key == "bargainBuyingDiscount" && featureKeys.TryGetValue("bargainDiscount", out var discount) && label == discount) ||
-                    (pair.Key == "bargainBuyingMarkup" && featureKeys.TryGetValue("bargainMarkup", out var markup) && label == markup))
-                    label = null;
-                names.Index("item/feature").Add(pair.Key, label);
-            }
-            foreach (var pair in Labels("item.contrabandLevel"))
-                names.Index("item/contrabandLevel").Add(pair.Key, pair.Value);
-            foreach (var pair in Labels("location")) names.Index("location").Add(pair.Key, pair.Value);
-            Labels("event.fields").TryGetValue("location", out var location);
-            names.Index("eventField").Add("location", location);
-            LoadAliases(names, code);
             return names;
-        }
-
-        private static void LoadAliases(LocaleNames names, string code)
-        {
-            const string path = "config/aliases/aliases";
-            var files = new List<string>();
-            // The bundled base file predates locale-specific files and contains Chinese names.
-            if (code == "zh") files.Add(Read(path + ".properties"));
-            files.Add(Read(path + "." + code + ".properties"));
-            files.Add(Read(path + "." + code + ".extra.properties"));
-            foreach (var entry in AliasConfig.ParseEntries(files))
-                names.Index("alias/" + entry.Namespace).AddAlias(entry.Canonical, entry.Alias);
         }
     }
 }

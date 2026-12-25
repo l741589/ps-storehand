@@ -44,8 +44,9 @@ namespace Storehand.Scripts
             return new ScriptLanguage(ordered);
         }
 
-        private static string Read(string path) =>
-            ModHelper.ModFileExists("storehand", path) ? ModHelper.ReadModFileText("storehand", path) : null;
+        private static readonly Newtonsoft.Json.Linq.JObject Baseline = Newtonsoft.Json.Linq.JObject.Parse(
+            ModHelper.ReadModFileText("storehand", "catalog-750e1b0.json"));
+        private static string Read(string path) => (string)Baseline[path.Substring("config/".Length)];
 
         private static Dictionary<string, string> Properties(string name)
         {

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Storehand.Core/Storehand.Core.csproj" />
+    <Compile Include="../../src/Storehand.Game/Scripts/CatalogResources.cs" Link="CatalogResources.cs" />
+    <Reference Include="$(GameManaged)/Newtonsoft.Json.dll" />
+  </ItemGroup>
+</Project>

@@ -10,6 +10,7 @@ namespace Storehand.Core.Lang
              "drain faucet default trashbin counter ground pocket1 pocket2 backpack backpack_slot " +
              "doc_slot trashbin_slot vending_machine_slot vending_fountain_slot cassette_player_slot faucet_slot drain_slot").Split(' '));
         private static readonly HashSet<string> PublicNames = BuildPublicNames();
+        public static IEnumerable<string> CatalogIds => PublicNames;
         private static readonly AliasDomain Aliases = new AliasDomain("root", "Root", PublicNames, Names, null, Redact);
 
         private static HashSet<string> BuildPublicNames()

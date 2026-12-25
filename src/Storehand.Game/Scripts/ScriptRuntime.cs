@@ -61,6 +61,8 @@ namespace Storehand.Scripts
 
         public static int Reload(out List<CompileResult> results)
         {
+            current = new Generation();
+            loaded = false;
             Storehand.Select.RootRegistry.Reload();
             var providerFiles = new FieldRegistryFactory.Snapshot();
             var registry = FieldRegistryFactory.Build(providerFiles);
@@ -133,8 +135,7 @@ namespace Storehand.Scripts
                     if (Disabled.Contains(block)) disabled++;
                     else active++;
                 }
-            return Storehand.Menu.MenuText.Chinese ? $"已加载 {active} 块，停用 {disabled} 块" :
-                $"{active} active, {disabled} disabled";
+            return Storehand.Menu.MenuText.Format("LoadSummary", active, disabled);
         }
 
         private static string NormalizeScriptName(string name)

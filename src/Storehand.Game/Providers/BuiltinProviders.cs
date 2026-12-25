@@ -34,24 +34,24 @@ namespace Storehand.Providers
         {
             Field("liquid", FieldKind.Long, (item, ctx) => ReadLiquid(item, true), sortable: true),
             Field("capacity", FieldKind.Long, (item, ctx) => ReadLiquid(item, false), sortable: true),
-            Field("id", FieldKind.String, (item, ctx) => FieldValue.String(item.identifier), sortable: true, translate: false),
+            Field("id", FieldKind.String, (item, ctx) => FieldValue.String(item.identifier), sortable: true),
             Field("name", FieldKind.String, (item, ctx) => FieldValue.String(item.GetDisplayName(true)), sortable: true),
-            Field("uid", FieldKind.Int, (item, ctx) => FieldValue.Int(item.uniqueId), sortable: true, translate: false),
+            Field("uid", FieldKind.Int, (item, ctx) => FieldValue.Int(item.uniqueId), sortable: true),
             Field("value", FieldKind.Long, (item, ctx) => FieldValue.Long(item.GetCurrentValue(false, false, false, false, 0L)), sortable: true),
             Field("base_value", FieldKind.Long, (item, ctx) => FieldValue.Long(item.GetBaseValue()), sortable: true),
             Field("size", FieldKind.Int, (item, ctx) => FieldValue.Int(item.GetItemSize()), sortable: true),
-            Field("depth", FieldKind.Int, (item, ctx) => FieldValue.Int(ctx.Depth), sortable: false, translate: false),
-            Field("tag", FieldKind.TagMap, (item, ctx) => FieldValue.Reference(FieldKind.TagMap, item), valueCatalog: "item/tag", translate: false),
-            Field("type", FieldKind.Set, (item, ctx) => SetProvider.Create(item.itemTypes), valueCatalog: "item/type"),
-            Field("feature", FieldKind.FeatureMap, (item, ctx) => FieldValue.Reference(FieldKind.FeatureMap, item), valueCatalog: "item/feature", translate: false),
+            Field("depth", FieldKind.Int, (item, ctx) => FieldValue.Int(ctx.Depth), sortable: false),
+            Field("tag", FieldKind.TagMap, (item, ctx) => FieldValue.Reference(FieldKind.TagMap, item), valueCatalog: "items/tag"),
+            Field("type", FieldKind.Set, (item, ctx) => SetProvider.Create(item.itemTypes), valueCatalog: "items/type"),
+            Field("feature", FieldKind.FeatureMap, (item, ctx) => FieldValue.Reference(FieldKind.FeatureMap, item), valueCatalog: "items/feature"),
             Field("stolen", FieldKind.Bool, (item, ctx) => FieldValue.Bool(item.IsTag("STOLEN_TAG"))),
             Field("contraband", FieldKind.Bool, (item, ctx) => FieldValue.Bool(item.IsTag("CONTRABAND_ITEM_TAG"))),
             Field("owned", FieldKind.Bool, (item, ctx) => FieldValue.Bool(item.IsTag("IS_OWNED_TAG"))),
             Field("is_container", FieldKind.Bool, (item, ctx) => FieldValue.Bool(item.IsTag("CONTAINER_TAG"))),
             Field("is_machine", FieldKind.Bool, (item, ctx) => FieldValue.Bool(item.IsTag("MACHINE") || HasType(item, "MACHINE"))),
             Field("broken", FieldKind.Bool, (item, ctx) => FieldValue.Bool(item.IsTag("BROKEN_MACHINE_TAG"))),
-            Field("powered", FieldKind.Bool, (item, ctx) => FieldValue.Bool(item.IsTag("is_machinery_powered")), translate: false),
-            Field("contraband_level", FieldKind.Int, (item, ctx) => ReadLevel(item), sortable: true, valueCatalog: "item/contrabandLevel"),
+            Field("powered", FieldKind.Bool, (item, ctx) => FieldValue.Bool(item.IsTag("is_machinery_powered"))),
+            Field("contraband_level", FieldKind.Int, (item, ctx) => ReadLevel(item), sortable: true, valueCatalog: "items/contrabandLevel"),
         });
 
         private static FieldValue ReadLevel(GameItem item)
@@ -89,7 +89,7 @@ namespace Storehand.Providers
         public override IReadOnlyList<FieldDefinition> Fields { get; } = System.Array.AsReadOnly(new[]
         {
             Field("locked", FieldKind.Bool, (inventory, ctx) => FieldValue.Bool(inventory.IsInsertLocked())),
-            Field("kind", FieldKind.String, (inventory, ctx) => FieldValue.String(inventory is GameGridInventory ? "grid" : "slot"), translate: false),
+            Field("kind", FieldKind.String, (inventory, ctx) => FieldValue.String(inventory is GameGridInventory ? "grid" : "slot")),
             Field("free", FieldKind.Int, (inventory, ctx) => FieldValue.Int(InventoryMetrics.FreeSpace(inventory))),
         });
 

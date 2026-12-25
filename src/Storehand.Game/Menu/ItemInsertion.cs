@@ -52,15 +52,14 @@ namespace Storehand.Menu
         private void BeginInsertion()
         {
             if (_dialog != null) return;
-            bool zh = MenuText.Chinese;
             if (CurrentName() == null || _caret < 0 || _caret > _editor.input.text.Length)
             {
-                SetStatus(zh ? "请先在代码框中放置光标。" : "Place the cursor in the code editor first.", StatusErrorColor);
+                SetStatus(MenuText.Get("Cursor"), StatusErrorColor);
                 return;
             }
-            var b = NewWindow(DialogId + ".pick", zh ? "选择物品" : "Select item", 460, 118);
+            var b = NewWindow(DialogId + ".pick", MenuText.Get("PickItem"), 460, 118);
             if (b == null) return;
-            b.AddLabel(zh ? "左键选择物品，右键或 Esc 取消" : "Click an item. Right-click or Esc to cancel.", "hint");
+            b.AddLabel(MenuText.Get("PickHint"), "hint");
             b.OnClose(CloseDialog);
             _dialog = b.Show();
             _dialog.Rect.gameObject.AddComponent<ItemPickInputGuard>();
@@ -126,14 +125,14 @@ namespace Storehand.Menu
             {
                 if (!ItemQuery.Visible(item, feature)) continue;
                 var key = feature.category;
-                string category = internalNames ? key : language.Display("featureCategory", key);
-                if (language.Resolve("featureCategory", category) != key) category = key;
+                string category = internalNames ? key : language.DisplayForScript("items/featureCategory", key);
+                if (language.Resolve("items/featureCategory", category) != key) category = key;
                 string value;
                 if (feature.useCondition)
                 {
                     var condition = feature.GetCurrentItemCondition();
                     string id = ItemQuery.ConditionId(language, condition);
-                    value = internalNames ? id : language.Display("condition/" + key, id);
+                    value = internalNames ? id : language.DisplayForScript("items/condition/" + key, id);
                     if (!internalNames && native && value == id && !string.IsNullOrWhiteSpace(condition.display))
                         value = condition.display;
                 }
@@ -209,8 +208,7 @@ namespace Storehand.Menu
         private static string CatalogValue(ScriptLanguage language, string catalog, string id, bool raw)
         {
             if (raw || catalog == null) return id;
-            string label = language.Display(catalog, id);
-            return language.Resolve(catalog, label) == id ? label : id;
+            return language.DisplayForScript(catalog, id);
         }
 
         private static IEnumerable<string> MapOptions(FieldRegistry registry, Provider map, IKeyEnumerable keys,
@@ -249,7 +247,7 @@ namespace Storehand.Menu
                     string key = field.Key;
                     if (!raw)
                     {
-                        string label = lang.Display("field/Item/" + group.ProviderId, key);
+                        string label = lang.DisplayForScript(group.FieldCatalog, key);
                         if (label == key || !Lexer.IsIdentifier(label) ||
                             lang.FieldNames(FieldKind.Item, group.ProviderId, label).Count != 1) continue;
                         key = label;
@@ -270,7 +268,8 @@ namespace Storehand.Menu
                             if (!(composite.Get(name).Read(v) is FieldValue member)) continue;
                             string label = CatalogValue(lang, composite.KeyCatalog, name, raw);
                             string suffix = name == composite.DefaultKey ? "" : "." + (Lexer.IsIdentifier(label) ? label : name);
-                            foreach (var option in ScalarOptions(member, path + suffix, QuoteName, true))
+                            string MemberValue(string id) => QuoteName(CatalogValue(lang, composite.Get(name).ValueCatalog, id, raw));
+                            foreach (var option in ScalarOptions(member, path + suffix, MemberValue, true))
                                 yield return option;
                         }
                         continue;
@@ -316,11 +315,10 @@ namespace Storehand.Menu
         private void ShowItemOptions(GameItem item, ScriptLanguage language, FieldRegistry fields = null)
         {
             fields ??= ScriptRuntime.Fields;
-            bool zh = MenuText.Chinese;
             var pages = language.Pages().ToList();
-            var names = new List<string> { zh ? "内部名" : "Internal IDs" };
-            names.AddRange(pages.Select(p => p.Primary == "zh" ? "中文" : p.Primary == "en" ? "English" : p.Primary == "ja" ? "日本語" : p.Primary));
-            var b = NewWindow(DialogId + ".item", zh ? "插入物品" : "Insert item", 700, 590);
+            var names = new List<string> { MenuText.Get("InternalIds") };
+            names.AddRange(pages.Select(p => Storehand.Scripts.ScriptTranslations.Text("ui/languages", p.Primary)));
+            var b = NewWindow(DialogId + ".item", MenuText.Get("InsertItem"), 700, 590);
             if (b == null) return;
             b.OnClose(CloseDialog);
             var selection = new InsertSelection();
@@ -331,19 +329,19 @@ namespace Storehand.Menu
             {
                 foreach (var page in pages)
                 {
-                    string name = page.Display("item", item.identifier);
+                    string name = page.DisplayForScript("items/name", item.identifier);
                     if (name != item.identifier && !cores.Contains(QuoteName(name))) cores.Add(QuoteName(name));
                 }
             }
             selection.Core = cores[0];
             cores.Add(null);
             int active = 1;
-            string none = zh ? "（无）" : "(none)";
+            string none = MenuText.Get("None");
             const float coreWidth = 425, languageWidth = 195;
             b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleLeft);
-            b.AddLabel(zh ? "核心名（单选）" : "Core name (single choice)", "coreTitle");
+            b.AddLabel(MenuText.Get("CoreName"), "coreTitle");
             b.Last.SetFixedWidth(coreWidth);
-            b.AddLabel(zh ? "附加名语言" : "Modifier language", "languageTitle");
+            b.AddLabel(MenuText.Get("ModifierLanguage"), "languageTitle");
             b.Last.SetFixedWidth(languageWidth);
             b.End();
             b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleLeft);
@@ -354,7 +352,7 @@ namespace Storehand.Menu
             var picker = b.Last.dropdown;
             b.Last.SetFixedWidth(languageWidth);
             b.End();
-            b.AddLabel(zh ? "附加名（多选）" : "Modifiers (optional)", "mods");
+            b.AddLabel(MenuText.Get("Modifiers"), "mods");
             b.BeginScroll(240);
             var state = item.modifiedState ?? item.state;
             var enabled = EnabledTagKeys(state?.dict).ToList();
@@ -363,14 +361,14 @@ namespace Storehand.Menu
                 var lang = page == 0 ? language : pages[page - 1];
                 void Add(string prefix, string domain, string id)
                 {
-                    string value = page == 0 ? id : lang.Display(domain, id);
+                    string value = page == 0 ? id : lang.DisplayForScript(domain, id);
                     if (page != 0 && value == id) return;
                     selection.Options.Add(new InsertChoice { Page = page,
                         Token = prefix + (Lexer.IsIdentifier(value) ? value : QuoteName(value)) });
                 }
                 if (item.itemTypes != null)
-                    foreach (string type in item.itemTypes) Add("@", "item/type", type);
-                foreach (string key in enabled) Add("#", "item/tag", key);
+                    foreach (string type in item.itemTypes) Add("@", "items/type", type);
+                foreach (string key in enabled) Add("#", "items/tag", key);
                 foreach (string expr in FeatureOptions(item, item.itemFeatures, lang, page == 0)
                     .Concat(DomainOptions(item, fields, lang, page == 0)))
                     selection.Options.Add(new InsertChoice { Page = page, Filter = true, Token = expr });
@@ -382,7 +380,7 @@ namespace Storehand.Menu
                 option.Element = b.Last;
             }
             b.End();
-            b.AddLabel(zh ? "插入预览（右键点击取消选择）" : "Preview (right-click a term to remove it)", "previewTitle");
+            b.AddLabel(MenuText.Get("Preview"), "previewTitle");
             b.BeginScroll(92);
             var preview = b.AddLabel("", "preview").Last;
             preview.text.richText = false;
@@ -416,7 +414,7 @@ namespace Storehand.Menu
             preview.text.gameObject.AddComponent<InsertPreview>().Remove = i => { selection.RemoveAt(i); Refresh(); };
             b.BeginRow(DialogButtonSpacing, TextAnchor.MiddleRight);
             b.AddFlexibleSpace();
-            b.AddButton(zh ? "插入" : "Insert", () =>
+            b.AddButton(MenuText.Get("Insert"), () =>
             {
                 CloseDialog();
                 var input = _editor.input;

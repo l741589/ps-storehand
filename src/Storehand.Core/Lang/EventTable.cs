@@ -107,6 +107,7 @@ namespace Storehand.Core.Lang
             "going_sleep_early", "waking_up_late"
         };
 
+        public static IEnumerable<string> CatalogIds => CanonicalNames;
         private static readonly AliasDomain Aliases =
             new AliasDomain("event", "Event", CanonicalNames, RawNames, IsScriptIdentifier);
 

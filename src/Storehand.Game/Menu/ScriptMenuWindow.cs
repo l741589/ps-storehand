@@ -141,16 +141,26 @@ namespace Storehand.Menu
             }
             _open = true;
             if (EventSystem.current != null) EventSystem.current.sendNavigationEvents = false;
-            MenuText.Invalidate();
+            _menuLocale = ScriptTranslations.Code(ModHelper.GetCurrentLocale());
             RefreshList();
             LoadSelectedDraft();
             BuildWindow();
             ShLog.Info("[menu] open slot=" + ScriptStore.CurrentSlot() + " scripts=" + _names.Count);
         }
 
+        private string _menuLocale;
+
         public void Tick()
         {
             if (!_open) return;
+            string current = ScriptTranslations.Code(ModHelper.GetCurrentLocale());
+            if (current != _menuLocale && !HasDialog && !IsInputFocused &&
+                UnityEngine.Localization.Settings.LocalizationSettings.InitializationOperation.IsDone)
+            {
+                _menuLocale = current;
+                ScriptTranslations.ReloadGlobals();
+                Rebuild();
+            }
             FitWindow(_window);
             FitWindow(_dialog);
             if (TickInsertion()) return;
@@ -450,7 +460,7 @@ namespace Storehand.Menu
             b.BeginRow(ToolbarSpacing, TextAnchor.MiddleLeft);
             b.AddButton(MenuText.Test, TestCurrent, "test");
             SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
-            b.AddButton(MenuText.Chinese ? "插入物品" : "Insert item", BeginInsertion, "insert_item");
+            b.AddButton(MenuText.Get("InsertItem"), BeginInsertion, "insert_item");
             SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
             b.AddFlexibleSpace();
             b.AddButton(ToggleLabel(), ToggleCurrent, "toggle_disabled");
@@ -460,7 +470,7 @@ namespace Storehand.Menu
             b.AddButton(MenuText.Delete, RequestDelete, "delete");
             SizeButton(b.Last, ToolbarButtonWidth, ButtonHeight);
 #if STOREHAND_DEV_BUILD
-            b.AddButton(MenuText.Chinese ? "导出运行时图" : "Export graph", DumpGraph, "graphdump");
+            b.AddButton(MenuText.Get("ExportGraph"), DumpGraph, "graphdump");
             SizeButton(b.Last, 150f, ButtonHeight);
 #endif
             b.End();
@@ -614,8 +624,8 @@ namespace Storehand.Menu
             foreach (var result in ScriptRuntime.LastResults)
             {
                 if (result.Path == null) continue;
-                string state = !result.Success ? (MenuText.Chinese ? "加载失败" : "Failed") :
-                    result.Disabled ? (MenuText.Chinese ? "已禁用" : "Disabled") :
+                string state = !result.Success ? (MenuText.Get("LoadFailed")) :
+                    result.Disabled ? (MenuText.Get("Disabled")) :
                     ScriptRuntime.BlockCounts(result.Path);
                 lines.Add(result.Path + " — " + state);
                 foreach (var d in result.Diagnostics)
@@ -625,8 +635,7 @@ namespace Storehand.Menu
                         lines.Add($"  L{d.Line}:{d.Column}  {d.Message}");
                     }
             }
-            ShowMessageDialog(MenuText.Chinese ? $"上次加载 · {ScriptRuntime.LastResults.Count} 个脚本 · {errors} 个错误" :
-                $"Last load · {ScriptRuntime.LastResults.Count} scripts · {errors} errors", string.Join("\n", lines));
+            ShowMessageDialog(MenuText.Format("LastLoad", ScriptRuntime.LastResults.Count, errors), string.Join("\n", lines));
         }
 
         private void TestCurrent()
@@ -708,13 +717,13 @@ namespace Storehand.Menu
             string name = ScriptStore.NormalizeName(entered);
             if (ScriptStore.Exists(name))
             {
-                SetDialogError(MenuText.Chinese ? "已存在同名脚本" : "Script already exists");
+                SetDialogError(MenuText.Get("AlreadyExists"));
                 return;
             }
-            string header = "-- lang: " + (MenuText.Chinese ? "zh" : "en") + "\n\n";
+            string header = "-- lang: " + _menuLocale + "\n\n";
             if (!ScriptStore.Write(name, header))
             {
-                SetDialogError(MenuText.Chinese ? "写入失败" : "Write failed");
+                SetDialogError(MenuText.Get("WriteFailed"));
                 return;
             }
             CloseDialog();

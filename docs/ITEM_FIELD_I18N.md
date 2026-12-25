@@ -2,7 +2,7 @@
 
 对应[库存规划](ITEM_PROVIDER_PLAN.md)，基础样本来自游戏 1.0.1.5，以下译名与值目录补充核对至 1.0.2.2。按 Provider 分节，字段列给出字段路径，点号后是复合类型成员，完整脚本名为 `ProviderId:字段`。中文列给出脚本短名。已接入的字段及限制见下表，现有字段以 [当前实现](FIELDS_AND_I18N.md) 为准。
 
-- 字段名优先复用游戏译文，在 `<ProviderId>.fields.keys.properties` 中引用原生键。`<ProviderId>.fields.zh.properties` 用于补缺，加载时同名的直接译文优先。原文默认来自 Mechanic，其他表注明表名。原文仅去掉首尾空白。
+- 字段名优先复用游戏译文，在 `providers/<ProviderId>.fields.keys.properties` 中引用原生键。`providers/<ProviderId>.fields.zh.properties` 用于补缺，加载时同名的直接译文优先。表格中省略表名时指 Mechanic。资源文件中须显式写表名，例如 `Mechanic:liquid_water`。原文仅去掉首尾空白。
 - 本地化 key 列列出可作译名依据的词条，包括同概念的其他界面用词和提示模板，不保证该物品直接调用该键。句子、同键多义、带占位符和派生字段采用中文短名，不能把整句直接绑定为字段名。“本地”标出了建议的文件及键（# 后是键名），表示未确认独立游戏键，使用所列 Storehand 中文名，不推断游戏一定没有文本。仅内部编号等可保留英文。
 - 除标明的运算外，规划字段直接读取对应标签，不从显示名反推。布尔开关读实际布尔值，存在性标签读启用位。枚举翻译见末尾。已实现字段中的新增短名亦为建议，不能据此假定当前可用。
 
@@ -12,14 +12,14 @@
 
 | 中文条件 | 值目录 | 内部 ID |
 |---|---|---|
-| `plant:口味="难以下咽"` | `plant/trait` | `unappetizing` |
-| `plant:作物编号="填料草种子"` | `item` | `fillerweed_seed` |
-| `plant:收获物编号="填料草"` | `item` | `fillerweed` |
-| `fish:鱼种="阴沟罗非鱼"` | `fish/species` | `FISH_GUTTER_TILAPIA` |
-| `animal:物种="老鼠"` | `animal/species` | `ANIMAL_RAT` |
-| `item:制造商="共和国海军"` | `item/manufacturer` | `republic_navy` |
+| `plant:口味="难以下咽"` | `enums/plant/trait` | `unappetizing` |
+| `plant:作物编号="填料草种子"` | `items/name` | `fillerweed_seed` |
+| `plant:收获物编号="填料草"` | `items/name` | `fillerweed` |
+| `fish:鱼种="阴沟罗非鱼"` | `enums/fish/species` | `FISH_GUTTER_TILAPIA` |
+| `animal:物种="老鼠"` | `enums/animal/species` | `ANIMAL_RAT` |
+| `item:制造商="共和国海军"` | `items/manufacturer` | `republic_navy` |
 
-`machine:dna_trait` 与 `plant:traits` 的键共用 `plant/trait` 目录。`recipe:output_id` 与 `recipe:ingredients` 的键共用 `item` 目录。按物品生成的条件见[插入物品说明](SCRIPT_MANAGER.md)。
+`machine:dna_trait` 与 `plant:traits` 的键共用 `enums/plant/trait` 目录。`recipe:output_id` 与 `recipe:ingredients` 的键共用 `items/name` 目录。按物品生成的条件见[插入物品说明](SCRIPT_MANAGER.md)。
 
 ## 表格读法
 
@@ -38,8 +38,8 @@
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `tier` | Int | 模组等级 | 本地 `module.fields.zh.properties#tier` | — | `tag.MODULE_TIER_INT.valueInt` |
-| `module_type` | String | 模组类型 | 本地 `module.fields.zh.properties#module_type` | — | `tag.MODULE_TYPE.valueString` |
+| `tier` | Int | 模组等级 | 本地 `providers/module.fields.zh.properties#tier` | — | `tag.MODULE_TIER_INT.valueInt` |
+| `module_type` | String | 模组类型 | 本地 `providers/module.fields.zh.properties#module_type` | — | `tag.MODULE_TYPE.valueString` |
 | `efficiency` | Int | 效率 | `mech_module_stat_efficiency` | 效率 | `tag.BONUS_PERCENTAGE_EFFICIENCY_INT.valueInt` |
 | `efficiency.temp` | Int | 效率.临时加成 | `mech_module_stat_efficiency` | 效率 | `tag.TEMP_PERCENTAGE_EFFICIENCY_INT.valueInt` |
 | `efficiency.learning_max` | Int | 效率.学习上限 | `mech_module_stat_efficiency` | 效率 | `tag.LEARNING_ALGO_MAX_EFFICIENCY_INT.valueInt` |
@@ -65,34 +65,34 @@ module_type 为 String，实测 MODULE_TYPE_ 后缀有 UNIVERSAL、HYDROPONIC、
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `state` | String | 机器状态 | 本地 `machine.fields.zh.properties#state` | — | `tag.MACHINE_STATE_TAG.valueString` |
+| `state` | String | 机器状态 | 本地 `providers/machine.fields.zh.properties#state` | — | `tag.MACHINE_STATE_TAG.valueString` |
 | `progress` | Percent | 进度 | `mech_machinery_progress` | 进度： | `Amount = tag.MACHINE_PROGRESS_CURRENT_TAG.valueInt，Total = tag.MACHINE_PROGRESS_TARGET_TAG.valueInt` |
-| `target` | Int | 目标进度 | 本地 `machine.fields.zh.properties#target` | — | `tag.MACHINE_PROGRESS_TARGET_TAG.valueInt` |
+| `target` | Int | 目标进度 | 本地 `providers/machine.fields.zh.properties#target` | — | `tag.MACHINE_PROGRESS_TARGET_TAG.valueInt` |
 | `base_speed` | Int | 基础作业速度 | `mech_machinery_per_day_base` | （基础：{0}/天） | `tag.BASE_PROCESSING_SPEED_TAG.valueInt` |
 | `current_speed` | Int | 作业速度 | `mech_machinery_progress_speed` | 作业速度： | `tag.CURRENT_PROCESSING_SPEED_TAG.valueInt` |
 | `efficiency_ratio` | Int | 效率倍率 | `mech_module_stat_efficiency` | 效率 | `tag.MACHINE_EFFICIENCY_RATIO_INT.valueInt` |
 | `performance_ratio` | Int | 性能倍率 | `mech_module_stat_performance` | 性能 | `tag.MACHINE_PERFORMANCE_RATIO_INT.valueInt` |
 | `quality_ratio` | Int | 质量倍率 | `mech_module_stat_quality` | 质量 | `tag.MACHINE_QUALITY_RATIO_INT.valueInt` |
-| `base_power` | Int | 基础耗能 | 本地 `machine.fields.zh.properties#base_power` | — | `tag.MACHINERY_DRAWN_POWER_BASE.valueInt` |
+| `base_power` | Int | 基础耗能 | 本地 `providers/machine.fields.zh.properties#base_power` | — | `tag.MACHINERY_DRAWN_POWER_BASE.valueInt` |
 | `drawn_power` | Int | 所需能量 | `mech_machinery_required_energy` | 所需能量： | `tag.machinery_drawn_power.valueInt` |
-| `received_power` | Bool | 已收到供电 | 本地 `machine.fields.zh.properties#received_power` | — | `tag.machinery_received_power.valueBool` |
+| `received_power` | Bool | 已收到供电 | 本地 `providers/machine.fields.zh.properties#received_power` | — | `tag.machinery_received_power.valueBool` |
 | `locked_working` | Bool | 运行锁定 | `mech_tooltip_locked_machine` | [已锁定——机器正在运行] | `tag.LOCKED_WORKING_TAG.valueEnabled` |
-| `target_temp` | Int | 目标温度 | 本地 `machine.fields.zh.properties#target_temp` | — | `tag.CURRENT_TARGET_TEMP.valueInt` |
-| `selected_chem_id` | String | 选定化学品 | 本地 `machine.fields.zh.properties#selected_chem_id` | — | `tag.SELECTED_CHEM_ID_TAG.valueString` |
+| `target_temp` | Int | 目标温度 | 本地 `providers/machine.fields.zh.properties#target_temp` | — | `tag.CURRENT_TARGET_TEMP.valueInt` |
+| `selected_chem_id` | String | 选定化学品 | 本地 `providers/machine.fields.zh.properties#selected_chem_id` | — | `tag.SELECTED_CHEM_ID_TAG.valueString` |
 | `cage_health` | Percent | 笼子耐久度 | `husbandry_cage_durability` | 耐久度： | `Amount = tag.CAGE_HEALTH_TAG.valueInt，Total = tag.CAGE_MAX_HEALTH_TAG.valueInt` |
 | `cage_max_health` | Int | 笼子最大耐久度 | `husbandry_cage_durability` | 耐久度： | `tag.CAGE_MAX_HEALTH_TAG.valueInt` |
-| `cage_size` | Int | 笼子尺寸 | 本地 `machine.fields.zh.properties#cage_size` | — | `tag.CAGE_SIZE_TAG.valueInt` |
-| `tank_width_upgrades` | Int | 鱼缸宽度升级次数 | 本地 `machine.fields.zh.properties#tank_width_upgrades` | — | `tag.RAS_WIDTH_UPGRADE_COUNT_TAG.valueInt` |
-| `tank_height_upgrades` | Int | 鱼缸高度升级次数 | 本地 `machine.fields.zh.properties#tank_height_upgrades` | — | `tag.RAS_HEIGHT_UPGRADE_COUNT_TAG.valueInt` |
+| `cage_size` | Int | 笼子尺寸 | 本地 `providers/machine.fields.zh.properties#cage_size` | — | `tag.CAGE_SIZE_TAG.valueInt` |
+| `tank_width_upgrades` | Int | 鱼缸宽度升级次数 | 本地 `providers/machine.fields.zh.properties#tank_width_upgrades` | — | `tag.RAS_WIDTH_UPGRADE_COUNT_TAG.valueInt` |
+| `tank_height_upgrades` | Int | 鱼缸高度升级次数 | 本地 `providers/machine.fields.zh.properties#tank_height_upgrades` | — | `tag.RAS_HEIGHT_UPGRADE_COUNT_TAG.valueInt` |
 | `stored_kcal` | Int | 热量储备 | `mech_feed_dispenser_stored` | 热量储备：{0}/{1}千卡 | `tag.STORED_KCAL_TAG.valueInt` |
 | `feed_target_pct` | Int | 喂食目标 | `mech_feed_dispenser_feed_up_to` | 喂食至：饥饿度{0}% | `tag.FEED_DISPENSER_TARGET_PERCENT_INT.valueInt` |
 | `auto_blend` | Bool | 自动混合 | `mech_feed_dispenser_auto_blend_on` | 自动混合：开 | `tag.FEED_DISPENSER_AUTO_BLEND_BOOL.valueBool` |
 | `butcher_last_count` | Int | 上次屠宰数量 | `mech_auto_butcher_tooltip_last_run` | 上次运行：屠宰{0}只 | `tag.AUTO_BUTCHER_LAST_COUNT_INT.valueInt` |
 | `butcher_last_roe` | Int | 上次收集鱼卵份数 | `mech_auto_butcher_tooltip_last_run_roe` | 上次运行：屠宰{0}只，收集鱼卵{1}份 | `tag.AUTO_BUTCHER_LAST_ROE_INT.valueInt` |
-| `dna_operation` | String | 基因操作 | 本地 `machine.fields.zh.properties#dna_operation` | — | `tag.DNA_OPERATION_STRING.valueString` |
-| `dna_trait` | String | 目标特性 | 本地 `machine.fields.zh.properties#dna_trait` | — | `tag.DNA_OPERATION_TRAIT_STRING.valueString` |
+| `dna_operation` | String | 基因操作 | 本地 `providers/machine.fields.zh.properties#dna_operation` | — | `tag.DNA_OPERATION_STRING.valueString` |
+| `dna_trait` | String | 目标特性 | 本地 `providers/machine.fields.zh.properties#dna_trait` | — | `tag.DNA_OPERATION_TRAIT_STRING.valueString` |
 | `dna_success` | Int | 成功率 | `mech_dna_success_chance` | 成功率：{0}% | `tag.DNA_OPERATION_SUCCESS_INT.valueInt` |
-| `keep_disk` | Bool | 保留数据盘 | 本地 `machine.fields.zh.properties#keep_disk` | — | `tag.DNA_MANIPULATOR_KEEP_DISK_BOOL.valueBool` |
+| `keep_disk` | Bool | 保留数据盘 | 本地 `providers/machine.fields.zh.properties#keep_disk` | — | `tag.DNA_MANIPULATOR_KEEP_DISK_BOOL.valueBool` |
 
 **Percent 内部结构** `progress`、`cage_health` 的 Amount 与 Total 来源见表内，valueInt 保留整数，valueFloat 保留小数。HasPercentage 为 Bool，Percentage 为双精度数。
 
@@ -105,8 +105,8 @@ state 为 String。程序集有 STATE_READY、STATE_WORKING、STATE_DESEQUENCING
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
 | `energy` | Percent | 能量 | `mech_power_energy_label` | -能量： | `Amount = tag.power_source_item_energy.valueInt，Total = tag.power_source_item_max_energy.valueInt` |
-| `max_energy` | Int | 最大能量 | 本地 `power.fields.zh.properties#max_energy` | — | `tag.power_source_item_max_energy.valueInt` |
-| `bandwidth` | Int | 带宽 | 本地 `power.fields.zh.properties#bandwidth` | — | `tag.power_source_item_bandwidth.valueInt` |
+| `max_energy` | Int | 最大能量 | 本地 `providers/power.fields.zh.properties#max_energy` | — | `tag.power_source_item_max_energy.valueInt` |
+| `bandwidth` | Int | 带宽 | 本地 `providers/power.fields.zh.properties#bandwidth` | — | `tag.power_source_item_bandwidth.valueInt` |
 | `recharge` | Int | 自我充能 | `mech_power_self_recharge` | 自我充能（{0}） | `tag.power_source_item_recharge.valueInt` |
 
 **Percent 内部结构** `energy` 的 Amount 与 Total 来源见表内，valueInt 保留整数，valueFloat 保留小数。HasPercentage 为 Bool，Percentage 为双精度数。
@@ -119,7 +119,7 @@ PowerHelper 管理 tag.power_source_item 标记的通用电源。样本中超科
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `output` | Int | 输出功率 | 本地 `battery.fields.zh.properties#output` | — | `tag.HYPERTECH_BATTERY_OUTPUT_INT.valueInt` |
+| `output` | Int | 输出功率 | 本地 `providers/battery.fields.zh.properties#output` | — | `tag.HYPERTECH_BATTERY_OUTPUT_INT.valueInt` |
 
 **类型与来源**
 
@@ -131,7 +131,7 @@ HypertechBatteryHelper 管理 tag.HYPERTECH_BATTERY_TAG。output 是超科技能
 |---|---|---|---|---|---|
 | `charge` | Int | 充能进度 | `mech_turbo_hypertech_charge` | 充能进度：{0}/{1} | `tag.CURRENT_CHARGE_TAG.valueInt` |
 | `charge_rate` | Int | 充能速度 | `mech_turbo_hypertech_speed` | 充能速度：每周期{0}点（等级{1}），消耗能量电池{0}千焦 | `tag.HYPERTECH_CHARGE_RATE_TAG.valueInt` |
-| `ready` | Bool | 涡轮就绪 | 本地 `turbo.fields.zh.properties#ready` | — | `tag.TURBO_READY_TAG.valueEnabled` |
+| `ready` | Bool | 涡轮就绪 | 本地 `providers/turbo.fields.zh.properties#ready` | — | `tag.TURBO_READY_TAG.valueEnabled` |
 
 **类型与来源**
 
@@ -143,7 +143,7 @@ MachineTurboBoosterAdv 使用 tag.TURBO_BOOST_ADV 或 tag.TURBO_BOOST_HYPERTECH�
 |---|---|---|---|---|---|
 | `on` | Bool | 转换器开启 | `mech_current_converter_status_on` | 状态：开启 | `tag.CURRENT_CONVERTER_ON_BOOL.valueBool` |
 | `rate` | Float | 转换器效率 | `mech_current_converter_rate` | 效率：每千焦耗费{0}信用点 | `tag.CURRENT_CONVERTER_RATE_FLOAT.valueFloat` |
-| `upgrades` | Int | 转换器升级次数 | 本地 `converter.fields.zh.properties#upgrades` | — | `tag.CURRENT_CONVERTER_UPGRADE_COUNT_INT.valueInt` |
+| `upgrades` | Int | 转换器升级次数 | 本地 `providers/converter.fields.zh.properties#upgrades` | — | `tag.CURRENT_CONVERTER_UPGRADE_COUNT_INT.valueInt` |
 
 **类型与来源**
 
@@ -153,8 +153,8 @@ CurrentConverterHelper 使用 tag.CURRENT_CONVERTER_TAG。on 读开关值，rate
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `species` | String | 物种 | 本地 `animal.fields.zh.properties#species` | — | `tag.ANIMAL_SPECIES_TAG.valueString` |
-| `sex` | String | 性别 | 本地 `animal.fields.zh.properties#sex` | — | `tag.ANIMAL_SEXE_TAG.valueString` |
+| `species` | String | 物种 | 本地 `providers/animal.fields.zh.properties#species` | — | `tag.ANIMAL_SPECIES_TAG.valueString` |
+| `sex` | String | 性别 | 本地 `providers/animal.fields.zh.properties#sex` | — | `tag.ANIMAL_SEXE_TAG.valueString` |
 | `age` | Int | 年龄 | `mech_auto_butcher_harvest_age` | 年龄 | `tag.ANIMAL_AGE_TAG.valueInt` |
 | `weight` | Float | 体重 | `mech_auto_butcher_harvest_weight` | 体重 | `tag.ANIMAL_WEIGHT_TAG.valueFloat` |
 | `health` | Percent | 健康值 | `husbandry_tooltip_health` | 健康值： | `Amount = tag.ANIMAL_HEALTH_TAG.valueFloat，Total = tag.ANIMAL_MAX_HEALTH_TAG.valueFloat` |
@@ -164,16 +164,16 @@ CurrentConverterHelper 使用 tag.CURRENT_CONVERTER_TAG。on 读开关值，rate
 | `max_health.b` | Float | 最大健康值.基因B | 本地 `gene.members.zh.properties#b` | — | `tag.ANIMAL_MAX_HEALTH_TAG_ALLELE_B.valueFloat` |
 | `max_health.partner_b` | Float | 最大健康值.配偶基因B | 本地 `gene.members.zh.properties#partner_b` | — | `tag.ANIMAL_MAX_HEALTH_TAG_PARTNER_ALLELE_B.valueFloat` |
 | `hunger` | Percent | 饥饿值 | `husbandry_tooltip_hunger` | 饥饿值： | `Amount = tag.ANIMAL_HUNGER_TAG.valueFloat，Total = tag.ANIMAL_MAX_HUNGER_TAG.valueFloat` |
-| `max_hunger` | Float | 最大饥饿值 | 本地 `animal.fields.zh.properties#max_hunger` | — | `tag.ANIMAL_MAX_HUNGER_TAG.valueFloat` |
+| `max_hunger` | Float | 最大饥饿值 | 本地 `providers/animal.fields.zh.properties#max_hunger` | — | `tag.ANIMAL_MAX_HUNGER_TAG.valueFloat` |
 | `dead` | Bool | 死亡 | `husbandry_status_dead` | 死亡 | `tag.ANIMAL_IS_DEAD_TAG.valueEnabled` |
 | `diseased` | Bool | 患病 | `husbandry_status_diseased` | 患病 | `tag.ANIMAL_DISEASED_TAG.valueEnabled` |
-| `mark` | String | 标记 | 本地 `animal.fields.zh.properties#mark` | — | `tag.ANIMAL_MARK_STRING.valueString` |
+| `mark` | String | 标记 | 本地 `providers/animal.fields.zh.properties#mark` | — | `tag.ANIMAL_MARK_STRING.valueString` |
 | `pregnant` | Bool | 怀孕 | `husbandry_status_pregnant` | 怀孕 | `tag.ANIMAL_PREGNANT_TAG.valueEnabled` |
-| `statuses` | Set | 动物状态 | 本地 `animal.fields.zh.properties#statuses` | — | JSON enabled 映射 dead、diseased、pregnant 对应的三个标签。值目录 `animal/status` 使用死亡、患病、怀孕，保留各自 Bool 字段 |
+| `statuses` | Set | 动物状态 | 本地 `providers/animal.fields.zh.properties#statuses` | — | JSON enabled 映射 dead、diseased、pregnant 对应的三个标签。值目录 `animal/status` 使用死亡、患病、怀孕，保留各自 Bool 字段 |
 | `pregnancy_progress` | Percent | 怀孕进度 | `husbandry_tooltip_pregnancy` | 怀孕期： | `限 ANIMAL_PREGNANT_TAG，Amount = tag.ANIMAL_PREGNANT_PROGRESS_TAG.valueFloat，Total = tag.ANIMAL_GESTATION_PERIOD_TAG.valueFloat` |
 | `gestation_period` | Float | 怀孕期天数 | `husbandry_tooltip_pregnancy_days` | （{0}/{1}天） | `tag.ANIMAL_GESTATION_PERIOD_TAG.valueFloat` |
-| `mating_count` | Percent | 交配次数 | 本地 `animal.fields.zh.properties#mating_count` | — | `Amount = tag.ANIMAL_CURRENT_MATING_COUNT_TAG.valueInt，Total = tag.ANIMAL_MAX_MATING_COUNT_TAG.valueFloat` |
-| `max_mating_count` | Float | 最大交配次数 | 本地 `animal.fields.zh.properties#max_mating_count` | — | `tag.ANIMAL_MAX_MATING_COUNT_TAG.valueFloat` |
+| `mating_count` | Percent | 交配次数 | 本地 `providers/animal.fields.zh.properties#mating_count` | — | `Amount = tag.ANIMAL_CURRENT_MATING_COUNT_TAG.valueInt，Total = tag.ANIMAL_MAX_MATING_COUNT_TAG.valueFloat` |
+| `max_mating_count` | Float | 最大交配次数 | 本地 `providers/animal.fields.zh.properties#max_mating_count` | — | `tag.ANIMAL_MAX_MATING_COUNT_TAG.valueFloat` |
 | `current_fertility` | Float | 当前繁殖力 | `husbandry_tooltip_fertility` | 繁殖力： | `tag.ANIMAL_CURRENT_FERTILITY_TAG.valueFloat` |
 | `fertility` | Float | 基础繁殖力 | `husbandry_tooltip_fertility_mod` | {0}%（基础：{1}%） | `tag.ANIMAL_FERTILITY_TAG.valueFloat` |
 | `fertility.a` | Float | 基础繁殖力.基因A | 本地 `gene.members.zh.properties#a` | — | `tag.ANIMAL_FERTILITY_TAG_ALLELE_A.valueFloat` |
@@ -200,7 +200,7 @@ CurrentConverterHelper 使用 tag.CURRENT_CONVERTER_TAG。on 读开关值，rate
 | `litter_size.partner_a` | Float | 预期产仔数.配偶基因A | 本地 `gene.members.zh.properties#partner_a` | — | `tag.ANIMAL_LITTER_SIZE_TAG_PARTNER_ALLELE_A.valueFloat` |
 | `litter_size.b` | Float | 预期产仔数.基因B | 本地 `gene.members.zh.properties#b` | — | `tag.ANIMAL_LITTER_SIZE_TAG_ALLELE_B.valueFloat` |
 | `litter_size.partner_b` | Float | 预期产仔数.配偶基因B | 本地 `gene.members.zh.properties#partner_b` | — | `tag.ANIMAL_LITTER_SIZE_TAG_PARTNER_ALLELE_B.valueFloat` |
-| `litter_variance` | Float | 产仔数浮动 | 本地 `animal.fields.zh.properties#litter_variance` | — | `tag.ANIMAL_LITTER_SIZE_VARIANCE_TAG.valueFloat` |
+| `litter_variance` | Float | 产仔数浮动 | 本地 `providers/animal.fields.zh.properties#litter_variance` | — | `tag.ANIMAL_LITTER_SIZE_VARIANCE_TAG.valueFloat` |
 | `longevity` | Float | 寿命 | `husbandry_stat_longevity` | 寿命 | `tag.ANIMAL_LONGEVITY_TAG.valueFloat` |
 | `longevity.a` | Float | 寿命.基因A | 本地 `gene.members.zh.properties#a` | — | `tag.ANIMAL_LONGEVITY_TAG_ALLELE_A.valueFloat` |
 | `longevity.partner_a` | Float | 寿命.配偶基因A | 本地 `gene.members.zh.properties#partner_a` | — | `tag.ANIMAL_LONGEVITY_TAG_PARTNER_ALLELE_A.valueFloat` |
@@ -217,26 +217,26 @@ AnimalSpecies 的 speciesID 与 tag.ANIMAL_SPECIES_TAG.valueString 对应，当�
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `species` | String | 鱼种 | 本地 `fish.fields.zh.properties#species` | — | `tag.FISH_SPECIES_TAG.valueString` |
-| `stage` | String | 生长阶段 | 本地 `fish.fields.zh.properties#stage` | — | `AquacultureHelper.GetStage(item)，按 tag.FISH_SPECIES_TAG、tag.FISH_ROE_TAG、tag.FISH_FRY_TAG 和 tag.FISH_AGE_TAG 判定，返回枚举名` |
-| `sex` | String | 性别 | 本地 `fish.fields.zh.properties#sex` | — | `tag.FISH_SEX_TAG.valueString` |
+| `species` | String | 鱼种 | 本地 `providers/fish.fields.zh.properties#species` | — | `tag.FISH_SPECIES_TAG.valueString` |
+| `stage` | String | 生长阶段 | 本地 `providers/fish.fields.zh.properties#stage` | — | `AquacultureHelper.GetStage(item)，按 tag.FISH_SPECIES_TAG、tag.FISH_ROE_TAG、tag.FISH_FRY_TAG 和 tag.FISH_AGE_TAG 判定，返回枚举名` |
+| `sex` | String | 性别 | 本地 `providers/fish.fields.zh.properties#sex` | — | `tag.FISH_SEX_TAG.valueString` |
 | `age` | Int | 年龄 | `mech_auto_butcher_harvest_age` | 年龄 | `tag.FISH_AGE_TAG.valueInt` |
-| `growth_progress` | Float | 生长进度 | 本地 `fish.fields.zh.properties#growth_progress` | — | `tag.FISH_GROWTH_PROGRESS_TAG.valueFloat` |
+| `growth_progress` | Float | 生长进度 | 本地 `providers/fish.fields.zh.properties#growth_progress` | — | `tag.FISH_GROWTH_PROGRESS_TAG.valueFloat` |
 | `group_count` | Int | 群体数量 | `aquaculture_roe_eggs`<br>`aquaculture_fry_count` | {0}枚鱼卵<br>{0}尾鱼苗，{1}天后长成幼鱼 | `tag.FISH_GROUP_COUNT_TAG.valueInt` |
 | `fertilized` | Bool | 已受精 | `aquaculture_status_fertilized` | 已受精 | `仅 supports = [FISH_ROE_TAG] 时读 tag.FISH_FERTILIZED_TAG.valueEnabled` |
 | `health` | Float | 健康值 | `husbandry_tooltip_health` | 健康值： | `tag.FISH_HEALTH_TAG.valueFloat` |
 | `hunger` | Float | 饥饿值 | `husbandry_tooltip_hunger` | 饥饿值： | `tag.FISH_HUNGER_TAG.valueFloat` |
 | `dead` | Bool | 死亡 | `husbandry_status_dead` | 死亡 | `tag.FISH_IS_DEAD_TAG.valueEnabled` |
-| `belly_up` | Bool | 翻肚 | 本地 `fish.fields.zh.properties#belly_up` | — | `tag.FISH_BELLY_UP_TAG.valueEnabled` |
-| `meat_diet` | Float | 肉食记录 | 本地 `fish.fields.zh.properties#meat_diet` | — | `tag.FISH_MEAT_DIET_TAG.valueFloat` |
-| `industrial_diet` | Float | 工业饲料记录 | 本地 `fish.fields.zh.properties#industrial_diet` | — | `tag.FISH_INDUSTRIAL_DIET_TAG.valueFloat` |
-| `kcal_eaten` | Float | 摄入热量 | 本地 `fish.fields.zh.properties#kcal_eaten` | — | `tag.FISH_KCAL_EATEN_TAG.valueFloat` |
-| `kcal_grown` | Float | 生长热量 | 本地 `fish.fields.zh.properties#kcal_grown` | — | `tag.FISH_KCAL_GROWN_TAG.valueFloat` |
-| `kcal_industrial` | Float | 工业饲料热量 | 本地 `fish.fields.zh.properties#kcal_industrial` | — | `tag.FISH_KCAL_INDUSTRIAL_TAG.valueFloat` |
-| `kcal_pellet` | Float | 饲料粒热量 | 本地 `fish.fields.zh.properties#kcal_pellet` | — | `tag.FISH_KCAL_PELLET_TAG.valueFloat` |
-| `recent_kcal` | Float | 近期摄入热量 | 本地 `fish.fields.zh.properties#recent_kcal` | — | `tag.FISH_RECENT_KCAL_TAG.valueFloat` |
-| `recent_industrial` | Float | 近期工业饲料摄入 | 本地 `fish.fields.zh.properties#recent_industrial` | — | `tag.FISH_RECENT_INDUSTRIAL_TAG.valueFloat` |
-| `recent_meat` | Float | 近期肉类摄入 | 本地 `fish.fields.zh.properties#recent_meat` | — | `tag.FISH_RECENT_MEAT_TAG.valueFloat` |
+| `belly_up` | Bool | 翻肚 | 本地 `providers/fish.fields.zh.properties#belly_up` | — | `tag.FISH_BELLY_UP_TAG.valueEnabled` |
+| `meat_diet` | Float | 肉食记录 | 本地 `providers/fish.fields.zh.properties#meat_diet` | — | `tag.FISH_MEAT_DIET_TAG.valueFloat` |
+| `industrial_diet` | Float | 工业饲料记录 | 本地 `providers/fish.fields.zh.properties#industrial_diet` | — | `tag.FISH_INDUSTRIAL_DIET_TAG.valueFloat` |
+| `kcal_eaten` | Float | 摄入热量 | 本地 `providers/fish.fields.zh.properties#kcal_eaten` | — | `tag.FISH_KCAL_EATEN_TAG.valueFloat` |
+| `kcal_grown` | Float | 生长热量 | 本地 `providers/fish.fields.zh.properties#kcal_grown` | — | `tag.FISH_KCAL_GROWN_TAG.valueFloat` |
+| `kcal_industrial` | Float | 工业饲料热量 | 本地 `providers/fish.fields.zh.properties#kcal_industrial` | — | `tag.FISH_KCAL_INDUSTRIAL_TAG.valueFloat` |
+| `kcal_pellet` | Float | 饲料粒热量 | 本地 `providers/fish.fields.zh.properties#kcal_pellet` | — | `tag.FISH_KCAL_PELLET_TAG.valueFloat` |
+| `recent_kcal` | Float | 近期摄入热量 | 本地 `providers/fish.fields.zh.properties#recent_kcal` | — | `tag.FISH_RECENT_KCAL_TAG.valueFloat` |
+| `recent_industrial` | Float | 近期工业饲料摄入 | 本地 `providers/fish.fields.zh.properties#recent_industrial` | — | `tag.FISH_RECENT_INDUSTRIAL_TAG.valueFloat` |
+| `recent_meat` | Float | 近期肉类摄入 | 本地 `providers/fish.fields.zh.properties#recent_meat` | — | `tag.FISH_RECENT_MEAT_TAG.valueFloat` |
 | `carcass_kcal` | Percent | 剩余肉量 | `aquaculture_carcass_meat` | 剩余肉量：{0}/{1}千卡 | `Amount = tag.FISH_CARCASS_KCAL_TAG.valueInt，Total = tag.FISH_CARCASS_MAX_KCAL_TAG.valueInt` |
 | `carcass_max_kcal` | Int | 最大肉量 | `aquaculture_carcass_meat` | 剩余肉量：{0}/{1}千卡 | `tag.FISH_CARCASS_MAX_KCAL_TAG.valueInt` |
 | `weight` | Int | 体重 | `mech_auto_butcher_harvest_weight` | 体重 | `AquacultureHelper.GetWeightGrams(item)，单体克重，详见下文` |
@@ -251,23 +251,23 @@ species 实测 FISH_TILAPIA、FISH_GUTTER_TILAPIA、FISH_EEL。sex 有 MALE、FE
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `plant_id` | String | 作物编号 | 本地 `plant.fields.zh.properties#plant_id` | — | `tag.PLANT_ID_STRING.valueString` |
-| `traits` | Map | 植物特性 | 本地 `plant.fields.zh.properties#traits` | — | PlantGeneticsHelper.GetTraits 中已注册的正等级特性，按 ID 取 rank（Int） |
+| `plant_id` | String | 作物编号 | 本地 `providers/plant.fields.zh.properties#plant_id` | — | `tag.PLANT_ID_STRING.valueString` |
+| `traits` | Map | 植物特性 | 本地 `providers/plant.fields.zh.properties#traits` | — | PlantGeneticsHelper.GetTraits 中已注册的正等级特性，按 ID 取 rank（Int） |
 | `genetic_heat` | Int | 基因热度 | `mech_dna_readout_header_heat` | 基因（复杂度{0}，热度+{1}）： | `tag.GENETIC_HEAT_INT.valueInt` |
-| `harvest_id` | String | 收获物编号 | 本地 `plant.fields.zh.properties#harvest_id` | — | `tag.HARVEST_ITEM_ID.valueString` |
+| `harvest_id` | String | 收获物编号 | 本地 `providers/plant.fields.zh.properties#harvest_id` | — | `tag.HARVEST_ITEM_ID.valueString` |
 | `harvest_quantity` | Int | 收获数量 | `plant_stat_harvest_quantity` | 收获数量 | `tag.HARVEST_QUANTITY.valueInt` |
 | `water_rate` | Int | 耗水率 | `mech_seed_water_use_rate` | 耗水率：{0}毫升/天 | `tag.WATER_USE_RATE.valueInt` |
 | `nutrient_rate` | Int | 矿物质消耗 | `mech_seed_nutrient_use` | 矿物质消耗：{0}毫升/生长阶段 | `tag.NUTRIMENT_USE_RATE.valueInt` |
-| `required_nutrient` | Int | 所需养分浓度 | 本地 `plant.fields.zh.properties#required_nutrient` | — | `tag.REQUIRED_NUTRIMENT_LEVEL_TAG.valueInt` |
+| `required_nutrient` | Int | 所需养分浓度 | 本地 `providers/plant.fields.zh.properties#required_nutrient` | — | `tag.REQUIRED_NUTRIMENT_LEVEL_TAG.valueInt` |
 | `nutrient_range` | Int | 养分耐受度 | `plant_stat_nutriment_range` | 养分耐受度 | `tag.REQUIRED_NUTRIMENT_RANGE_TAG.valueInt` |
 | `contaminant_mult` | Float | 污染物敏感度 | `plant_stat_contaminant_sensitivity` | 污染物敏感度 | `tag.CONTAMINANT_EFFECT_MULT.valueDouble` |
 | `required_progress` | Int | 需求工作量 | `mech_seed_required_work` | 需求工作量：{0} | `tag.REQUIRED_PROGRESS.valueInt` |
 | `growing` | Bool | 生长中 | `mech_hydroponic_status_growing` | 生长中…… | `tag.GROWING_TAG.valueEnabled` |
-| `growth_progress` | Int | 生长进度 | 本地 `plant.fields.zh.properties#growth_progress` | — | `tag.GROWING_PROGRESS.valueInt` |
-| `health` | Int | 植物健康值 | 本地 `plant.fields.zh.properties#health` | — | `tag.PLANT_HEALTH_INT.valueInt` |
-| `perennial_established` | Int | 多年生已成株 | 本地 `plant.fields.zh.properties#perennial_established` | — | `tag.PERENNIAL_ESTABLISHED_INT.valueInt` |
-| `taste_pct` | Int | 口味百分比 | 本地 `plant.fields.zh.properties#taste_pct` | — | `tag.PLANT_TASTE_PERCENT_INT.valueInt` |
-| `taste_text` | String | 口味 | 本地 `plant.fields.zh.properties#taste_text` | — | `tag.PLANT_TASTE_DISPLAY_STRING.valueString` |
+| `growth_progress` | Int | 生长进度 | 本地 `providers/plant.fields.zh.properties#growth_progress` | — | `tag.GROWING_PROGRESS.valueInt` |
+| `health` | Int | 植物健康值 | 本地 `providers/plant.fields.zh.properties#health` | — | `tag.PLANT_HEALTH_INT.valueInt` |
+| `perennial_established` | Int | 多年生已成株 | 本地 `providers/plant.fields.zh.properties#perennial_established` | — | `tag.PERENNIAL_ESTABLISHED_INT.valueInt` |
+| `taste_pct` | Int | 口味百分比 | 本地 `providers/plant.fields.zh.properties#taste_pct` | — | `tag.PLANT_TASTE_PERCENT_INT.valueInt` |
+| `taste_text` | String | 口味 | 本地 `providers/plant.fields.zh.properties#taste_text` | — | `tag.PLANT_TASTE_DISPLAY_STRING.valueString` |
 
 **类型与来源**
 
@@ -277,8 +277,8 @@ traits 与 DNA 共用 plant/trait 键目录。`plant:traits.bountiful >= 2` 默�
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `trait` | String | 特性 | 本地 `dna.fields.zh.properties#trait` | — | `tag.DNA_DISK_TRAIT_STRING.valueString` |
-| `rank` | Int | 特性等级 | 本地 `dna.fields.zh.properties#rank` | — | `tag.DNA_DISK_RANK_INT.valueInt` |
+| `trait` | String | 特性 | 本地 `providers/dna.fields.zh.properties#trait` | — | `tag.DNA_DISK_TRAIT_STRING.valueString` |
+| `rank` | Int | 特性等级 | 本地 `providers/dna.fields.zh.properties#rank` | — | `tag.DNA_DISK_RANK_INT.valueInt` |
 | `uses` | Int | 剩余使用次数 | `mech_dna_disk_uses_remaining` | 剩余使用次数：{0} | `tag.DNA_DISK_USES_INT.valueInt` |
 
 **类型与来源**
@@ -289,8 +289,8 @@ trait 是单个植物特性 ID，例如 bountiful。空白盘可有空字符串�
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `condition` | Int | 荧光莓状态 | 本地 `berry.fields.zh.properties#condition` | — | `tag.BERRY_CONDITION_INT.valueInt` |
-| `visual_variant` | Int | 外观变体 | 本地 `berry.fields.zh.properties#visual_variant` | — | `tag.BERRY_VISUAL_VARIANT_INT.valueInt` |
+| `condition` | Int | 荧光莓状态 | 本地 `providers/berry.fields.zh.properties#condition` | — | `tag.BERRY_CONDITION_INT.valueInt` |
+| `visual_variant` | Int | 外观变体 | 本地 `providers/berry.fields.zh.properties#visual_variant` | — | `tag.BERRY_VISUAL_VARIANT_INT.valueInt` |
 
 **类型与来源**
 
@@ -300,19 +300,19 @@ condition 与 visual_variant 均是 Int。−2 为发霉，−1 根据变体选�
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `state` | Int | 发酵状态 | 本地 `wine.fields.zh.properties#state` | — | `tag.WINE_CONTAINER_STATE.valueInt` |
+| `state` | Int | 发酵状态 | 本地 `providers/wine.fields.zh.properties#state` | — | `tag.WINE_CONTAINER_STATE.valueInt` |
 | `fermentation_remaining` | Int | 发酵剩余天数 | `mech_wine_fermenting_remaining` | 发酵中……距离完成还有{0}天。 | `仅 state = 1，p = max(1, tag.WINE_YEAST_POWER_INT.valueInt)，(tag.FERMENTATION_TIME_REMAINING_INT.valueInt + p − 1) 整除 p` |
-| `score` | Int | 果酿评分 | 本地 `wine.fields.zh.properties#score` | — | `tag.WINE_SCORE_INT.valueInt` |
-| `quality_tier` | Int | 果酿品质 | 本地 `wine.fields.zh.properties#quality_tier` | — | `tag.WINE_SCORE_INT.valueInt ≤0、1、2、3–4、5、≥6 依次映射至 0、1、2、3、4、5` |
+| `score` | Int | 果酿评分 | 本地 `providers/wine.fields.zh.properties#score` | — | `tag.WINE_SCORE_INT.valueInt` |
+| `quality_tier` | Int | 果酿品质 | 本地 `providers/wine.fields.zh.properties#quality_tier` | — | `tag.WINE_SCORE_INT.valueInt ≤0、1、2、3–4、5、≥6 依次映射至 0、1、2、3、4、5` |
 | `age` | Int | 陈化期 | `mech_wine_age` | 陈化期：{0}天 | `tag.AGE_INT.valueInt` |
 | `age_value_per_day` | Int | 每日陈化增值 | `mech_aging_item_tooltip` | 该物品会随着时间推移而升值。 | `tag.AGE_VALUE_MOD_PER_DAY_INT.valueInt` |
-| `yeast_power` | Int | 酵母效力 | 本地 `wine.fields.zh.properties#yeast_power` | — | `tag.WINE_YEAST_POWER_INT.valueInt` |
-| `reusable` | Bool | 可重复使用 | 本地 `wine.fields.zh.properties#reusable` | — | `tag.WINE_YEAST_REUSABLE_TAG.valueEnabled` |
-| `illegal` | Bool | 非法酵母 | 本地 `wine.fields.zh.properties#illegal` | — | `tag.WINE_YEAST_ILLEGAL_TAG.valueEnabled` |
+| `yeast_power` | Int | 酵母效力 | 本地 `providers/wine.fields.zh.properties#yeast_power` | — | `tag.WINE_YEAST_POWER_INT.valueInt` |
+| `reusable` | Bool | 可重复使用 | 本地 `providers/wine.fields.zh.properties#reusable` | — | `tag.WINE_YEAST_REUSABLE_TAG.valueEnabled` |
+| `illegal` | Bool | 非法酵母 | 本地 `providers/wine.fields.zh.properties#illegal` | — | `tag.WINE_YEAST_ILLEGAL_TAG.valueEnabled` |
 | `counterfeit` | Bool | 赝品 | `mech_condition_counterfeit` | 赝品 | `tag.WINE_COUNTERFEIT_TAG.valueEnabled，仅成酒且酒质特性已揭露，或危险品标记与公开的原生假酒名称同时匹配且未改名时返回。两个千分比字段共用此限制` |
-| `finished` | Bool | 发酵完成 | 本地 `wine.fields.zh.properties#finished` | — | `tag.WINE_CONTAINER_TAG.valueEnabled 且 tag.WINE_CONTAINER_STATE.valueInt = 2` |
+| `finished` | Bool | 发酵完成 | 本地 `providers/wine.fields.zh.properties#finished` | — | `tag.WINE_CONTAINER_TAG.valueEnabled 且 tag.WINE_CONTAINER_STATE.valueInt = 2` |
 | `extract_per_mille` | Int | 果酿萃取液千分比 | `liquid_wine_extract` | 果酿萃取液 | `tag.WINE_COUNTERFEIT_TAG.valueEnabled 时为 8，否则 wine:quality_tier × 4` |
-| `contaminant_per_mille` | Int | 污染物千分比 | 本地 `wine.fields.zh.properties#contaminant_per_mille` | — | `tag.WINE_COUNTERFEIT_TAG.valueEnabled 时为 8，否则 0` |
+| `contaminant_per_mille` | Int | 污染物千分比 | 本地 `providers/wine.fields.zh.properties#contaminant_per_mille` | — | `tag.WINE_COUNTERFEIT_TAG.valueEnabled 时为 8，否则 0` |
 
 **类型与来源**
 
@@ -323,13 +323,13 @@ state 为 Int，1 表示发酵中，2 表示成品。quality_tier 为 Int，按�
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
 | `calories` | Int | 热量 | `plant_stat_calories` | 热量 | `tag.CALORIE_VALUE_TAG.valueInt` |
-| `meat_type` | String | 肉类种类 | 本地 `food.fields.zh.properties#meat_type` | — | `tag.MEAT_TYPE_TAG.valueString` |
-| `nutrition` | Int | 营养 | 本地 `food.fields.zh.properties#nutrition` | — | `tag.amenities_type.valueString = amenities_nutrition 时取 AmenitiesManager.GetAmenitiesItemValue(item)，即 tag.amenities.valueInt × tag.amenities_use.valueInt 整除 2，其他类别缺失` |
-| `hygiene` | Int | 卫生 | 本地 `food.fields.zh.properties#hygiene` | — | `tag.amenities_type.valueString = amenities_hygene 时取 AmenitiesManager.GetAmenitiesItemValue(item)，即 tag.amenities.valueInt × tag.amenities_use.valueInt 整除 2，其他类别缺失` |
-| `wellbeing` | Int | 幸福感 | 本地 `food.fields.zh.properties#wellbeing` | — | `tag.amenities_type.valueString = amenities_wellbeing 时取 AmenitiesManager.GetAmenitiesItemValue(item)，即 tag.amenities.valueInt × tag.amenities_use.valueInt 整除 2，其他类别缺失` |
-| `thirst` | Int | 口渴变化 | 本地 `food.fields.zh.properties#thirst` | — | `tag.add_thirst.valueInt` |
+| `meat_type` | String | 肉类种类 | 本地 `providers/food.fields.zh.properties#meat_type` | — | `tag.MEAT_TYPE_TAG.valueString` |
+| `nutrition` | Int | 营养 | 本地 `providers/food.fields.zh.properties#nutrition` | — | `tag.amenities_type.valueString = amenities_nutrition 时取 AmenitiesManager.GetAmenitiesItemValue(item)，即 tag.amenities.valueInt × tag.amenities_use.valueInt 整除 2，其他类别缺失` |
+| `hygiene` | Int | 卫生 | 本地 `providers/food.fields.zh.properties#hygiene` | — | `tag.amenities_type.valueString = amenities_hygene 时取 AmenitiesManager.GetAmenitiesItemValue(item)，即 tag.amenities.valueInt × tag.amenities_use.valueInt 整除 2，其他类别缺失` |
+| `wellbeing` | Int | 幸福感 | 本地 `providers/food.fields.zh.properties#wellbeing` | — | `tag.amenities_type.valueString = amenities_wellbeing 时取 AmenitiesManager.GetAmenitiesItemValue(item)，即 tag.amenities.valueInt × tag.amenities_use.valueInt 整除 2，其他类别缺失` |
+| `thirst` | Int | 口渴变化 | 本地 `providers/food.fields.zh.properties#thirst` | — | `tag.add_thirst.valueInt` |
 | `alcohol_value` | Int | 酒精值 | `type_alcohol` | 酒精 | `tag.ALCOHOL_VALUE.valueInt` |
-| `blendable` | Bool | 可混合 | 本地 `food.fields.zh.properties#blendable` | — | `tag.BLENDABLE_TAG.valueEnabled` |
+| `blendable` | Bool | 可混合 | 本地 `providers/food.fields.zh.properties#blendable` | — | `tag.BLENDABLE_TAG.valueEnabled` |
 
 **类型与来源**
 
@@ -340,11 +340,11 @@ state 为 Int，1 表示发酵中，2 表示成品。quality_tier 为 Int，按�
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
 | `purity` | Float | 化学纯度 | `item_feature_category_chemical_purity` | 化学纯度 | `tag.CHEMICAL_PRODUCT_PURITY_TAG.valueDouble` |
-| `narcotic_value` | Int | 麻醉值 | 本地 `chem.fields.zh.properties#narcotic_value` | — | `tag.NARCOTIC_VALUE.valueInt` |
-| `injector_model` | String | 注射器型号 | 本地 `chem.fields.zh.properties#injector_model` | — | `tag.INJECTOR_MODEL.valueString` |
-| `injector_company` | String | 注射器厂商 | 本地 `chem.fields.zh.properties#injector_company` | — | `tag.INJECTOR_COMPANY.valueString` |
+| `narcotic_value` | Int | 麻醉值 | 本地 `providers/chem.fields.zh.properties#narcotic_value` | — | `tag.NARCOTIC_VALUE.valueInt` |
+| `injector_model` | String | 注射器型号 | 本地 `providers/chem.fields.zh.properties#injector_model` | — | `tag.INJECTOR_MODEL.valueString` |
+| `injector_company` | String | 注射器厂商 | 本地 `providers/chem.fields.zh.properties#injector_company` | — | `tag.INJECTOR_COMPANY.valueString` |
 | `injector_label` | Int | 标签 | `ins_inj_issue_label` | 标签 | 仅 CATEGORY_GENUINE_INJECTOR 可见且已揭露时读 `tag.INJECTOR_LABEL.valueInt`，其余六个外观字段按 InjectorUI.OnInit 读取 |
-| `injector_color` | Int | 注射器颜色 | 本地 `chem.fields.zh.properties#injector_color` | — | `tag.INJECTOR_COLOR.valueInt` |
+| `injector_color` | Int | 注射器颜色 | 本地 `providers/chem.fields.zh.properties#injector_color` | — | `tag.INJECTOR_COLOR.valueInt` |
 | `injector_body` | Int | 瓶体 | `ins_inj_issue_body` | 瓶体 | `tag.INJECTOR_BODY.valueInt` |
 | `injector_indicator` | Int | 指示灯 | `ins_inj_issue_indicator` | 指示灯 | `tag.INJECTOR_INDICATOR.valueInt` |
 | `injector_serial` | String | 序列号 | `ins_inj_issue_serial` | 序列号 | `tag.INJECTOR_SERIAL.valueString` |
@@ -366,7 +366,7 @@ state 为 Int，1 表示发酵中，2 表示成品。quality_tier 为 Int，按�
 | `recoil.base` | Int | 后坐力控制.基础值 | `mech_gun_recoil` | 后坐力控制 | `tag.GUN_RECOIL_TAG.valueInt` |
 | `reliability` | Int | 可靠性 | `mech_gun_reliability` | 可靠性 | `tag.GUN_CURRENT_RELIABILITY_TAG.valueInt` |
 | `reliability.base` | Int | 可靠性.基础值 | `mech_gun_reliability` | 可靠性 | `tag.GUN_RELIABILITY_TAG.valueInt` |
-| `repairability` | Int | 可维修性 | 本地 `gun.fields.zh.properties#repairability` | — | `tag.GUN_CURRENT_REPAIRBILITY_TAG.valueInt` |
+| `repairability` | Int | 可维修性 | 本地 `providers/gun.fields.zh.properties#repairability` | — | `tag.GUN_CURRENT_REPAIRBILITY_TAG.valueInt` |
 | `repairability.base` | Int | 可维修性.基础值 | 本地 `gun_attribute.members.zh.properties#base` | — | `tag.GUN_REPAIRBILITY_TAG.valueInt` |
 | `style` | Int | 风格 | `mech_gun_style` | 风格 | `tag.GUN_CURRENT_STYLE_TAG.valueInt` |
 | `style.base` | Int | 风格.基础值 | `mech_gun_style` | 风格 | `tag.GUN_STYLE_TAG.valueInt` |
@@ -379,7 +379,7 @@ caliber 为 Int，实测 10、22。每组指标有当前值与基础值，REPAIR
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `slot` | Set | 配件槽位 | 本地 `gunmod.fields.zh.properties#slot` | — | JSON enabled 按下方白名单收集已启用的槽位成员 ID |
+| `slot` | Set | 配件槽位 | 本地 `providers/gunmod.fields.zh.properties#slot` | — | JSON enabled 按下方白名单收集已启用的槽位成员 ID |
 | `accuracy` | Int | 精准度 | `mech_gun_accuracy` | 精准度 | `tag.MOD_BASE_ACCURACY_TAG.valueInt` |
 | `ergonomics` | Int | 人机工效 | `mech_gun_ergonomics` | 人机工效 | `tag.MOD_BASE_ERGONOMICS_TAG.valueInt` |
 | `firepower` | Int | 火力 | `mech_gun_firepower` | 火力 | `tag.MOD_BASE_FIREPOWER_TAG.valueInt` |
@@ -395,7 +395,7 @@ slot 的值目录为 `gunmod/slot`。建议成员映射为 rail → MOD_RAIL_TAG
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `ammo_type` | String | 弹药类型 | 本地 `ammo.fields.zh.properties#ammo_type` | — | `tag.AMMO_TYPE_TAG.valueString` |
+| `ammo_type` | String | 弹药类型 | 本地 `providers/ammo.fields.zh.properties#ammo_type` | — | `tag.AMMO_TYPE_TAG.valueString` |
 | `caliber` | Int | 口径 | `mech_gun_caliber` | 口径 | `tag.GUN_CALIBER_TAG.valueInt` |
 
 **类型与来源**
@@ -408,7 +408,7 @@ ammo_type 为 String，实测 NORMAL_AMMO、ARMOR_PIERCING_AMMO、NON_LETHAL_AMM
 |---|---|---|---|---|---|
 | `purity` | String | 金属锭纯度 | `item_feature_category_ingot_purity` | 金属锭纯度 | `鉴定可见后读 tag.INGOT_PURITY_TAG.valueString，未经确认不返回隐藏真值` |
 | `purity_tier` | Int | 金属锭纯度等级 | `item_feature_category_ingot_purity` | 金属锭纯度 | `IngotPurityHelper.ingotPurities[ingot:purity].PurityLevel` |
-| `inconclusive` | Bool | 纯度未判定 | 本地 `ingot.fields.zh.properties#inconclusive` | — | `检查可见且已揭露的 .itemFeatures 中的 ItemFeature.identifier 是否为 INGOT_PURITY_INCONCLUSIVE，未鉴定时缺失` |
+| `inconclusive` | Bool | 纯度未判定 | 本地 `providers/ingot.fields.zh.properties#inconclusive` | — | `检查可见且已揭露的 .itemFeatures 中的 ItemFeature.identifier 是否为 INGOT_PURITY_INCONCLUSIVE，未鉴定时缺失` |
 
 **类型与来源**
 
@@ -419,12 +419,12 @@ purity 为 String。INGOT_PURITY_ 后缀 VERY_LOW、LOW、FAIR、HIGH、VERY_HIG
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
 | `output_id` | String | 产出物 | `mech_printer_label_output` | 输出 | `tag.PROGRESS_ITEM_TARGET_ITEM_ID_TAG.valueString` |
-| `output_count` | Int | 产出数量 | 本地 `recipe.fields.zh.properties#output_count` | — | `tag.PROGRESS_ITEM_TARGET_ITEM_COUNT_TAG.valueInt` |
-| `required_machines` | Set | 所需机器 | 本地 `recipe.fields.zh.properties#required_machines` | — | `MachineProgressHelper.GetRequiredMachineTags(item) 合并启用的 tag.PROGRESS_ITEM_REQUIRED_MACHINE_TAG.valueString 与 tag.PROGRESS_ITEM_REQUIRED_MACHINE_TAG_<n>.valueString，n 从 0 至 tag.PROGRESS_ITEM_REQUIRED_MACHINE_TAG_COUNT.valueInt − 1，去空去重` |
-| `ingredients` | Map | 配方材料 | 本地 `recipe.fields.zh.properties#ingredients` | — | 按物品 ID 取 count（Int，默认）与 in_uses（Bool） |
-| `ingredient_kinds` | Int | 材料种类数 | 本地 `recipe.fields.zh.properties#ingredient_kinds` | — | `tag.REQUIRED_ITEM_TYPE_COUNT_TAG.valueInt` |
+| `output_count` | Int | 产出数量 | 本地 `providers/recipe.fields.zh.properties#output_count` | — | `tag.PROGRESS_ITEM_TARGET_ITEM_COUNT_TAG.valueInt` |
+| `required_machines` | Set | 所需机器 | 本地 `providers/recipe.fields.zh.properties#required_machines` | — | `MachineProgressHelper.GetRequiredMachineTags(item) 合并启用的 tag.PROGRESS_ITEM_REQUIRED_MACHINE_TAG.valueString 与 tag.PROGRESS_ITEM_REQUIRED_MACHINE_TAG_<n>.valueString，n 从 0 至 tag.PROGRESS_ITEM_REQUIRED_MACHINE_TAG_COUNT.valueInt − 1，去空去重` |
+| `ingredients` | Map | 配方材料 | 本地 `providers/recipe.fields.zh.properties#ingredients` | — | 按物品 ID 取 count（Int，默认）与 in_uses（Bool） |
+| `ingredient_kinds` | Int | 材料种类数 | 本地 `providers/recipe.fields.zh.properties#ingredient_kinds` | — | `tag.REQUIRED_ITEM_TYPE_COUNT_TAG.valueInt` |
 | `required_progress` | Int | 需求工作量 | `mech_seed_required_work` | 需求工作量：{0} | `tag.PROGRESS_ITEM_TARGET_TAG.valueInt` |
-| `additional_items` | Bool | 需要额外材料 | 本地 `recipe.fields.zh.properties#additional_items` | — | `tag.PROGRESS_ITEM_USE_ADDITIONAL_ITEMS.valueEnabled` |
+| `additional_items` | Bool | 需要额外材料 | 本地 `providers/recipe.fields.zh.properties#additional_items` | — | `tag.PROGRESS_ITEM_USE_ADDITIONAL_ITEMS.valueEnabled` |
 
 **类型与来源**
 
@@ -435,13 +435,13 @@ required_machines 是 Set，元素为原生要求字符串，样本包括 CNC Mo
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
 | `uses` | Percent | 剩余使用次数 | `mech_use_count_use_left` | 剩余使用次数： | `Amount = tag.CURRENT_USE_COUNT_INT.valueInt，Total = tag.MAX_USE_COUNT_INT.valueInt` |
-| `max_uses` | Int | 最大使用次数 | 本地 `usage.fields.zh.properties#max_uses` | — | `tag.MAX_USE_COUNT_INT.valueInt` |
+| `max_uses` | Int | 最大使用次数 | 本地 `providers/usage.fields.zh.properties#max_uses` | — | `tag.MAX_USE_COUNT_INT.valueInt` |
 | `refill_days` | Int | 补充间隔 | `mech_use_count_refill` | 每{0}天补充1次用量 | `tag.USE_COUNT_REFILL_DAYS_INT.valueInt` |
-| `refill_progress` | Int | 补充进度 | 本地 `usage.fields.zh.properties#refill_progress` | — | `tag.USE_COUNT_REFILL_PROGRESS_INT.valueInt` |
-| `transferable` | Bool | 可转移 | 本地 `usage.fields.zh.properties#transferable` | — | `tag.USE_COUNT_TRANSFERABLE_BOOL.valueBool` |
-| `destroy_on_empty` | Bool | 耗尽销毁 | 本地 `usage.fields.zh.properties#destroy_on_empty` | — | `tag.USE_COUNT_DESTROY_ON_EMPTY_BOOL.valueBool` |
+| `refill_progress` | Int | 补充进度 | 本地 `providers/usage.fields.zh.properties#refill_progress` | — | `tag.USE_COUNT_REFILL_PROGRESS_INT.valueInt` |
+| `transferable` | Bool | 可转移 | 本地 `providers/usage.fields.zh.properties#transferable` | — | `tag.USE_COUNT_TRANSFERABLE_BOOL.valueBool` |
+| `destroy_on_empty` | Bool | 耗尽销毁 | 本地 `providers/usage.fields.zh.properties#destroy_on_empty` | — | `tag.USE_COUNT_DESTROY_ON_EMPTY_BOOL.valueBool` |
 | `durability` | Int | 耐久度 | `mech_durability_display` | 耐久度：{0}/{1} | `tag.DURABILITY_TAG.valueInt` |
-| `filter_size` | Int | 滤芯尺寸 | 本地 `usage.fields.zh.properties#filter_size` | — | `tag.FILTER_SIZE_TAG.valueInt` |
+| `filter_size` | Int | 滤芯尺寸 | 本地 `providers/usage.fields.zh.properties#filter_size` | — | `tag.FILTER_SIZE_TAG.valueInt` |
 | `cooldown_days` | Int | 冷却剩余天数 | `mech_mind_reprogrammer_cooldown` | 冷却：剩余{0}天 | `tag.MIND_REPROGRAMMER_COOLDOWN_DAYS_INT.valueInt` |
 
 **Percent 内部结构** `uses` 的 Amount 与 Total 来源见表内，valueInt 保留整数，valueFloat 保留小数。HasPercentage 为 Bool，Percentage 为双精度数。
@@ -450,11 +450,11 @@ required_machines 是 Set，元素为原生要求字符串，样本包括 CNC Mo
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `permit_level` | Int | 许可证等级 | 本地 `document.fields.zh.properties#permit_level` | — | `tag.PERMIT_ITEM_LEVEL.valueInt` |
-| `permit_count` | Int | 许可数量 | 本地 `document.fields.zh.properties#permit_count` | — | `tag.PERMIT_ITEM_COUNT.valueInt` |
-| `permit_tags` | Set | 许可类别 | 本地 `document.fields.zh.properties#permit_tags` | — | `tag.PERMIT_ITEM_TAG 是适用标志。按 1 至 tag.PERMIT_ITEM_COUNT.valueInt 读取 tag.PERMIT_ITEM_TAG<n>.valueString，去空去重` |
-| `book_id` | String | 书籍编号 | 本地 `document.fields.zh.properties#book_id` | — | `tag.BOOK_ID.valueString` |
-| `page` | Int | 当前页码 | 本地 `document.fields.zh.properties#page` | — | `tag.CURRENT_BOOK_PAGE.valueInt` |
+| `permit_level` | Int | 许可证等级 | 本地 `providers/document.fields.zh.properties#permit_level` | — | `tag.PERMIT_ITEM_LEVEL.valueInt` |
+| `permit_count` | Int | 许可数量 | 本地 `providers/document.fields.zh.properties#permit_count` | — | `tag.PERMIT_ITEM_COUNT.valueInt` |
+| `permit_tags` | Set | 许可类别 | 本地 `providers/document.fields.zh.properties#permit_tags` | — | `tag.PERMIT_ITEM_TAG 是适用标志。按 1 至 tag.PERMIT_ITEM_COUNT.valueInt 读取 tag.PERMIT_ITEM_TAG<n>.valueString，去空去重` |
+| `book_id` | String | 书籍编号 | 本地 `providers/document.fields.zh.properties#book_id` | — | `tag.BOOK_ID.valueString` |
+| `page` | Int | 当前页码 | 本地 `providers/document.fields.zh.properties#page` | — | `tag.CURRENT_BOOK_PAGE.valueInt` |
 
 **类型与来源**
 
@@ -465,16 +465,16 @@ permit_tags 是 Set，元素为 String 类型的许可类别 ID。样本中 PERM
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
 | `bought_price` | Int | 购买价格 | `mech_tooltip_bought_at` | 购买价格：{0} | `tag.BOUGHT_PRICE_TAG.valueInt` |
-| `stolen_value` | Int | 赃物价值 | 本地 `item.fields.zh.properties#stolen_value` | — | `tag.STOLEN_VALUE_INT.valueInt` |
-| `manufacturer` | String | 制造商 | 本地 `item.fields.zh.properties#manufacturer` | — | `tag.manufacturer.valueString` |
+| `stolen_value` | Int | 赃物价值 | 本地 `providers/item.fields.zh.properties#stolen_value` | — | `tag.STOLEN_VALUE_INT.valueInt` |
+| `manufacturer` | String | 制造商 | 本地 `providers/item.fields.zh.properties#manufacturer` | — | `tag.manufacturer.valueString` |
 | `pinned` | Bool | 已固定 | `mech_pinned_tooltip` | 已固定：整理或卸载物品时保持原位 | `tag.PINNED_TAG.valueEnabled` |
-| `custom_named` | Bool | 已改名 | 本地 `item.fields.zh.properties#custom_named` | — | `tag.CUSTOM_NAME_TAG.valueEnabled` |
-| `hidden` | Bool | 已隐藏 | 本地 `item.fields.zh.properties#hidden` | — | `tag.ITEM_HIDDEN_TAG.valueEnabled` |
-| `not_for_resale` | Bool | 禁止转售 | 本地 `item.fields.zh.properties#not_for_resale` | — | `tag.NOT_FOR_RESALE.valueEnabled` |
-| `toggle_on` | Bool | 已开启 | 本地 `item.fields.zh.properties#toggle_on` | — | `tag.IS_ITEM_TOGGLE_ON_TAG.valueEnabled` |
-| `lock_id` | String | 锁编号 | 本地 `item.fields.zh.properties#lock_id` | — | `tag.LOCK_ID.valueString` |
+| `custom_named` | Bool | 已改名 | 本地 `providers/item.fields.zh.properties#custom_named` | — | `tag.CUSTOM_NAME_TAG.valueEnabled` |
+| `hidden` | Bool | 已隐藏 | 本地 `providers/item.fields.zh.properties#hidden` | — | `tag.ITEM_HIDDEN_TAG.valueEnabled` |
+| `not_for_resale` | Bool | 禁止转售 | 本地 `providers/item.fields.zh.properties#not_for_resale` | — | `tag.NOT_FOR_RESALE.valueEnabled` |
+| `toggle_on` | Bool | 已开启 | 本地 `providers/item.fields.zh.properties#toggle_on` | — | `tag.IS_ITEM_TOGGLE_ON_TAG.valueEnabled` |
+| `lock_id` | String | 锁编号 | 本地 `providers/item.fields.zh.properties#lock_id` | — | `tag.LOCK_ID.valueString` |
 | `lock_status` | Bool | 锁定状态 | `mech_lock_locked` | [已锁定] | `tag.LOCK_STATUS.valueBool` |
-| `scanned` | Bool | 已扫描 | 本地 `item.fields.zh.properties#scanned` | — | `tag.LOOT_CRATE_SCANNED_TAG.valueEnabled` |
+| `scanned` | Bool | 已扫描 | 本地 `providers/item.fields.zh.properties#scanned` | — | `tag.LOOT_CRATE_SCANNED_TAG.valueEnabled` |
 
 **类型与来源**
 
@@ -486,17 +486,17 @@ lock_id 实测 LOCK_ID_SEC、LOCK_ID_ENG。lock_status 是布尔值，与 invent
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `day` | Int | 天数 | 本地 `world.fields.zh.properties#day` | — | `StoreStation.GetDayCounter()` |
-| `cash` | Int | 信用点 | 本地 `world.fields.zh.properties#cash` | — | `PlayerStore.Instance.playerCash` |
-| `open` | Bool | 营业中 | 本地 `world.fields.zh.properties#open` | — | `!StoreShutterButton.Instance.isClosed（ModReflect 读取）` |
+| `day` | Int | 天数 | 本地 `providers/world.fields.zh.properties#day` | — | `StoreStation.GetDayCounter()` |
+| `cash` | Int | 信用点 | 本地 `providers/world.fields.zh.properties#cash` | — | `PlayerStore.Instance.playerCash` |
+| `open` | Bool | 营业中 | 本地 `providers/world.fields.zh.properties#open` | — | `!StoreShutterButton.Instance.isClosed（ModReflect 读取）` |
 
 ### inventory（已有）
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `locked` | Bool | 禁止放入 | 本地 `inventory.fields.zh.properties#locked` | — | `ctx.Inventory.IsInsertLocked()` |
-| `kind` | String | 空间种类 | 本地 `inventory.fields.zh.properties#kind` | — | `ctx.Inventory 是 GameGridInventory → grid，槽位 → slot` |
-| `free` | Int | 空余格数 | 本地 `inventory.fields.zh.properties#free` | — | `ctx.Inventory.inventoryShape.width × height − Σ childItems[i].GetItemSize()，下限 0，缺形状为 0。槽位无子项为 1，否则 0` |
+| `locked` | Bool | 禁止放入 | 本地 `providers/inventory.fields.zh.properties#locked` | — | `ctx.Inventory.IsInsertLocked()` |
+| `kind` | String | 空间种类 | 本地 `providers/inventory.fields.zh.properties#kind` | — | `ctx.Inventory 是 GameGridInventory → grid，槽位 → slot` |
+| `free` | Int | 空余格数 | 本地 `providers/inventory.fields.zh.properties#free` | — | `ctx.Inventory.inventoryShape.width × height − Σ childItems[i].GetItemSize()，下限 0，缺形状为 0。槽位无子项为 1，否则 0` |
 
 **类型与来源**
 
@@ -506,26 +506,26 @@ kind 是 String，取 grid 或 slot。free 表示格数，无法保证连续空�
 
 | 字段 | 类型 | 中文短名 | 本地化 key | 游戏中文原文 | 计算或读取说明 |
 |---|---|---|---|---|---|
-| `id` | String | 物品编号 | 本地 `item.fields.zh.properties#id` | — | `.identifier` |
-| `name` | String | 名称 | 本地 `item.fields.zh.properties#name` | — | `.GetDisplayName(true)` |
-| `uid` | Int | 实例编号 | 本地 `item.fields.zh.properties#uid` | — | `.uniqueId` |
+| `id` | String | 物品编号 | 本地 `providers/item.fields.zh.properties#id` | — | `.identifier` |
+| `name` | String | 名称 | 本地 `providers/item.fields.zh.properties#name` | — | `.GetDisplayName(true)` |
+| `uid` | Int | 实例编号 | 本地 `providers/item.fields.zh.properties#uid` | — | `.uniqueId` |
 | `value` | Long | 物品价值 | `mech_tooltip_est_value` | 预估价值：{0}，基础价值：{1} | `.GetCurrentValue(false,false,false,false,0L)` |
 | `base_value` | Long | 基础价值 | `mech_tooltip_est_value` | 预估价值：{0}，基础价值：{1} | `.GetBaseValue()` |
-| `size` | Int | 占用格数 | 本地 `item.fields.zh.properties#size` | — | `.GetItemSize()` |
-| `depth` | Int | 搜索深度 | 本地 `item.fields.zh.properties#depth` | — | `ctx.Depth` |
-| `tag` | TagMap | 标签 | 本地 `item.fields.zh.properties#tag` | — | `tag.*.valueEnabled 为真时收集该键` |
-| `type` | Set | 类型 | 本地 `item.fields.zh.properties#type` | — | `.itemTypes` |
-| `feature` | FeatureMap | 特性 | 本地 `item.fields.zh.properties#feature` | — | `遍历 .itemFeatures，ItemQuery.Visible(item, feature) 为真时收集 feature.category` |
-| `stolen` | Bool | 赃物 | 本地 `item.fields.zh.properties#stolen` | — | `tag.STOLEN_TAG.valueEnabled` |
+| `size` | Int | 占用格数 | 本地 `providers/item.fields.zh.properties#size` | — | `.GetItemSize()` |
+| `depth` | Int | 搜索深度 | 本地 `providers/item.fields.zh.properties#depth` | — | `ctx.Depth` |
+| `tag` | TagMap | 标签 | 本地 `providers/item.fields.zh.properties#tag` | — | `tag.*.valueEnabled 为真时收集该键` |
+| `type` | Set | 类型 | 本地 `providers/item.fields.zh.properties#type` | — | `.itemTypes` |
+| `feature` | FeatureMap | 特性 | 本地 `providers/item.fields.zh.properties#feature` | — | `遍历 .itemFeatures，ItemQuery.Visible(item, feature) 为真时收集 feature.category` |
+| `stolen` | Bool | 赃物 | 本地 `providers/item.fields.zh.properties#stolen` | — | `tag.STOLEN_TAG.valueEnabled` |
 | `contraband` | Bool | 违禁品 | `type_contraband` | 违禁品 | `tag.CONTRABAND_ITEM_TAG.valueEnabled` |
-| `owned` | Bool | 已拥有 | 本地 `item.fields.zh.properties#owned` | — | `tag.IS_OWNED_TAG.valueEnabled` |
-| `is_container` | Bool | 是容器 | 本地 `item.fields.zh.properties#is_container` | — | `tag.CONTAINER_TAG.valueEnabled` |
+| `owned` | Bool | 已拥有 | 本地 `providers/item.fields.zh.properties#owned` | — | `tag.IS_OWNED_TAG.valueEnabled` |
+| `is_container` | Bool | 是容器 | 本地 `providers/item.fields.zh.properties#is_container` | — | `tag.CONTAINER_TAG.valueEnabled` |
 | `is_machine` | Bool | 是机器 | `type_machine` | 机器 | `tag.MACHINE.valueEnabled 或 .itemTypes 含 MACHINE` |
 | `broken` | Bool | 已报废 | `mech_item_ruined` | 已报废 | `tag.BROKEN_MACHINE_TAG.valueEnabled` |
-| `powered` | Bool | 已供电 | 本地 `item.fields.zh.properties#powered` | — | `tag.is_machinery_powered.valueEnabled` |
-| `contraband_level` | Int | 违禁品等级 | 本地 `item.fields.zh.properties#contraband_level` | — | `tag.CONTRABAND_LEVEL.valueInt，缺省 0` |
-| `liquid` | Long | 液体量 | 本地 `item.fields.zh.properties#liquid` | — | `LiquidOps.Total(item) = Σ tag.CURRENT_PART_*.valueInt（Long 累加）` |
-| `capacity` | Long | 容量 | 本地 `item.fields.zh.properties#capacity` | — | `tag.LIQUID_CONTAINER_CAPACITY.valueInt → Long` |
+| `powered` | Bool | 已供电 | 本地 `providers/item.fields.zh.properties#powered` | — | `tag.is_machinery_powered.valueEnabled` |
+| `contraband_level` | Int | 违禁品等级 | 本地 `providers/item.fields.zh.properties#contraband_level` | — | `tag.CONTRABAND_LEVEL.valueInt，缺省 0` |
+| `liquid` | Long | 液体量 | 本地 `providers/item.fields.zh.properties#liquid` | — | `LiquidOps.Total(item) = Σ tag.CURRENT_PART_*.valueInt（Long 累加）` |
+| `capacity` | Long | 容量 | 本地 `providers/item.fields.zh.properties#capacity` | — | `tag.LIQUID_CONTAINER_CAPACITY.valueInt → Long` |
 
 **类型与来源**
 

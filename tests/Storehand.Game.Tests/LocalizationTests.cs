@@ -8,11 +8,56 @@ using Storehand.Providers;
 using Storehand.Menu;
 using Storehand.Scripts;
 using Storehand.Select;
+using UnityEngine.Localization.Settings;
 
 namespace Storehand.Game
 {
     internal static partial class SelfTest
     {
+        // Only invoked explicitly on a backed-up test installation.
+        private static SuiteResult RunCatalogProbe(string stage)
+        {
+            var suite = new SuiteResult { Name = stage };
+
+            try
+            {
+                foreach (string code in new[] { "en", "zh" })
+                {
+                    ScriptTranslations.TestLocale = LocalizationSettings.AvailableLocales.Locales
+                        .First(l => ScriptTranslations.Code(l) == code);
+                    try
+                    {
+                        ScriptTranslations.ReloadGlobals();
+                        var binder = new ScriptBinder(FieldRegistryFactory.Registry);
+                        CompileResult Sort(string label) => binder.Compile(
+                            "-- lang: zh\non test do take 1 max by item:" + label + " * end", "reload.pssh");
+                        var language = Sort("value").Blocks[0].Language;
+                        var view = language.Bind("providers/item/fields");
+                        string label = view.DisplayForScript("value");
+                        string expected = stage == "catalog-direct" ? "测试价格" :
+                            stage == "catalog-original" ? "物品价值" : "水";
+                        var result = Sort(label);
+                        var diagnostic = MessageCatalog.Format("compile.unknown_event", new object[] { "X", "Y" });
+                        bool ok = MenuText.Title.Contains(code == "zh" ? "店伙计" : "Storehand") &&
+                            diagnostic.Contains(code == "zh" ? "未知事件" : "Unknown event") &&
+                            diagnostic.Contains("X") && diagnostic.Contains("Y") &&
+                            language.Primary == "zh" && label == expected && view.Resolve(label) == "value" &&
+                            result.Success && ((Take)result.Blocks[0].Statements[0]).Source.Options.Sort.Path == "item:value" &&
+                            Sort("报价").Success == (stage == "catalog-alias");
+                        string detail = MenuText.Title + " / " + diagnostic + " / " + label;
+                        Add(suite, ok ? Ok(code, detail) : No(code, detail));
+                    }
+                    catch (Exception e) { Add(suite, No(code, e.ToString())); }
+                }
+            }
+            finally
+            {
+                ScriptTranslations.TestLocale = null;
+                ScriptTranslations.ReloadGlobals();
+            }
+            return suite;
+        }
+
         private sealed class NestedProbeProvider : Provider<string>
         {
             public override string Kind => "test_receiver";
@@ -334,16 +379,16 @@ namespace Storehand.Game
                 var sort = TakeFrom(mixed).Source.Options.Sort;
                 var names = mixed.Blocks[0].Language;
                 Verify("L04", names.Primary == "en" && sort.Path == "name" &&
-                    names.Resolve("item/feature", "冰镇") == "chilled" &&
-                    names.Resolve("location", "配给站") == "commissary" &&
-                    names.Resolve("item/tag", "违禁品") == "CONTRABAND_ITEM_TAG" &&
-                    names.Resolve("item/tag", "已报废") == "BROKEN_MACHINE_TAG" &&
-                    names.Display("item", "pink_injector") != "奥克西莫注射器" &&
-                    zh.Blocks[0].Language.Display("item", "pink_injector") == "奥克西莫注射器", "ordered language and catalogs");
+                    names.Resolve("items/feature", "冰镇") == "chilled" &&
+                    names.Resolve("script/location", "配给站") == "commissary" &&
+                    names.Resolve("items/tag", "违禁品") == "CONTRABAND_ITEM_TAG" &&
+                    names.Resolve("items/tag", "已报废") == "BROKEN_MACHINE_TAG" &&
+                    names.Display("items/name", "pink_injector") != "奥克西莫注射器" &&
+                    zh.Blocks[0].Language.Display("items/name", "pink_injector") == "奥克西莫注射器", "ordered language and catalogs");
                 var list = items.Take(80).ToList();
                 selector.Language = names;
                 var ordered = list.OrderBy(i => GeneralHelper.HasCustomName(i) ? Selector.DisplayName(i) :
-                    names.Display("item", i.identifier), StringComparer.Ordinal).ToList();
+                    names.Display("items/name", i.identifier), StringComparer.Ordinal).ToList();
                 executor.Sort(selector.Language, list, sort, null);
                 Verify("L05", list.Count > 0 && list.SequenceEqual(ordered), "primary language ordering");
                 var custom = TakeFrom(Compile("zh", "max by probe:rank * where probe:rank < 0"));
@@ -380,7 +425,7 @@ namespace Storehand.Game
                     cn.Resolve("field/Item/module", "模组卡住") == "stuck", "field resources and scope");
                 var pane = TakeFrom(Compile("zh", "* from fridge::冷藏区"));
                 Verify("L13", pane.Source.From[0].Pane == "chill" && pane.Source.From[0].Name.Pane == "chill" &&
-                    en.Blocks[0].Language.Resolve("pane", "冷藏区") == "冷藏区", "localized fridge pane");
+                    en.Blocks[0].Language.Resolve("script/pane", "冷藏区") == "冷藏区", "localized fridge pane");
                 var fridge = items.First(i => i.identifier == "fridge" && Selector.PanesOf(i, null).Count > 1);
                 bool Matches(string suffix) => executor.ProbePanel(runtime, fridge, null,
                     TakeFrom(Compile("zh", "*" + suffix)).Source.What.Items[0]);
@@ -440,10 +485,10 @@ namespace Storehand.Game
                 selector.Language = cn;
                 int named = items.Count(i => selector.Matches(i, localName));
                 Verify("L14", named == items.Count(i => i.identifier == "pink_injector" && !GeneralHelper.HasCustomName(i)) &&
-                    cn.Resolve("item", "奥克西莫注射器") == "pink_injector", "localized item names=" + named);
+                    cn.Resolve("items/name", "奥克西莫注射器") == "pink_injector", "localized item names=" + named);
                 var multi = Compile("zh, en, ja", "*").Blocks[0].Language;
                 var menuSample = items.First(i => i.itemTypes?.Count > 0 && !GeneralHelper.HasCustomName(i) &&
-                    multi.Pages().All(p => p.Display("item", i.identifier) != i.identifier));
+                    multi.Pages().All(p => p.Display("items/name", i.identifier) != i.identifier));
                 Verify("Q21", new ScriptMenuWindow().ProbeOptions(menuSample, multi),
                     "zh/en/ja core names, independent modifier counts and preview removal");
             }

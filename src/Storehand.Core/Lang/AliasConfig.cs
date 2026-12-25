@@ -143,6 +143,12 @@ namespace Storehand.Core.Lang
             return entries;
         }
 
+        public static void Apply(IEnumerable<AliasEntry> entries, Action<string> warn)
+        {
+            RootNames.ReloadAliases(entries, warn);
+            EventTable.ReloadAliases(entries, warn);
+        }
+
         public static void Load(IEnumerable<string> files, Action<string> warn)
         {
             List<AliasEntry> entries = ParseEntries(files);

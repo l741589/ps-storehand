@@ -20,7 +20,8 @@ namespace Storehand.Core.Fields
     public class CompositeProvider : Provider<CompositeValue>, IMembership
     {
         public override string Kind { get; }
-        public override string KeyCatalog => Kind + "/members";
+        private string catalog;
+        public override string KeyCatalog => catalog ?? "types/" + Kind + "/members";
         public IReadOnlyList<string> Members { get; }
         public string DefaultKey { get; }
         private readonly Dictionary<string, BoundMember> steps = new Dictionary<string, BoundMember>();
@@ -30,12 +31,21 @@ namespace Storehand.Core.Fields
         public Func<FieldValue, string, bool> Has => (v, key) => ((CompositeValue)v.Receiver).Read(key).HasValue;
         public override BoundMember Get(string key) => steps.TryGetValue(key, out var member) ? member : null;
 
-        public static CompositeProvider Create(string kind, IReadOnlyDictionary<string, Provider> members, string key)
+        public static CompositeProvider Create(string kind, IReadOnlyDictionary<string, Provider> members, string key,
+            string keyCatalog = null, IReadOnlyDictionary<string, string> values = null)
         {
             if (key != null && !members.ContainsKey(key)) throw new ArgumentException("Unknown default " + key);
-            return key != null && members[key] is IOrdered ordered
+            var result = key != null && members[key] is IOrdered ordered
                 ? new Ordered(kind, members, key, ordered.CompareSame)
                 : new CompositeProvider(kind, members, key);
+            result.catalog = keyCatalog;
+            if (values != null)
+                foreach (var entry in values)
+                {
+                    var step = result.steps[entry.Key];
+                    result.steps[entry.Key] = new BoundMember(step.Kind, step.Read, entry.Value);
+                }
+            return result;
         }
 
         private CompositeProvider(string kind, IReadOnlyDictionary<string, Provider> members, string key)

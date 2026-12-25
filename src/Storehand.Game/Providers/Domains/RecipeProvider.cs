@@ -25,7 +25,7 @@ namespace Storehand.Providers
         }
 
         internal static Provider CreateMapProvider() =>
-            new LookupMapProvider<GameItem, IngredientEntry>("ingredients", "item", IngredientEntryProvider.KindId,
+            new LookupMapProvider<GameItem, IngredientEntry>("ingredients", "items/name", IngredientEntryProvider.KindId,
                 Ingredient, item => Rows(item).Select(row => row.Id).Distinct(StringComparer.Ordinal));
 
         private static IEnumerable<(string Id, int Count, bool InUses)> Rows(GameItem item)

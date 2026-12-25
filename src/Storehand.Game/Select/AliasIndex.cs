@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine.Localization;
-using UnityEngine.Localization.Settings;
 using Storehand.Game;
 
 namespace Storehand.Select
@@ -66,8 +64,7 @@ namespace Storehand.Select
 
             try
             {
-                Locale english = FindEnglish();
-                if (english == null) return;
+                var english = Storehand.Scripts.ScriptTranslations.EnglishItems();
 
                 var selector = new Selector();
                 List<GameItem> items = selector.AllLiveItemsGraph();
@@ -76,17 +73,7 @@ namespace Storehand.Select
                     GameItem item = items[i];
                     if (item == null || string.IsNullOrEmpty(item.identifier)) continue;
 
-                    string key = "item_" + item.identifier + "_name";
-                    string name;
-                    try
-                    {
-                        name = LocalizationSettings.StringDatabase.GetLocalizedString("Item", key, english);
-                    }
-                    catch (Exception)
-                    {
-                        continue;
-                    }
-                    if (string.IsNullOrEmpty(name) || string.Equals(name, key, StringComparison.Ordinal)) continue;
+                    if (!english.TryGetValue(item.identifier, out var name) || string.IsNullOrEmpty(name)) continue;
 
                     List<string> list;
                     if (!_byUid.TryGetValue(item.uniqueId, out list))
@@ -111,19 +98,5 @@ namespace Storehand.Select
             }
         }
 
-        private static Locale FindEnglish()
-        {
-            ILocalesProvider provider = LocalizationSettings.AvailableLocales;
-            if (provider == null) return null;
-            IList<Locale> locales = provider.Locales;
-            if (locales == null) return null;
-            for (int i = 0; i < locales.Count; i++)
-            {
-                Locale locale = locales[i];
-                if (locale == null) continue;
-                if (string.Equals(locale.Identifier.Code, "en", StringComparison.OrdinalIgnoreCase)) return locale;
-            }
-            return null;
-        }
     }
 }

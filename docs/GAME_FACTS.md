@@ -39,7 +39,7 @@
 - 地点常量还有 `vanilla`，但游戏只注册了上述三个地点。其他 MOD 地点、未知 id、旅行过渡（`Current == null`）、读取异常、菜单/未载入：**零可达根**，不清空为默认店内，不推断 fallback。
 - 打烊时 `front`、两台自动售货设施不可达。外出时店内 `inv` 等不可达；三处外出地点均可用 `ground/pocket1/pocket2/backpack_slot/backpack`，发明家另有 `back/front/counter`。
 - `store_closed` 的列表虽含 `backpack`，但店内没有 `backpack_slot`，所以装备背包在店内解析为空；这是当前实现组合后的实际结果。全局找背包用 `:root #BACKPACK_TAG`。
-- 根配置来自 `mod/config/scenes.json`（`match.location` 可为字符串或数组，可选 `storePhase` 过滤）；别名来自 `mod/config/aliases/aliases.properties` 及加载器支持的语言叠加文件。当前随附别名基表含中文：`inv=随身/仓库/物品栏`、`back=后台/后仓`、`front=前台`、`counter=柜台`、`doc=单据`、`showcase=展示柜`、`hidden=暗格`、`trashbin=垃圾桶`、`vending_machine=自动售货机`、`vending_fountain=自动售水机`、`cassette_player=磁带机`、`faucet=水龙头`、`drain=下水道/排水口`、`ground=地面`、`pocket1=口袋1`、`pocket2=口袋2`、`backpack=背包`、`default=默认`。没有 `root.backpack_slot` 中文别名，也没有单独的 afterhours 场景/根。
+- 根配置来自 `mod/config/scenes.json`（`match.location` 可为字符串或数组，可选 `storePhase` 过滤）；根和事件别名由 `mod/config/i18n/index.json` 登记，分别来自 `script/root` 与 `script/event` 域。全局入口兼容中文别名，脚本按声明语言绑定。当前随附别名基表含中文：`inv=随身/仓库/物品栏`、`back=后台/后仓`、`front=前台`、`counter=柜台`、`doc=单据`、`showcase=展示柜`、`hidden=暗格`、`trashbin=垃圾桶`、`vending_machine=自动售货机`、`vending_fountain=自动售水机`、`cassette_player=磁带机`、`faucet=水龙头`、`drain=下水道/排水口`、`ground=地面`、`pocket1=口袋1`、`pocket2=口袋2`、`backpack=背包`、`default=默认`。没有 `root.backpack_slot` 中文别名，也没有单独的 afterhours 场景/根。
 
 ## 3. 根名对应的游戏对象
 

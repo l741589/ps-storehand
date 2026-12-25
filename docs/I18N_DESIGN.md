@@ -1,6 +1,6 @@
 # Storehand 翻译资源化与统一 Catalog 设计
 
-2026-12-25 · 提案，尚未实施 · 对应 [ROADMAP-03](TODO.md) 第二项。迁移依据见[现状盘点](I18N_INVENTORY.md)，当前脚本规则仍以 [FIELDS_AND_I18N](FIELDS_AND_I18N.md) 为准。
+2026-12-25 · 实施中，验收进度见 [TESTING](TESTING.md) · 对应 [ROADMAP-03](TODO.md) 第二项。迁移依据见[现状盘点](I18N_INVENTORY.md)，当前脚本规则仍以 [FIELDS_AND_I18N](FIELDS_AND_I18N.md) 为准。
 
 ## 1. 决策与验收边界
 

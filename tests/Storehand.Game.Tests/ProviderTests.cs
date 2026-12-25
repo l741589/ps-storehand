@@ -92,12 +92,12 @@ namespace Storehand.Game
             Check("Items09", options.Count > 0 && options.All(o => Match(o)(sample)), "menu round trip");
             bool Localized(string catalog, string id, string label) =>
                 lang.Display(catalog, id) == label && lang.Resolve(catalog, label) == id;
-            Check("Items20", Localized("plant/trait", "unappetizing", "难以下咽")
-                && Localized("fish/species", "FISH_GUTTER_TILAPIA", "阴沟罗非鱼")
-                && Localized("item", "fillerweed_seed", "填料草种子")
-                && Localized("item", "fillerweed", "填料草")
-                && Localized("animal/species", "ANIMAL_RAT", "老鼠")
-                && Localized("item/manufacturer", "republic_navy", "共和国海军"), "localized values");
+            Check("Items20", Localized("enums/plant/trait", "unappetizing", "难以下咽")
+                && Localized("enums/fish/species", "FISH_GUTTER_TILAPIA", "阴沟罗非鱼")
+                && Localized("items/name", "fillerweed_seed", "填料草种子")
+                && Localized("items/name", "fillerweed", "填料草")
+                && Localized("enums/animal/species", "ANIMAL_RAT", "老鼠")
+                && Localized("items/manufacturer", "republic_navy", "共和国海军"), "localized values");
             bool MenuMatches(GameItem source, string prefix, int count, bool raw)
             {
                 var choices = Menu.ScriptMenuWindow.DomainOptions(source, registry, lang, raw)
@@ -109,18 +109,13 @@ namespace Storehand.Game
                 && MenuMatches(items.First(metal), raw ? "recipe:ingredients" : "recipe:配方材料", 3, raw)), "map menu round trip");
             var zh = LocalizationSettings.AvailableLocales.Locales.First(l => ScriptTranslations.Code(l) == "zh");
             var duplicates = new List<string>();
-            foreach (string resource in registry.Providers.Select(p => p.ProviderId + ".fields")
-                .Concat(registry.Catalogs.Keys.Select(k => k.Replace('/', '.'))).Distinct())
+            foreach (string resource in registry.Providers.Select(p => p.FieldCatalog).Where(ScriptTranslations.Resources.Contains)
+                .Concat(registry.Catalogs.Keys).Distinct())
             {
-                Dictionary<string, string> ReadLabels(string suffix)
-                {
-                    string path = "config/i18n/" + resource + suffix + ".properties";
-                    return TranslationIndex.Properties(path, ModHelper.ModFileExists("storehand", path)
-                        ? ModHelper.ReadModFileText("storehand", path) : null, message => throw new Exception(message));
-                }
-                var direct = ReadLabels(".zh");
+                var domain = ScriptTranslations.Resources.Require(resource);
+                var direct = domain.Read("zh.properties");
                 if (direct.Count == 0) continue;
-                var native = TranslationIndex.MergeLabels(new Dictionary<string, string>(), ReadLabels(".keys"),
+                var native = TranslationIndex.MergeLabels(new Dictionary<string, string>(), domain.Read("keys.properties"),
                     (table, key) => LocalizationSettings.StringDatabase.GetTable(table, zh)?.GetEntry(key)?.LocalizedValue);
                 foreach (var pair in direct)
                     if (native.TryGetValue(pair.Key, out var nativeLabel) && nativeLabel == pair.Value)

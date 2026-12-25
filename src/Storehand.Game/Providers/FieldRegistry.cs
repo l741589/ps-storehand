@@ -59,7 +59,7 @@ namespace Storehand.Providers
         {
             var supports = provider.Supports;
             return new BoundMember(member.Kind, (target, context) =>
-                supports(target, context) ? member.Read(target, context) : null);
+                supports(target, context) ? member.Read(target, context) : null, member.ValueCatalog);
         }
 
         internal IEnumerable<Provider> Kinds => kinds.Values;
@@ -74,7 +74,11 @@ namespace Storehand.Providers
         {
             CheckId(providerId);
             CheckId(id);
-            string name = providerId + "/" + id;
+            RegisterCatalog((providerId == "item" ? "items" : "enums/" + providerId) + "/" + id, keys);
+        }
+
+        public void RegisterCatalog(string name, IEnumerable<string> keys)
+        {
             var ids = keys.ToArray();
             if (ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct().Count() != ids.Length || BuiltinCatalog(name))
                 throw new System.ArgumentException("Invalid or duplicate catalog: " + name);
@@ -82,8 +86,8 @@ namespace Storehand.Providers
         }
 
         private static bool BuiltinCatalog(string name) =>
-            name == "item" || name == "item/type" || name == "item/tag" ||
-            name == "item/feature" || name == "item/contrabandLevel";
+            name == "items/name" || name == "items/type" || name == "items/tag" ||
+            name == "items/feature" || name == "items/contrabandLevel";
 
         private static void CheckId(string id)
         {
@@ -114,7 +118,7 @@ namespace Storehand.Providers
                 if (d.ValueCatalog != null && !(kind is IMembership) && d.Kind != FieldKind.Int && d.Kind != FieldKind.String)
                     throw new System.ArgumentException("Invalid catalog type " + d.Kind);
                 if (d.ValueCatalog != null && !BuiltinCatalog(d.ValueCatalog) && !catalogs.ContainsKey(d.ValueCatalog))
-                    throw new System.ArgumentException("Register catalog first: " + d.ValueCatalog);
+                    Storehand.Scripts.ScriptTranslations.Resources.Require(d.ValueCatalog);
                 if (d.Key.Contains(":") || !unique.Add(d.Key) || Has(provider.Kind, providerId + ":" + d.Key))
                     throw new System.ArgumentException("Duplicate field " + d.Key);
                 var reader = d.Reader;

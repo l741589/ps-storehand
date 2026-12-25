@@ -13,11 +13,14 @@ namespace Storehand.Providers
         private sealed class JsonItemProvider : ItemGroupProvider
         {
             public override string ProviderId { get; }
+            private readonly string catalog;
+            public override string FieldCatalog => catalog ?? base.FieldCatalog;
             protected override string[] SupportedTags { get; }
             public override IReadOnlyList<FieldDefinition> Fields { get; }
 
-            public JsonItemProvider(string id, string[] tags, FieldDefinition[] fields)
+            public JsonItemProvider(string id, string[] tags, FieldDefinition[] fields, string fieldCatalog)
             {
+                catalog = fieldCatalog;
                 ProviderId = id;
                 SupportedTags = tags;
                 Fields = DefineFields(fields);
@@ -61,13 +64,14 @@ namespace Storehand.Providers
                     foreach (var entry in Definitions("types")) RegisterType(registry, types, entry);
                 foreach (var entry in Definitions("providers"))
                 {
-                    var group = ObjectOf(entry, "id supports fields");
+                    var group = ObjectOf(entry, "id supports fields fieldCatalog");
                     var id = Id(Text(group["id"]));
                     if (new[] { "tag", "feature", "type", "event" }.Contains(id))
                         throw new ArgumentException(id);
                     var tags = group["supports"] == null ? null : Strings(group["supports"]);
                     var fields = ObjectOf(group["fields"]).Properties().Select(p => Field(p, types)).ToArray();
-                    registry.Register(new JsonItemProvider(id, tags, fields));
+                    registry.Register(new JsonItemProvider(id, tags, fields,
+                        group["fieldCatalog"] == null ? null : Text(group["fieldCatalog"])));
                 }
             }
             catch (Exception ex) { throw new ArgumentException("config/" + location + ": " + ex.Message, ex); }
@@ -75,23 +79,31 @@ namespace Storehand.Providers
 
         private static void RegisterType(FieldRegistry registry, Dictionary<string, JObject> types, JToken entry)
         {
-            var spec = ObjectOf(entry, "id default members");
+            var spec = ObjectOf(entry, "id default members keyCatalog");
             string id = Id(Text(spec["id"]));
             if (id == "enabled" || id == "double") throw new ArgumentException(id);
             var members = ObjectOf(spec["members"]);
+            var values = new Dictionary<string, string>();
             var scalars = new Dictionary<string, Provider>();
             foreach (var member in members.Properties())
             {
-                var slot = ObjectOf(member.Value, "kind tag");
+                var slot = ObjectOf(member.Value, "kind tag valueCatalog");
                 var kind = Text(slot["kind"]);
+                if (slot["valueCatalog"] != null)
+                {
+                    if (ResultKind(kind) != FieldKind.String && ResultKind(kind) != FieldKind.Int)
+                        throw new ArgumentException("Invalid member catalog type " + kind);
+                    values.Add(member.Name, Text(slot["valueCatalog"]));
+                }
                 Scalar(kind, "_"); // Validate even unused definitions.
                 if (slot["tag"] != null) Expand(Tag(slot["tag"]), _ => "_");
                 scalars.Add(Id(member.Name), registry.Kind(ResultKind(kind)));
             }
             var provider = CompositeProvider.Create(id, scalars,
-                spec["default"] == null ? null : Text(spec["default"]));
+                spec["default"] == null ? null : Text(spec["default"]),
+                spec["keyCatalog"] == null ? null : Text(spec["keyCatalog"]), values);
             registry.RegisterKind(provider);
-            registry.RegisterCatalog(id, "members", provider.Members);
+            if (spec["keyCatalog"] == null) registry.RegisterCatalog(provider.KeyCatalog, provider.Members);
             types.Add(id, members);
         }
 
@@ -137,7 +149,7 @@ namespace Storehand.Providers
                 var obj = ObjectOf(prop.Value);
                 string kind = Text(obj["kind"]);
                 bool composite = types.TryGetValue(kind, out var members);
-                ObjectOf(obj, "kind sortable translate labelTable labelKey valueCatalog " +
+                ObjectOf(obj, "kind sortable valueCatalog " +
                     (composite ? "args tags" : kind == "percent" ? "amount total" : kind == "set" ? "source tags" : "tag"));
                 string Optional(string name) => obj[name] == null ? null : Text(obj[name]);
                 bool? Flag(string name)
@@ -163,8 +175,7 @@ namespace Storehand.Providers
                 }
                 var result = ResultKind(kind);
                 return new FieldDefinition(key, result, Flag("sortable"), Optional("valueCatalog"),
-                    Flag("translate") ?? true, Optional("labelTable"), Optional("labelKey"),
-                    (v, _) => read((GameItem)v.Receiver));
+                    read: (v, _) => read((GameItem)v.Receiver));
             }
             catch (Exception ex) { throw new ArgumentException(prop.Path + ": " + ex.Message, ex); }
         }

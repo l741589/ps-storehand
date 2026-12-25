@@ -9,7 +9,7 @@ namespace Storehand.Providers
         protected override string[] SupportedTags { get; } = new[] { "FISH_ITEM_TAG", "FISH_ROE_TAG", "FISH_FRY_TAG" };
 
         public override IReadOnlyList<FieldDefinition> Fields { get; } = DefineFields(
-            Read("stage", FieldKind.String, ReadStage, "fish/stage"),
+            Read("stage", FieldKind.String, ReadStage, "enums/fish/stage"),
             Read("weight", FieldKind.Int, ReadWeight));
 
         private static FieldValue? ReadStage(GameItem item)

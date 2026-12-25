@@ -33,7 +33,7 @@ namespace Storehand.Scripts
                 block.Language = language;
                 foreach (var evt in block.Trigger.Events)
                     if (evt.KeyText == null && !compiler.Events.TryResolve(evt.Name, out _, out _, false))
-                        evt.Name = language.Resolve("alias/event", evt.Name);
+                        evt.Name = language.Resolve("script/event", evt.Name);
                 Condition(block.When, true);
                 Statements(block.Statements);
             }
@@ -70,7 +70,7 @@ namespace Storehand.Scripts
             foreach (var a in addresses)
             {
                 Path(a.Name);
-                a.Pane = language.Resolve("pane", a.Pane);
+                a.Pane = language.Resolve("script/pane", a.Pane);
                 Condition(a.With);
                 Selection(a.Has?.What, false);
             }
@@ -87,10 +87,10 @@ namespace Storehand.Scripts
             for (var n = head; n != null; n = n.Next)
             {
                 n.LanguageBound = true;
-                n.Pane = language.Resolve("pane", n.Pane);
+                n.Pane = language.Resolve("script/pane", n.Pane);
                 if (roots && n == head && n.Link == Relation.Inherit && n.Kind == NameKind.Bare &&
                     !RootNames.TryResolve(n.Text, out _, false))
-                    n.Text = language.Resolve("alias/root", n.Text);
+                    n.Text = language.Resolve("script/root", n.Text);
                 Condition(n.Filter);
                 Path(n.BeforePane, false);
                 Selection(n.Has?.What, false);
@@ -190,9 +190,9 @@ namespace Storehand.Scripts
             if (path.IsEventField)
             {
                 if (membership) { InvalidQuery(path); return; }
-                path.Name = language.Resolve("eventField", path.Name);
+                path.Name = language.Resolve("providers/event/fields", path.Name);
                 if (path.Name != "location") return;
-                catalog = "location";
+                catalog = "script/location";
             }
             else
             {
@@ -250,7 +250,8 @@ namespace Storehand.Scripts
                         if (step == null) { InvalidQuery(path); return; }
                         path.Steps.Add(step);
                         kind = fields.Kind(step.Kind);
-                        catalog = null;
+                        catalog = step.ValueCatalog;
+                        numeric = step.Kind == FieldKind.Int;
                     }
                     if (kind is CompositeProvider composite)
                     {
@@ -258,6 +259,8 @@ namespace Storehand.Scripts
                         var scalar = composite.Get(composite.DefaultKey);
                         path.Steps.Add(scalar);
                         kind = fields.Kind(scalar.Kind);
+                        catalog = scalar.ValueCatalog;
+                        numeric = scalar.Kind == FieldKind.Int;
                     }
                     if (kind is IProjection projection)
                     {
@@ -267,7 +270,7 @@ namespace Storehand.Scripts
                         path.Projection = value => project(value, projectionKey);
                         return;
                     }
-                    if (kind.KeyCatalog != null || catalog == "item/type") { InvalidQuery(path); return; }
+                    if (kind.KeyCatalog != null || catalog == "items/type") { InvalidQuery(path); return; }
                 }
             }
             if (catalog == null) return;

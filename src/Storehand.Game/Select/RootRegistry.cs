@@ -14,17 +14,9 @@ namespace Storehand.Select
         internal static void Reload()
         {
             scenes = new JArray();
+            Storehand.Scripts.ScriptTranslations.ReloadGlobals();
             try
             {
-                const string path = "config/aliases/aliases";
-                string locale = ModHelper.GetCurrentLocale()?.Identifier.Code.Replace('-', '_');
-                var files = new List<string> { ModHelper.ReadModFileText("storehand", path + ".properties") };
-                if (!string.IsNullOrEmpty(locale))
-                {
-                    files.Add(ModHelper.ReadModFileText("storehand", path + "." + locale + ".properties"));
-                    files.Add(ModHelper.ReadModFileText("storehand", path + "." + locale + ".extra.properties"));
-                }
-                AliasConfig.Load(files, message => ShLog.Warn(message));
                 var config = JObject.Parse(ModHelper.ReadModFileText("storehand", "config/scenes.json"));
                 scenes = config["scenes"] as JArray ?? new JArray();
             }

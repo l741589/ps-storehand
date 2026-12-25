@@ -52,6 +52,7 @@ namespace Storehand.Core.Fields
         public abstract string Kind { get; }
         public virtual string ProviderId => Kind;
         public virtual IReadOnlyList<FieldDefinition> Fields => Array.Empty<FieldDefinition>();
+        public virtual string FieldCatalog => "providers/" + ProviderId + "/fields";
         public virtual string KeyCatalog => null;
         public bool Sortable => this is IOrdered;
 
@@ -165,10 +166,12 @@ namespace Storehand.Core.Fields
     public sealed class BoundMember
     {
         public readonly string Kind;
+        public string ValueCatalog { get; }
         private readonly Func<FieldValue, FieldContext, FieldValue?> read;
 
-        public BoundMember(string kind, Func<FieldValue, FieldContext, FieldValue?> read)
+        public BoundMember(string kind, Func<FieldValue, FieldContext, FieldValue?> read, string valueCatalog = null)
         {
+            ValueCatalog = valueCatalog;
             Kind = kind;
             this.read = read;
         }

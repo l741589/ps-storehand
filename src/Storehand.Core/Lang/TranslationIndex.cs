@@ -7,7 +7,10 @@ namespace Storehand.Core.Lang
     public sealed class TranslationIndex
     {
         private readonly Dictionary<string, string> forward = new Dictionary<string, string>(StringComparer.Ordinal);
-        private readonly Dictionary<string, string> reverse = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<string>> reverse = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string[]> aliases = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        private static readonly string[] Empty = Array.Empty<string>();
+        public IEnumerable<string> Ids => forward.Keys;
         private readonly HashSet<string> warned = new HashSet<string>(StringComparer.Ordinal);
         private readonly Action<string> warn;
         private readonly string domain;
@@ -22,14 +25,27 @@ namespace Storehand.Core.Lang
         {
             if (string.IsNullOrEmpty(id) || forward.ContainsKey(id)) return;
             forward.Add(id, label);
-            AddAlias(id, label);
+            if (string.IsNullOrWhiteSpace(label)) return;
+            if (!reverse.TryGetValue(label, out var ids)) reverse.Add(label, ids = new List<string>());
+            if (ids.Count != 0 && warned.Add(label)) warn?.Invoke(domain + ": " + label + " => " + ids[0] + " / " + id);
+            ids.Add(id);
         }
 
         public void AddAlias(string id, string label)
         {
             if (string.IsNullOrWhiteSpace(label)) return;
-            if (!reverse.TryGetValue(label, out string first)) reverse.Add(label, id);
-            else if (warned.Add(label)) warn?.Invoke(domain + ": " + label + " => " + first + " (ignored " + id + ")");
+            if ((HasId(label) && id != label) ||
+                (reverse.TryGetValue(label, out var ids) && (ids.Count != 1 || ids[0] != id)) ||
+                (aliases.TryGetValue(label, out var prior) && prior[0] != id))
+                throw new ArgumentException(domain + ": conflicting alias " + label + " => " + id + " / " + Resolve(label));
+            aliases[label] = new[] { id };
+        }
+
+        public IReadOnlyList<string> Candidates(string text, bool alias)
+        {
+            if (alias) return aliases.TryGetValue(text, out var value) ? value : Empty;
+            if (reverse.TryGetValue(text, out var ids)) return ids;
+            return Empty;
         }
 
         public bool HasId(string id) => id != null && forward.ContainsKey(id);
@@ -38,7 +54,8 @@ namespace Storehand.Core.Lang
         public string Resolve(string text)
         {
             if (text == null || HasId(text)) return text;
-            return reverse.TryGetValue(text, out string id) ? id : null;
+            if (reverse.TryGetValue(text, out var ids)) return ids[0];
+            return aliases.TryGetValue(text, out var alias) ? alias[0] : null;
         }
 
         public static Dictionary<string, string> MergeLabels(Dictionary<string, string> labels,
@@ -76,6 +93,26 @@ namespace Storehand.Core.Lang
                 values.Add(key, label);
             }
             return values;
+        }
+
+        public static IEnumerable<string> SplitProperty(string text, bool list)
+        {
+            var buffer = new System.Text.StringBuilder();
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '\\')
+                {
+                    if (++i == text.Length || !"n\\,".Contains(text[i])) throw new ArgumentException("Invalid escape: " + text);
+                    buffer.Append(text[i] == 'n' ? '\n' : text[i]);
+                }
+                else if (list && text[i] == ',')
+                {
+                    yield return buffer.ToString().Trim();
+                    buffer.Clear();
+                }
+                else buffer.Append(text[i]);
+            }
+            yield return list ? buffer.ToString().Trim() : buffer.ToString();
         }
     }
 }

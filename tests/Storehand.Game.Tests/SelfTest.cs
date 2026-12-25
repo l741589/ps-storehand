@@ -67,6 +67,7 @@ namespace Storehand.Game
                 suites.Add(RunWriteComparison(requested == "diff-old"));
             if (all || requested == "s0") suites.Add(RunS0());
             if (all || requested == "i18n") suites.Add(RunLocalization());
+            if (requested.StartsWith("catalog-", StringComparison.Ordinal)) suites.Add(RunCatalogProbe(requested));
             if (all || requested == "provider" || requested == "i18n") suites.Add(RunProvider());
             if (all || requested == "selector" || requested == "i18n") suites.Add(RunSelector());
             if (all || requested == "mover") suites.Add(RunMover());
@@ -384,13 +385,13 @@ namespace Storehand.Game
                 if (byName) actual++;
                 same &= byId == byName;
             }
-            bool namesOk = selector.Language.Resolve("item/type", "麻醉品") == "NARCOTIC"
-                && selector.Language.Resolve("item/type", "烟酒类") == "SUBSTANCE"
-                && selector.Language.Resolve("item/type", "Medical") == "MEDICAL"
-                && selector.Language.Resolve("item/type", "医疗品") == "MEDICAL"
-                && selector.Language.Resolve("item/tag", "医疗品") == "MEDICAL"
-                && selector.Language.Resolve("item/tag", "赃物") == "STOLEN_TAG"
-                && selector.Language.Resolve("item/type", "赃物") == "赃物";
+            bool namesOk = selector.Language.Resolve("items/type", "麻醉品") == "NARCOTIC"
+                && selector.Language.Resolve("items/type", "烟酒类") == "SUBSTANCE"
+                && selector.Language.Resolve("items/type", "Medical") == "MEDICAL"
+                && selector.Language.Resolve("items/type", "医疗品") == "MEDICAL"
+                && selector.Language.Resolve("items/tag", "医疗品") == "MEDICAL"
+                && selector.Language.Resolve("items/tag", "赃物") == "STOLEN_TAG"
+                && selector.Language.Resolve("items/type", "赃物") == "赃物";
             Add(suite, same && namesOk
                 ? Ok("S-LOC", "@医疗品#赃物 与原始 ID 匹配一致，件数=" + actual)
                 : No("S-LOC", "名称解析=" + namesOk + " 中文=" + actual + " ID=" + expected));

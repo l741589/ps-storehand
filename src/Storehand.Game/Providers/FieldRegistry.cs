@@ -70,13 +70,6 @@ namespace Storehand.Providers
         private readonly Dictionary<string, string[]> catalogs = new Dictionary<string, string[]>();
         internal IReadOnlyDictionary<string, string[]> Catalogs => catalogs;
 
-        public void RegisterCatalog(string providerId, string id, IEnumerable<string> keys)
-        {
-            CheckId(providerId);
-            CheckId(id);
-            RegisterCatalog((providerId == "item" ? "items" : "enums/" + providerId) + "/" + id, keys);
-        }
-
         public void RegisterCatalog(string name, IEnumerable<string> keys)
         {
             var ids = keys.ToArray();

@@ -95,7 +95,7 @@
 | `item/contrabandLevel`、`location`、`pane` | 各自读取资源，location 引用 ClientName 和 UI，pane 的 power 为 - | pane 翻译与玩家命名分页的路径查找分开 |
 | `alias/root`、`alias/event` | 按命名空间只加反向索引 | 合并到 script/root、script/event，旧别名不自动升格为显示名 |
 
-[FieldRegistry](../src/Storehand.Game/Providers/FieldRegistry.cs) 只为 item、item/type、item/tag、item/feature 和 item/contrabandLevel 开内置值域例外。其余值域须先注册。名称可解析不等于可以用作任意字段值。参见 [DomainCatalogs](../src/Storehand.Game/Providers/DomainCatalogs.cs) 和 [注册顺序](../src/Storehand.Game/Providers/FieldRegistryFactory.cs)。
+[FieldRegistry](../src/Storehand.Game/Providers/FieldRegistry.cs) 只为 item、item/type、item/tag、item/feature 和 item/contrabandLevel 开内置值域例外。其余值域须先注册。名称可解析不等于可以用作任意字段值。旧版 DomainCatalogs 已移除。现行实现参见[自动注册](../src/Storehand.Game/Scripts/CatalogResources.cs) 和 [注册顺序](../src/Storehand.Game/Providers/FieldRegistryFactory.cs)。
 
 ## 3. 特殊处理与迁移风险
 

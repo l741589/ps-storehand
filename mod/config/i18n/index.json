@@ -20,17 +20,19 @@
   "displayFallback": [
     "en"
   ],
+  "enumDomains": [
+    "items/manufacturer"
+  ],
   "files": [
     "enums/animal.sex.keys.properties",
-    "enums/animal.species.keys.json",
     "enums/animal.species.keys.properties",
     "enums/animal.status.keys.properties",
-    "enums/fish.species.keys.json",
     "enums/fish.species.keys.properties",
     "enums/fish.stage.keys.properties",
     "enums/gunmod.slot.keys.properties",
     "enums/gunmod.slot.zh.properties",
     "enums/module.effect.keys.properties",
+    "enums/plant.trait.keys.json",
     "enums/plant.trait.keys.properties",
     "items/condition/CATEGORY_CHEMICAL_PURITY.keys.properties",
     "items/condition/CATEGORY_DENTED.keys.properties",
@@ -53,7 +55,6 @@
     "items/feature.keys.json",
     "items/feature.keys.properties",
     "items/featureCategory.keys.properties",
-    "items/manufacturer.keys.json",
     "items/manufacturer.keys.properties",
     "items/name.keys.json",
     "items/tag.en.properties",

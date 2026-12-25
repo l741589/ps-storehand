@@ -1,4 +1,6 @@
+using System.Linq;
 using Storehand.Providers;
+using Storehand.Scripts;
 
 namespace Storehand.Game
 {
@@ -20,7 +22,8 @@ namespace Storehand.Game
             var files = snapshot?.Files;
             try
             {
-                DomainCatalogs.Register(registry);
+                ScriptTranslations.Resources.RegisterEnums(registry.RegisterCatalog, source =>
+                    source == "plantTraits" ? PlantTraitRegistry.All.Select(t => t.id) : null);
                 // Registration order breaks ties between applicable bare names.
                 registry.Register(new FishProvider());
                 registry.Register(new WineProvider());

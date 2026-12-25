@@ -21,7 +21,7 @@
 - 字段的声明、类型与可翻译目录由 provider（或条件求值器直接实现）提供。脚本编译前由 `ScriptBinder` 通过 `FieldRegistry` 校验/绑定字段名、可翻译的值、根/事件别名、栏名等，再交给编译器校验比较符和排序能力。**绑定发生在编译前**，未知字段/不可排序键是加载期错误。`QueryTarget` 持有一个或多个 `FieldValue`，通过 Kind 选择接收者。`FieldContext` 只携带深度、事件和求值缓存。仅有库存的根也能读取库存字段。`tag` / `feature` 的成员查询通过 Kind 绑定成员。事件位置仍读取事件快照，查询深度来自 ItemFieldProvider。
 - 所有类型和字段使用同一基类 `Provider`，由 `Kind` 描述接收者，`ProviderId` 指定命名空间。`Provider<T>` 对引用对象做类型检查，每次读取先检查 `Supports`。静态字段通过 `Field` 创建强类型读取器，注册时直接索引 `FieldDefinition.Reader`。动态成员通过 `Get(key)` 绑定。注册、类型检查和翻译都使用同一份字段定义。字段名默认从 `providers/{ProviderId}/fields` 读取。Provider 可以覆盖 `FieldCatalog`。字段的 `ValueCatalog` 用于比较值，复合成员按绑定路径选择自己的值域。
 - 同一 ProviderId 可以在同一接收者 Kind 上注册多组字段。完整字段键必须唯一，跨命名空间裸名按注册顺序选择当前实例首个适用的 Provider。先匹配接收者和 Supports，选中后读值缺失或比较失败均不回退。同一命名空间内译名重名仍报 compile.ambiguous_field，改用原始键。
-- `RegisterCatalog(providerId, id, keys)` 注册值目录，物品使用 `items/id`，其他使用 `enums/providerId/id`。所有配置读取自 Storehand 的 `config/i18n/`，没有外部 MOD 加载入口。
+- `CatalogResources.RegisterEnums` 在领域 Provider 加载前按域名顺序调用 `RegisterCatalog(name, keys)`。所有配置读取自 Storehand 的 `config/i18n/`，没有外部 MOD 加载入口。
 - 基础字段由 4 个提供器注册，另有 21 个物品命名空间和 item 扩展。World 有 3 个字段，Item 有 20 个基础字段及原生成分字段，Inventory 有 3 个，游戏 1.0.1.5 的成分目录包含 41 项。`event.location` 由条件求值器直接处理。
 - 液体量和容量由 `ItemFieldProvider` 直接读取，中文译名在 `providers/item.fields.zh.properties`。只有带 `LIQUID_CONTAINER_TAG` 且状态可用的物品支持这两个字段。空液体容器可匹配 `liquid = 0`，普通物品不会匹配。缺少容量标签时 `capacity` 读取失败。
 - Kind 是字符串，`RegisterKind` 注册唯一的主 Provider，负责转换、比较及可选的 `IOrdered`、`IMembership`、`IProjection` 能力。`Register` 在已有 Kind 上扩展字段。点路径先绑定每段读取器，再按实例依次执行。主 Provider 可用 `CompileCompare` 预选比较谓词，返回 null 时由编译器选择通用比较逻辑。tag 和 feature 延迟到终点才展开候选值。
@@ -35,7 +35,7 @@
 
 ### 物品 Provider 的代码组织
 
-- [FieldRegistryFactory](../src/Storehand.Game/Providers/FieldRegistryFactory.cs) 按顺序注册基础字段、[值目录](../src/Storehand.Game/Providers/DomainCatalogs.cs)、领域计算和 JSON 字段。更改注册顺序可能改变重名字段的选择。
+- [FieldRegistryFactory](../src/Storehand.Game/Providers/FieldRegistryFactory.cs) 按顺序注册基础字段、[值目录](../src/Storehand.Game/Scripts/CatalogResources.cs)、领域计算和 JSON 字段。更改注册顺序可能改变重名字段的选择。
 - [JsonProviderFactory](../src/Storehand.Game/Providers/JsonProviderFactory.cs) 校验配置并创建 JsonItemProvider。它与 C# 领域类共用抽象基类 [ItemGroupProvider](../src/Storehand.Game/Providers/ItemGroupProvider.cs)。领域类分别声明 ProviderId、SupportedTags 和 Fields，按领域放在 `Providers/Domains/`。实现 Provider 的类名以 `Provider` 结尾，工厂类名以 `Factory` 结尾。
 - [LookupMapProvider](../src/Storehand.Core/Fields/LookupMapProvider.cs) 负责键目录、成员检查和动态读取。[TraitEntryProvider](../src/Storehand.Game/Providers/Domains/TraitEntryProvider.cs) 只处理等级，[IngredientEntryProvider](../src/Storehand.Game/Providers/Domains/IngredientEntryProvider.cs) 处理数量和计量单位。两类条目各自定义默认数值。
 
@@ -120,6 +120,22 @@
 本地化在加载时绑定。修改清单或资源后重新加载脚本。属性按首个等号分割，支持 `\n`、`\\` 和别名中的 `\,`。非法行、重复键和重复资源会中止加载。
 
 ## 4. 资源与证据边界
+
+### 枚举自动注册
+
+加载器只读 [index.json](../mod/config/i18n/index.json) 的 `files`。规范化后位于 `enums/` 下的域自动注册。其他路径需要在清单的 `enumDomains` 中列出，例如 `items/manufacturer`。同一域只登记一次。Provider 用 `valueCatalog` 引用完整域名。
+
+例如为现有字段添加健康状态枚举，在 `enums/animal.health.keys.properties` 中写入以下内容，将文件加入 `files`，再把字段的 `valueCatalog` 设为 `enums/animal/health`。示例使用原始 ID，不依赖游戏中存在特定翻译键。
+
+```properties
+healthy=-
+sick=-
+```
+
+- **静态枚举**默认以 `keys.properties` 左列为成员，按序数排序。右侧可改成 `表名:键`。无游戏表译名的成员也要保留，如 `gunmod.slot.keys.properties` 中的 `special=-`。中文直接译文仍可显示“特殊槽位”。只有译文不能创建成员。
+- **独立白名单**可在同域 `keys.json` 中声明 `ids`，译文和映射只能引用名单中的 ID。无需重复维护与映射完全相同的名单。
+- **动态枚举**由同域 `keys.json` 的 `idsFrom` 指定数据源。当前支持 `plantTraits`，按游戏 `PlantTraitRegistry.All` 顺序注册。映射和译文仅提供名称，缺译时保留游戏 ID。新增数据源需要游戏侧适配器。同一域不能同时指定 `ids` 和 `idsFrom`。
+- 未知数据源、空成员表、重复成员或重复登记会导致扩展 Provider 加载失败。修改后重新加载脚本并检查加载报告。新增枚举不会自动创建可读取的字段。
 
 ### 旧别名离线迁移
 

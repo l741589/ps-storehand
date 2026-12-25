@@ -92,6 +92,11 @@ namespace Storehand.Game
             Check("Items09", options.Count > 0 && options.All(o => Match(o)(sample)), "menu round trip");
             bool Localized(string catalog, string id, string label) =>
                 lang.Display(catalog, id) == label && lang.Resolve(catalog, label) == id;
+            Check("Enum01", registry.Catalogs.TryGetValue("enums/plant/trait", out var traits) &&
+                traits.SequenceEqual(PlantTraitRegistry.All.Select(t => t.id)) &&
+                registry.Catalogs.TryGetValue("enums/gunmod/slot", out var slots) &&
+                slots.Contains("special") && Localized("enums/gunmod/slot", "special", "特殊槽位"),
+                "runtime trait IDs and static slot registration");
             Check("Items20", Localized("enums/plant/trait", "unappetizing", "难以下咽")
                 && Localized("enums/fish/species", "FISH_GUTTER_TILAPIA", "阴沟罗非鱼")
                 && Localized("items/name", "fillerweed_seed", "填料草种子")

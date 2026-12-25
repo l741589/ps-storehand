@@ -26,6 +26,7 @@ namespace Storehand.Scripts
         private readonly Dictionary<string, string> locales = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         internal readonly string[] Fallback;
         internal readonly string[] Languages;
+        private readonly SortedSet<string> enumDomains = new SortedSet<string>(StringComparer.Ordinal);
         private static readonly JsonLoadSettings Strict = new JsonLoadSettings
             { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error };
 
@@ -71,6 +72,15 @@ namespace Storehand.Scripts
                 if (!domains.TryGetValue(id, out var d)) domains.Add(id, d = new Domain());
                 d.Paths.Add(suffix, file);
             }
+            foreach (var path in domains.Keys.Select(Local))
+                if (path.StartsWith("enums/", StringComparison.Ordinal)) enumDomains.Add(path);
+            if (index["enumDomains"] != null)
+                foreach (var path in Strings("enumDomains"))
+                {
+                    Require(path);
+                    if (!enumDomains.Add(Local(Full(path))))
+                        throw new ArgumentException("index.json: duplicate enum domain " + path);
+                }
             foreach (var d in domains.Values)
             {
                 foreach (var p in d.Paths)
@@ -87,8 +97,11 @@ namespace Storehand.Scripts
                     d.Files.Add(p.Key, entries);
                     if (!p.Key.EndsWith(".alias.properties", StringComparison.Ordinal)) d.Ids.UnionWith(entries.Keys);
                 }
-                if (d.Rule["ids"] is JArray fixedIds)
+                if (d.Rule["ids"] != null)
                 {
+                    if (!(d.Rule["ids"] is JArray fixedIds) || fixedIds.Any(v =>
+                        v.Type != JTokenType.String || string.IsNullOrWhiteSpace((string)v)))
+                        throw new ArgumentException("Invalid IDs in " + d.Paths["keys.json"]);
                     var ids = fixedIds.Values<string>().ToArray();
                     if (ids.Distinct().Count() != ids.Length || d.Ids.Except(ids).Any())
                         throw new ArgumentException("Invalid IDs in " + d.Paths["keys.json"]);
@@ -104,6 +117,44 @@ namespace Storehand.Scripts
             return locales.TryGetValue(language, out var basic) ? basic : language.ToLowerInvariant();
         }
         internal bool Contains(string path) => domains.ContainsKey(Full(path));
+
+        internal void RegisterEnums(Action<string, IEnumerable<string>> register,
+            Func<string, IEnumerable<string>> runtimeIds)
+        {
+            foreach (var path in enumDomains)
+            {
+                var domain = Require(path);
+                var source = domain.Rule["idsFrom"];
+                IEnumerable<string> ids;
+                if (source == null)
+                    ids = domain.Rule["ids"] == null ? KeyIds(path) : domain.Ids.OrderBy(k => k, StringComparer.Ordinal);
+                else
+                {
+                    if (source.Type != JTokenType.String || domain.Rule["ids"] != null)
+                        throw new ArgumentException(path + ": invalid idsFrom");
+                    ids = runtimeIds?.Invoke((string)source)
+                        ?? throw new ArgumentException(path + ": unknown or unavailable idsFrom " + source);
+                }
+
+                var members = ids.ToArray();
+                if (members.Length == 0 || members.Any(id => string.IsNullOrWhiteSpace(id) || id != id.Trim()) ||
+                    members.Distinct(StringComparer.Ordinal).Count() != members.Length)
+                    throw new ArgumentException(path + ": invalid or duplicate enum IDs");
+                register(path, members);
+            }
+        }
+
+        // For enums owned by a key map, a translated label cannot introduce a new ID.
+        internal IEnumerable<string> KeyIds(string path)
+        {
+            var domain = Require(path);
+            if (!domain.Files.TryGetValue("keys.properties", out var keys) || keys.Count == 0)
+                throw new ArgumentException(path + ": missing or empty keys.properties");
+            foreach (var id in domain.Ids)
+                if (!keys.ContainsKey(id))
+                    throw new ArgumentException(path + ": undeclared ID " + id + " in translation");
+            return keys.Keys.OrderBy(k => k, StringComparer.Ordinal);
+        }
 
         internal Domain Require(string path) => domains.TryGetValue(Full(path), out var d)
             ? d : throw new ArgumentException("Missing catalog " + path);

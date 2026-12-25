@@ -47,6 +47,48 @@ internal static class Program
             .Select(x => Path.GetRelativePath(root, x).Replace('\\', '/')).Where(x => x != "index.json");
         Check(disk.OrderBy(x => x).SequenceEqual(listed.OrderBy(x => x)), "complete manifest: " + listed.Length);
         var resources = new CatalogResources(Read, null);
+        var registered = new Dictionary<string, IEnumerable<string>>();
+        resources.RegisterEnums(registered.Add, source =>
+            source == "plantTraits" ? new[] { "edible", "runtime_only" } : null);
+        Check(registered["enums/plant/trait"].SequenceEqual(
+            new[] { "edible", "runtime_only" }), "runtime IDs own plant traits independently of translations");
+        foreach (var (domain, count) in new[] {
+            ("enums/animal/species", 1), ("enums/fish/species", 6), ("items/manufacturer", 25),
+            ("enums/animal/status", 3), ("enums/animal/sex", 2), ("enums/fish/stage", 6),
+            ("enums/gunmod/slot", 6), ("enums/module/effect", 10) })
+        {
+            var ids = registered[domain].ToArray();
+            Check(ids.Length == count && ids.SequenceEqual(ids.OrderBy(x => x, StringComparer.Ordinal))
+                && !resources.Require(domain).Paths.ContainsKey("keys.json"), "key map owns " + domain);
+        }
+        var custom = new Dictionary<string, string> {
+            ["index.json"] = "{version:1,languages:['zh'],files:['enums/demo.health.keys.properties','providers/demo.fields.zh.properties']}",
+            ["enums/demo.health.keys.properties"] = "healthy=Mechanic:healthy\nsick=-",
+            ["providers/demo.fields.zh.properties"] = "health=健康"
+        };
+        var added = new Dictionary<string, IEnumerable<string>>();
+        new CatalogResources(p => custom[p], null).RegisterEnums(added.Add, null);
+        Check(added.Count == 1 && added["enums/demo/health"].SequenceEqual(new[] { "healthy", "sick" }),
+            "new enum registers from manifest without registering field labels");
+        custom["index.json"] = "{version:1,languages:['zh'],files:['enums/demo.health.keys.properties'],enumDomains:['enums/demo/health']}";
+        Reject(() => new CatalogResources(p => custom[p], null), "duplicate enum domain");
+        custom["index.json"] = custom["index.json"].Replace("enums/demo/health", "missing");
+        Reject(() => new CatalogResources(p => custom[p], null), "Missing catalog");
+        void Dynamic(string rule, params string[] ids) => new CatalogResources(p => p == "index.json"
+            ? "{version:1,languages:['zh'],files:['enums/demo.keys.json']}" : rule, null)
+            .RegisterEnums((_, values) => { }, name => name == "runtime" ? ids : null);
+        Reject(() => Dynamic("{idsFrom:'missing'}"), "unknown or unavailable");
+        Reject(() => Dynamic("{idsFrom:'runtime',ids:['x']}"), "invalid idsFrom");
+        Reject(() => Dynamic("{idsFrom:'runtime'}", "x", "x"), "duplicate enum IDs");
+        Reject(() => Dynamic("{idsFrom:'runtime'}", " "), "invalid or duplicate");
+        Reject(() => Dynamic("{ids:[1]}"), "Invalid IDs");
+        CatalogResources EnumMap(string keys, string labels) => new CatalogResources(p =>
+            p == "index.json" ? "{version:1,languages:['zh'],files:['a.keys.properties','a.zh.properties']}" :
+            p == "a.keys.properties" ? keys : labels, null);
+        Check(EnumMap("B=-\nA=Item:name", "A=名称").KeyIds("a").SequenceEqual(new[] { "A", "B" }),
+            "untranslated enum ID survives without a label");
+        Reject(() => EnumMap("A=-", "B=误写").KeyIds("a"), "undeclared ID B");
+        Reject(() => EnumMap("", "A=名称").KeyIds("a"), "missing or empty keys.properties");
         Check(new[] { "pt-BR", "PT_br", "ptBR" }.All(code => resources.Locale(code) == "ptBR")
             && resources.Locale("zh-CN") == "zh", "regional and canonical locales");
         CatalogResources Parse(string extra) => new CatalogResources(_ =>
@@ -62,7 +104,11 @@ internal static class Program
         };
         var table = new Dictionary<string, string> { ["type_TOOL"] = "工具", ["type_CONTRABAND"] = "违禁",
             ["item_rat_name"] = "老鼠", ["husbandry_sex_male"] = "雄性", ["alt"] = "公" };
+        foreach (var catalog in registered) business.Add(catalog.Key, catalog.Value);
         var zh = resources.Load("zh", _ => table, business);
+        Check(zh["enums/gunmod/slot"].Display["special"] == "特殊槽位" &&
+            resources.Load("en", _ => table, business)["enums/gunmod/slot"].Display["special"] == null,
+            "special slot keeps Chinese override and untranslated ID");
         var legacy = JObject.Parse(File.ReadAllText("tests/Storehand.Game.Tests/Legacy/catalog-750e1b0.json"));
         var inventory = File.ReadLines("docs/I18N_INVENTORY.md").Where(l =>
             l.StartsWith("| `i18n/") || l.StartsWith("| `aliases/")).Select(l => l.Split('`'))

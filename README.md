@@ -11,6 +11,8 @@
 
 ### 现有脚本升级提示
 
+- 支持 `if … then … elseif … else … end` 和 `exists/count/sum/avg/max/min`。普通比较右侧的裸词优先绑定字段，固定文本请加引号。新增分支关键字作为物品名时也请加引号。详见[条件分支和聚合](docs/SCRIPT_LANGUAGE.md#43-条件分支和聚合)。
+
 - 除 `put` 的暂存筛选外，物品操作数必须显式书写。将 `take from back` 改为 `take * from back`。每组路径可独立指定数量和排序，例如 `use 1 A on 1 max by age B`。
 
 - 字段限定名统一使用 ProviderId，例如 `world:day`、`item:value`、`inventory:free` 和 `part:水`。旧的 `storehand:字段` 不再识别。自定义译名需在 [i18n 清单](mod/config/i18n/index.json) 中登记。旧版 aliases 目录可用[离线迁移工具](docs/FIELDS_AND_I18N.md#旧别名离线迁移)转换，先保留原文件。
@@ -99,7 +101,7 @@ ps-storage-task/
 | [docs/DOC_CLEANUP_REPORT.md](docs/DOC_CLEANUP_REPORT.md) | 2026-12-20 文档整理：操作清单、哈希校验、旧文档与源码不一致项、第二轮决策/可行性评估与未决说明 | 想了解为何归档/重写、哪些旧说法已失效、哪些决定已关闭 |
 | [docs/TODO.md](docs/TODO.md) | 待补的验收场景与 ROADMAP | 接手后续工作时先看；不要把 TODO/提案当已实现 |
 | [脚本委托编译设计](docs/DELEGATE_COMPILER_DESIGN.md) | 从已绑定 AST 迁移到委托执行的设计、边界与验收 | 已实现，差分测试仅开发版启用 |
-| [聚合表达式与 if 设计](docs/AGGREGATE_AND_IF_DESIGN.md) | 聚合器注册、字段投影、集合枚举与分支文法 | 设计草案，尚未实现 |
+| [聚合表达式与 if 设计](docs/AGGREGATE_AND_IF_DESIGN.md) | 聚合器注册、字段投影、集合枚举与分支文法 | 编写聚合查询或扩展聚合器 |
 | [docs/归档/README.md](docs/归档/README.md) | 19 篇旧文档 + 3 张截图的只读索引与去向 | 仅追溯历史；不要当现状 |
 
 工具独立说明：[tools/Dump/README.md](tools/Dump/README.md)（反编译/IL 检索）、[tools/roottree/README.md](tools/roottree/README.md)（逐实例根树导出，在线需显式桥 URL）。工具参数以其 README 和脚本 `--help` 为准。
@@ -115,11 +117,15 @@ ps-storage-task/
 ### 常用命令（Core 测试、玩家/dev 只构建、dev 完整循环已于 2026-12-20 实测；直接部署玩家版前请按需自行确认游戏目录）
 
 ```powershell
-# Core 单元测试（不启动游戏，当前 97 项）
+# Core 单元测试（不启动游戏，当前 101 项）
 dotnet build tests\Storehand.Core.Tests\Storehand.Core.Tests.csproj -c Release
 dotnet tests\Storehand.Core.Tests\bin\Release\netcoreapp3.1\Storehand.Core.Tests.dll
 dotnet build tests\Storehand.Catalog.Tests -c Release
 dotnet tests\Storehand.Catalog.Tests\bin\Release\netcoreapp3.1\Storehand.Catalog.Tests.dll
+
+# 离线表达式和执行器测试（需要本机 GameManaged）
+dotnet build tests\Storehand.Expression.Tests -c Release
+dotnet tests\Storehand.Expression.Tests\bin\Release\netcoreapp3.1\Storehand.Expression.Tests.dll
 
 # 只构建、不部署：默认玩家版 / 开发版
 powershell -File tools\deploy.ps1 -NoDeploy

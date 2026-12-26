@@ -248,6 +248,7 @@ namespace Storehand.Core.Lang
 
     public abstract class Cond
     {
+        public AggregateCall Aggregate;
         public (string Receiver, string Key, Cond Test)[] Alternatives;
         public int Line;
         public int Column;
@@ -277,6 +278,8 @@ namespace Storehand.Core.Lang
         public FieldPath Path;
         public CompareOp Op;
         public ValueLiteral Value;
+        public AggregateCall RightAggregate;
+        public CondCompare RightField;
         public bool ImplicitTrue;
     }
 

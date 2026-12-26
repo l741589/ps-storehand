@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <GameSource>../../src/Storehand.Game</GameSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Storehand.Core/Storehand.Core.csproj" />
+    <Compile Include="$(GameSource)/**/*.cs" Exclude="$(GameSource)/bin/**;$(GameSource)/obj/**" />
+    <Reference Include="$(GameManaged)/Assembly-CSharp*.dll;$(GameManaged)/Unity*.dll;$(GameManaged)/0Harmony.dll;$(GameManaged)/Newtonsoft.Json.dll" />
+  </ItemGroup>
+</Project>

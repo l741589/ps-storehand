@@ -9,7 +9,7 @@ using Storehand.Providers;
 namespace Storehand.Scripts
 {
     // Bind before normal validation so translated paths receive the same checks as canonical paths.
-    internal sealed class ScriptBinder
+    internal sealed partial class ScriptBinder
     {
         private readonly FieldRegistry fields;
         private readonly ScriptTranslations translations;
@@ -23,18 +23,20 @@ namespace Storehand.Scripts
             translations = new ScriptTranslations(fields);
         }
 
-        public CompileResult Compile(string source, string path)
+        public CompileResult Compile(string source, string path, ScriptLanguage locale = null)
         {
             file = Parser.Parse(source, path);
             if (file.Blocks.Count == 0 || file.HasErrors) return compiler.Compile(file);
-            language = translations.For(file);
+            language = locale ?? translations.For(file);
             foreach (var block in file.Blocks)
             {
                 block.Language = language;
                 foreach (var evt in block.Trigger.Events)
                     if (evt.KeyText == null && !compiler.Events.TryResolve(evt.Name, out _, out _, false))
                         evt.Name = language.Resolve("script/event", evt.Name);
+                inTrigger = true;
                 Condition(block.When, true);
+                inTrigger = false;
                 Statements(block.Statements);
             }
             return compiler.Compile(file);
@@ -44,7 +46,15 @@ namespace Storehand.Scripts
         {
             foreach (var s in body)
             {
-                if (s is Take take) { Sort(take.ToOptions.Sort); Reference(take.Source); Addresses(take.To); }
+                if (s is IfStatement choice)
+                {
+                    foreach (var branch in choice.Branches)
+                    {
+                        Condition(branch.Test, true);
+                        Statements(branch.Body);
+                    }
+                }
+                else if (s is Take take) { Sort(take.ToOptions.Sort); Reference(take.Source); Addresses(take.To); }
                 else if (s is Put put) { Sort(put.Options.Sort); Sort(put.ToOptions.Sort); Selection(put.What); Condition(put.Where); Addresses(put.To); }
                 else if (s is Within within) { Sort(within.ScopeOptions.Sort); Addresses(within.Scope); Statements(within.Body); }
                 else if (s is UseOn use) { Reference(use.Source); Reference(use.Target); }
@@ -168,6 +178,7 @@ namespace Storehand.Scripts
                 Line = original.Line, Column = original.Column };
             path.Segments.AddRange(original.Segments);
             if (cond is CondCompare c) return new CondCompare { Path = path, Op = c.Op,
+                RightField = c.RightField, RightAggregate = c.RightAggregate,
                 Value = c.Value?.Copy(), ImplicitTrue = c.ImplicitTrue };
             if (cond is CondIn i) return new CondIn { Path = path, Mode = i.Mode,
                 Values = i.Values.Select(v => v.Copy()).ToArray() };
@@ -175,28 +186,59 @@ namespace Storehand.Scripts
             return new CondRegexp { Path = path, Pattern = ((CondRegexp)cond).Pattern };
         }
 
-        private void Condition(Cond cond, bool world = false)
+        private void Condition(Cond cond, bool world = false, string element = null, string elementCatalog = null)
+        {
+            BindCondition(cond, world, element, elementCatalog);
+            if (cond is CondCompare cmp && (cmp.RightField != null || cmp.RightAggregate != null)
+                && cmp.Alternatives == null && !file.HasErrors)
+                ValidateComparison(cmp);
+        }
+
+        private void BindCondition(Cond cond, bool world, string element, string elementCatalog)
         {
             if (cond == null) return;
-            if (cond is CondAnd andCond) { Condition(andCond.Left, world); Condition(andCond.Right, world); return; }
-            if (cond is CondOr orCond) { Condition(orCond.Left, world); Condition(orCond.Right, world); return; }
-            if (cond is CondNot notCond) { Condition(notCond.Inner, world); return; }
+            if (cond is CondAnd andCond) { Condition(andCond.Left, world, element, elementCatalog); Condition(andCond.Right, world, element, elementCatalog); return; }
+            if (cond is CondOr orCond) { Condition(orCond.Left, world, element, elementCatalog); Condition(orCond.Right, world, element, elementCatalog); return; }
+            if (cond is CondNot notCond) { Condition(notCond.Inner, world, element, elementCatalog); return; }
+            if (cond is CondCompare expression) BindOperands(expression, world, element, elementCatalog);
+            if (cond.Aggregate != null)
+            {
+                Aggregate(cond.Aggregate, world, element);
+                if (fields.Aggregates.Find(cond.Aggregate.Name)?.Ordered == true &&
+                    cond.Aggregate.Branches.Select(b => b.ValueCatalog).Distinct().Count() == 1 &&
+                    cond.Aggregate.Branches[0].ValueCatalog is string values)
+                    BindLiterals(cond, values, cond.Aggregate.ResultKinds?.All(k => k == FieldKind.Int) == true);
+                return;
+            }
             var path = (cond as CondCompare)?.Path ?? (cond as CondIn)?.Path ??
                 (cond as CondLike)?.Path ?? (cond as CondRegexp)?.Path;
             if (path == null) return;
             string catalog;
             bool numeric = false;
             bool membership = cond is CondIn set && set.Mode != Membership.In;
-            if (path.IsEventField)
+            if (element != null && path.Namespace == null && !path.IsEventField &&
+                Member(element, path.Name, elementCatalog) is BoundMember entry)
             {
-                if (membership) { InvalidQuery(path); return; }
+                path.BoundKind = element;
+                path.Steps.Clear();
+                path.Steps.Add(entry);
+                foreach (var segment in path.Segments)
+                {
+                    entry = fields.Bind(entry.Kind, segment);
+                    if (entry == null) { InvalidQuery(path); return; }
+                    path.Steps.Add(entry);
+                }
+                catalog = entry.ValueCatalog;
+            }
+            else if (path.IsEventField)
+            {
                 path.Name = language.Resolve("providers/event/fields", path.Name);
-                if (path.Name != "location") return;
+                if (membership || path.Name != "location") { InvalidQuery(path); return; }
                 catalog = "script/location";
             }
             else
             {
-                var key = ResolveKey(path.Name, path.Namespace, world, path.Line, path.Column, out var scope, out var alternatives);
+                var key = ResolveKey(path.Name, path.Namespace, world || element != null, path.Line, path.Column, out var scope, out var alternatives);
                 if (alternatives != null)
                 {
                     cond.Alternatives = alternatives.Select(a =>
@@ -208,7 +250,7 @@ namespace Storehand.Scripts
                     return;
                 }
                 if (key == null) return;
-                if (!fields.Has(scope, key))
+                if (scope == null || !fields.Has(scope, key))
                 {
                     file.Diagnostics.Add(Diagnostic.Error(file.Path, path.Line, path.Column, "compile.selector_field", path.Text));
                     return;
@@ -273,6 +315,11 @@ namespace Storehand.Scripts
                     if (kind.KeyCatalog != null || catalog == "items/type") { InvalidQuery(path); return; }
                 }
             }
+            BindLiterals(cond, catalog, numeric);
+        }
+
+        private void BindLiterals(Cond cond, string catalog, bool numeric)
+        {
             if (catalog == null) return;
             if (cond is CondCompare compare)
                 compare.Value = Literal(compare.Value, catalog, numeric);

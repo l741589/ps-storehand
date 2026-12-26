@@ -19,6 +19,12 @@ namespace Storehand.Core.Fields
         }
     }
 
+    public interface ISequenceProvider
+    {
+        string ElementKind { get; }
+        Func<FieldValue, IEnumerable<FieldValue>> Enumerate { get; }
+    }
+
     public interface IMembership
     {
         Func<FieldValue, string, bool> Has { get; }

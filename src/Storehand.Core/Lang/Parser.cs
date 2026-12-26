@@ -10,7 +10,7 @@ namespace Storehand.Core.Lang
     /// newlines or semicolons are required. A failed block is dropped and parsing resumes at
     /// the next trigger word, keeping do/end depth.
     /// </summary>
-    public sealed class Parser
+    public sealed partial class Parser
     {
         private readonly List<Token> _tokens;
         private readonly List<Diagnostic> _diagnostics;
@@ -207,6 +207,7 @@ namespace Storehand.Core.Lang
                 if (IsKeyword("put")) return ParsePut();
                 if (IsKeyword("forget")) return ParseForget();
                 if (IsKeyword("pour")) return ParsePour();
+                if (IsKeyword("if")) return ParseIf();
                 if (IsKeyword("within")) return ParseWithin();
                 if (IsKeyword("activate")) return ParseVerb(VerbKind.Activate);
                 if (IsKeyword("toggle")) return ParseVerb(VerbKind.Toggle);
@@ -646,13 +647,13 @@ namespace Storehand.Core.Lang
             return Relation.Deep;
         }
 
-        private NameSpec ParsePathNode(bool scope)
+        private NameSpec ParsePathNode(bool scope, bool project = false)
         {
             Relation link = ReadRelation();
-            NameSpec head = ParseSelItem(), node = head;
+            NameSpec head = ParseSelItem(project), node = head;
             if (head.Global && link != Relation.Inherit) throw Fail(Current, "parse.selector_required");
             head.Link = link;
-            while (CanStartSelectorItem())
+            while (CanStartSelectorItem() && !(project && Current.Kind == TokenKind.Dot))
             {
                 if (Current.Kind == TokenKind.Greater && Peek(1).Kind == TokenKind.Integer) break;
                 link = ReadRelation();
@@ -661,7 +662,7 @@ namespace Storehand.Core.Lang
                     head.Tail = link;
                     break;
                 }
-                node.Next = ParseSelItem();
+                node.Next = ParseSelItem(project);
                 node = node.Next;
                 if (node.Global) throw Fail(Current, "parse.selector_required");
                 node.Link = link == Relation.Inherit ? Relation.Deep : link;
@@ -669,13 +670,14 @@ namespace Storehand.Core.Lang
             return head;
         }
 
-        private NameSpec ParseSelItem()
+        private NameSpec ParseSelItem(bool project = false)
         {
             int begin = _position;
             var core = CanStartSelectorCore() ? ParseNameCore() : NameSpec.AnyName();
             var mods = new List<Modifier>();
             while (begin == _position || _tokens[_position-1].End == Current.Start)
             {
+                if (project && Current.Kind == TokenKind.Dot) break;
                 if (Current.Kind == TokenKind.Hash || Current.Kind == TokenKind.At || Current.Kind == TokenKind.Dot)
                     mods.Add(ParseModifier());
                 else if (Current.Kind == TokenKind.LBracket)
@@ -872,28 +874,38 @@ namespace Storehand.Core.Lang
                 throw Fail(Current, "parse.has_not_allowed");
             }
 
-            FieldPath path = ParsePath();
+            Token start = Current;
+            AggregateCall aggregate = IsCall() ? ParseAggregate() : null;
+            FieldPath path = aggregate == null ? ParsePath() : null;
             CompareOp op;
             if (TryCompareOp(Current, out op))
             {
                 Token opToken = Current;
                 Advance();
-                ValueLiteral value = ParseValue("parse.compare_value", opToken.Describe());
-                return new CondCompare { Path = path, Op = op, Value = value, Line = path.Line, Column = path.Column };
+                var cmp = new CondCompare { Path = path, Aggregate = aggregate, Op = op, Line = start.Line, Column = start.Column };
+                if (IsCall()) cmp.RightAggregate = ParseAggregate();
+                else if (Current.Kind == TokenKind.Dot || (Current.Kind == TokenKind.Identifier &&
+                    (Peek(1).Kind == TokenKind.Dot || Peek(1).Kind == TokenKind.Colon)))
+                    cmp.RightField = new CondCompare { Line = Current.Line, Column = Current.Column, Path = ParsePath() };
+                else cmp.Value = ParseValue("parse.compare_value", opToken.Describe());
+                return cmp;
             }
 
+            if (aggregate != null && !IsKeyword("like") && !IsKeyword("regexp") && !IsKeyword("in"))
+                return new CondCompare { Aggregate = aggregate, ImplicitTrue = true, Op = CompareOp.Equal,
+                    Value = ValueLiteral.BoolLiteral(true, start.Line, start.Column), Line = start.Line, Column = start.Column };
             if (IsKeyword("like"))
             {
                 Advance();
                 Token pattern = Expect(TokenKind.String, "parse.like_string");
-                return new CondLike { Path = path, Pattern = pattern.Text, Line = path.Line, Column = path.Column };
+                return new CondLike { Path = path, Aggregate = aggregate, Pattern = pattern.Text, Line = start.Line, Column = start.Column };
             }
 
             if (IsKeyword("regexp"))
             {
                 Advance();
                 Token pattern = Expect(TokenKind.String, "parse.regexp_string");
-                return new CondRegexp { Path = path, Pattern = pattern.Text, Line = path.Line, Column = path.Column };
+                return new CondRegexp { Path = path, Aggregate = aggregate, Pattern = pattern.Text, Line = start.Line, Column = start.Column };
             }
 
             if (IsKeyword("has") || IsKeyword("not") || IsKeyword("in"))
@@ -931,7 +943,7 @@ namespace Storehand.Core.Lang
                 }
                 if (values.Count == 0) throw Fail(Current, "parse.in_values_required");
                 Expect(TokenKind.RParen, "parse.in_close");
-                return new CondIn { Path = path, Mode = mode, Values = values.ToArray(), Line = path.Line, Column = path.Column };
+                return new CondIn { Path = path, Aggregate = aggregate, Mode = mode, Values = values.ToArray(), Line = start.Line, Column = start.Column };
             }
 
             return new CondCompare
@@ -947,6 +959,7 @@ namespace Storehand.Core.Lang
 
         private FieldPath ParsePath()
         {
+            if (Current.Kind == TokenKind.Dot) Advance();
             Token first = Current;
             if (first.Kind != TokenKind.Identifier)
             {
@@ -1119,13 +1132,13 @@ namespace Storehand.Core.Lang
 
         private static readonly string[] StatementWords =
         {
-            "take", "put", "forget", "pour", "within", "activate", "toggle", "unload", "pin", "use"
+            "if", "take", "put", "forget", "pour", "within", "activate", "toggle", "unload", "pin", "use"
         };
 
         private static readonly string[] ClauseWords =
         {
             "from", "to", "where", "with", "has", "cell", "overflow", "into",
-            "by", "per", "max", "min", "do", "end", "when", "and", "or", "not",
+            "by", "per", "max", "min", "do", "then", "elseif", "else", "end", "when", "and", "or", "not",
             "on", "off", "auto", "keep", "rot", "flip", "skip", "stop",
             "memory"
         };

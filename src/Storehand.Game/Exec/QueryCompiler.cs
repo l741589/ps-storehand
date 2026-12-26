@@ -20,7 +20,7 @@ namespace Storehand.Game
             public bool QuotedPane, DeepPane;
             public Relation Link, Tail;
             public PathStep Next, BeforePane;
-            public TargetPredicate Filter;
+            public RuntimePredicate Filter;
             public CellSpec? At, Cell;
             public bool EmptyOnly, FullOnly;
             public SelectionPlan Exclude;
@@ -45,7 +45,7 @@ namespace Storehand.Game
             public bool Memory, Machine, CellSpecified;
             public CellSpec Cell;
             public PathStep Name;
-            public TargetPredicate With;
+            public RuntimePredicate With;
         }
 
         private sealed class SourcePlan
@@ -54,7 +54,7 @@ namespace Storehand.Game
             public AddressGroup From;
             public Ranking Ranking;
             public SelectionPlan What;
-            public TargetPredicate Where;
+            public RuntimePredicate Where;
         }
 
         private static readonly AddressGroup MemorySource = new AddressGroup { Paths = new[] { new AddressPlan { Memory = true } } };

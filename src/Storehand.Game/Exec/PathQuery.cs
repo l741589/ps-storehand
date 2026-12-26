@@ -52,11 +52,11 @@ namespace Storehand.Game
         private static bool Occupies(GameItem item, CellSpec cell) =>
             item?.modifiedShape != null && item.modifiedShape.Intersects(cell.X, cell.Y);
 
-        private bool MatchesFilter(Hit hit, TargetPredicate cond, Context ctx)
+        private bool MatchesFilter(Hit hit, RuntimePredicate cond, Context ctx)
         {
             if (cond == null) return true;
             var inventory = hit.Spaces.Count == 1 ? hit.Spaces[0] : null;
-            return cond(QueryTarget.ForSelection(hit.Item, inventory, hit.Depth, ctx.Event, ctx.Totals));
+            return cond(QueryTarget.ForSelection(hit.Item, inventory, hit.Depth, ctx.Event, ctx.Totals), ctx, hit);
         }
 
         // Evaluate the filters on each side of :: against their respective targets.
@@ -201,7 +201,7 @@ namespace Storehand.Game
                 new List<Hit> { new Hit { Spaces = _selector.DefaultRoots() } };
         }
 
-        private List<GameItem> Collect(AddressGroup addresses, SelectionPlan what, TargetPredicate where, Context ctx)
+        private List<GameItem> Collect(AddressGroup addresses, SelectionPlan what, RuntimePredicate where, Context ctx)
         {
             var scope = Scope(ctx);
             if (addresses.Paths.Length > 0 && addresses.Paths[0].Memory)
@@ -216,7 +216,7 @@ namespace Storehand.Game
             return SelectItems(scope, what, where, ctx);
         }
 
-        private List<GameItem> SelectItems(List<Hit> scope, SelectionPlan what, TargetPredicate where, Context ctx)
+        private List<GameItem> SelectItems(List<Hit> scope, SelectionPlan what, RuntimePredicate where, Context ctx)
         {
             var result = new List<GameItem>();
             var seen = new HashSet<int>();

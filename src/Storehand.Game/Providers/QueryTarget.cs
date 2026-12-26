@@ -13,6 +13,7 @@ namespace Storehand.Providers
         private readonly FieldValue first, second;
         private readonly IReadOnlyList<FieldValue> extra;
         public readonly FieldContext Context;
+        internal string PrimaryKind => first.Kind;
         public GameEvent Event => Context.Event as GameEvent;
 
         public QueryTarget(FieldContext context, FieldValue first = default, FieldValue second = default,

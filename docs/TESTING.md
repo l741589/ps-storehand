@@ -1,5 +1,12 @@
 # 构建、测试与本次验证记录
 
+## 聚合表达式与 if（2026-12-26）
+
+- Core 101/101，Catalog 80/80。Catalog 按基因更新提交 `fa820ec` 校对了三个动物字段的现行译名，其余迁移基线仍逐项检查。
+- [离线表达式测试](../tests/Storehand.Expression.Tests/Program.cs) 53 项检查通过，另验证分支执行。按 README 的命令运行。测试工程链接游戏层源码，使用本机 Managed 程序集、独立字段注册表和内存数据，覆盖嵌套展开、动态右值、重名字段、空集与缺失、基因与百分比极值。无需启动 Unity。
+- 在 Probably Stolen 1.0.2.2 的 6 号测试档使用临时无额外权限测试构建运行 [AggregateSmoke](../tests/Storehand.Game.Tests/AggregateSmoke.cs)，7/7 通过。对照相对查询与 `:has`，检查分支暂存、物品与数值去重、字段读取、极值、集合过滤和不可达根。仅登记暂存，不搬动物品。常规开发版可用 `-Suite aggregate` 在有可拿取物品的店内测试档运行同一组用例。
+- 实测结束恢复运行时数据。重新启动前，存档、索引、Storehand 的 ModData 与 ModConfigs 共 164 个文件和备份哈希一致。部署玩家版并确认两份 DLL 与构建输出一致，启动后加载器报告 `running=True`、`caps=none`，13 个钩子均可用。本次未跑完整开发版 `all`。
+
 ## 基因比较与 `gene_number`（2026-12-26）
 
 - Core 97/97（新增 GeneRank01、GeneBoundary01、GenePercent01、GeneValue01），Catalog 80/80；玩家版与开发版构建均 0 警告、0 错误。

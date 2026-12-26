@@ -22,8 +22,10 @@ namespace Storehand.Game
             yield return new ConditionProvider();
         }
 
-        private abstract class MapProvider : Provider, IMembership
+        private abstract class MapProvider : Provider, IMembership, ISequenceProvider
         {
+            public string ElementKind => FieldKind.String;
+            public abstract Func<FieldValue, IEnumerable<FieldValue>> Enumerate { get; }
             public abstract Func<FieldValue, string, bool> Has { get; }
             public abstract override BoundMember Get(string key);
         }
@@ -49,6 +51,15 @@ namespace Storehand.Game
         {
             public override string Kind => FieldKind.TagMap;
             public override string KeyCatalog => "items/tag";
+            public override Func<FieldValue, IEnumerable<FieldValue>> Enumerate => Tags;
+            private static IEnumerable<FieldValue> Tags(FieldValue value)
+            {
+                var item = (GameItem)value.Receiver;
+                var state = item.modifiedState ?? item.state;
+                if (state?.dict == null) yield break;
+                foreach (var key in state.dict.Keys)
+                    if (Enabled(item, key)) yield return FieldValue.String(key);
+            }
 
             public override Func<FieldValue, string, bool> Has => (root, key) =>
                 Enabled((GameItem)root.Receiver, key);
@@ -66,6 +77,15 @@ namespace Storehand.Game
         {
             public override string Kind => FieldKind.FeatureMap;
             public override string KeyCatalog => "items/featureCategory";
+            public override Func<FieldValue, IEnumerable<FieldValue>> Enumerate => Categories;
+            private static IEnumerable<FieldValue> Categories(FieldValue value)
+            {
+                var item = (GameItem)value.Receiver;
+                if (item.itemFeatures == null) yield break;
+                var seen = new HashSet<string>();
+                foreach (var feature in item.itemFeatures)
+                    if (Visible(item, feature) && seen.Add(feature.category)) yield return FieldValue.String(feature.category);
+            }
 
             public override Func<FieldValue, string, bool> Has => HasFeature;
 

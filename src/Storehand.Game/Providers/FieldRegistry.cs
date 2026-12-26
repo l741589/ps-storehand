@@ -10,6 +10,7 @@ namespace Storehand.Providers
     /// </summary>
     public sealed class FieldRegistry
     {
+        internal readonly Game.AggregateRegistry Aggregates = new Game.AggregateRegistry();
         private readonly List<Provider> _providers = new List<Provider>();
 
         public IReadOnlyList<Provider> Providers

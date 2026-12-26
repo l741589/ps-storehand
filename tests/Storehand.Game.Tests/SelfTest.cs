@@ -58,6 +58,12 @@ namespace Storehand.Game
             bool all = string.IsNullOrEmpty(requested) || requested == "all";
 
             if (requested == "roots") suites.Add(RunRoots());
+            if (all || requested == "aggregate")
+            {
+                var suite = new SuiteResult { Name = "aggregate" };
+                AggregateSmoke.Run((id, ok, detail) => Add(suite, new Check { Id = id, Ok = ok, Detail = detail }));
+                suites.Add(suite);
+            }
             if (requested.StartsWith("rootmove:", StringComparison.Ordinal) &&
                 int.TryParse(requested.Substring(9), out int expected) && expected >= 0)
                 suites.Add(RunRootMove(expected));

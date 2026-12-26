@@ -78,7 +78,7 @@ namespace Storehand.Game
             return target => read(target) is FieldValue value && test(value);
         }
 
-        private Func<QueryTarget, FieldValue?> CompileReader(FieldPath path)
+        internal Func<QueryTarget, FieldValue?> CompileReader(FieldPath path)
         {
             if (path.IsEventField)
             {
@@ -139,7 +139,7 @@ namespace Storehand.Game
             return value => tests[value.Kind](value);
         }
 
-        private static Func<FieldValue, bool> CompileValue(Cond cond, Provider kind, bool negate)
+        internal static Func<FieldValue, bool> CompileValue(Cond cond, Provider kind, bool negate)
         {
             if (cond is CondCompare cmp)
             {
@@ -247,7 +247,7 @@ namespace Storehand.Game
         private static Func<FieldValue, bool> Ordered(Comparison<FieldValue> compare, Func<int, bool> test,
             FieldValue right) => value => test(compare(value, right));
 
-        private static bool TryNumber(string text, out Number value)
+        internal static bool TryNumber(string text, out Number value)
         {
             bool ok = ParseNumber(text, out bool integer, out long n, out double real);
             value = integer ? new Number(n) : new Number(real);

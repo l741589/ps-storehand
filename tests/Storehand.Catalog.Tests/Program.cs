@@ -144,8 +144,16 @@ internal static class Program
                     id = parts[1];
                 }
                 var current = TranslationIndex.Properties(target, Read(target), null);
+                // The gene update deliberately renamed these three labels after the migration snapshot.
+                string expected = pair.Value;
+                if (file == "i18n/animal.fields.zh.properties")
+                {
+                    if (id == "pregnancy_progress") expected = "怀孕期";
+                    if (id == "gestation_period") expected = "怀孕期长度";
+                    if (id == "fertility") expected = "繁殖力";
+                }
                 if (!current.TryGetValue(id, out string value) ||
-                    (value != pair.Value && value != "Mechanic:" + pair.Value))
+                    (value != expected && value != "Mechanic:" + expected))
                     throw new Exception(file + " / " + id + " -> " + target + " / " + value);
             }
         }

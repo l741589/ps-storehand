@@ -1,7 +1,7 @@
 # Storehand 脚本语言参考（统一选择器版）
 
-> **状态**：现行规则，2026-12-20 按面板与库存规则更新。
-> 适用于 Probably Stolen 1.0.1.5 上的 Storehand 开发版。旧语法只保留在
+> **状态**：现行规则，2026-12-26 增加聚合表达式和条件分支。
+> 聚合与分支在 Probably Stolen 1.0.2.2 实测。旧语法只保留在
 > [`归档/`](归档/README.md)，不要从归档文档复制脚本示例。
 >
 > 本文合并并取代归档中的 `SCRIPT_SPEC.md`、`SELECTOR_DESIGN.md` 两篇相互引用的文档。
@@ -11,10 +11,10 @@
 
 ## 1. 定位与最小脚本
 
-> [聚合表达式与 if 设计草案](AGGREGATE_AND_IF_DESIGN.md) 尚未实现。本文只描述当前可用语法。
+> 查询路径、集合展开和类型规则详见[聚合表达式与 if 分支](AGGREGATE_AND_IF_DESIGN.md)。
 
 用纯文本 `.pssh` 描述「在哪个游戏事件、满足什么条件时，把哪些物品从哪个空间搬到哪个空间」。
-没有变量、循环、`if`、函数；一个块 = 一个触发行 + 一串语句。块之间不递归触发。
+一个块包含触发行和语句，支持嵌套条件分支。没有变量、循环和用户定义函数。块之间不递归触发。
 
 ```sql
 -- 后台任意医疗箱中的绷带，送到前台任意应急包里的急救箱
@@ -57,7 +57,7 @@ block   = ("before" | "after" | "on") event {"," event} ["when" cond] "do" {stmt
 event   = "key" string | identifier ;
 ```
 
-`when` 只能出现在触发行，只接受世界作用域字段和事件字段，不接受路径、`has` 或容器查询。需要判断「有货才搬」直接写 `take`，零命中正常空跑。
+`when` 在进入块前求值，可用世界字段、事件字段和显式空间聚合。只有查询内部才有当前候选。`when` 期间没有暂存，嵌套查询也不能使用 `from memory`。
 
 ## 3. 根、路径与过滤
 
@@ -143,7 +143,8 @@ take 绷带 from 后台 >, 前台 医疗箱 to 背包   -- 一支表层，一支
 方括号为可选，花括号为重复，双引号内为字面符号。注释不是文法的一部分。
 
 ```ebnf
-stmt      = take | put | "forget" | within | pour | verb ;
+stmt      = take | put | "forget" | within | pour | verb | ifStmt ;
+ifStmt    = "if" cond "then" {stmt} {"elseif" cond "then" {stmt}} ["else" {stmt}] "end" ;
 take      = "take" source ["to" ("memory" | target) [overflow]] ;
 put       = "put" memorySelection "to" target [overflow] ;
 within    = "within" scope [filter] "do" {stmt} "end" ;
@@ -186,9 +187,10 @@ op         = "=" | "!=" | "<" | "<=" | ">" | ">=" ;
 cond       = andExpr {"or" andExpr} ;
 andExpr    = unary {("and" | ",") unary} ;
 unary      = "not" unary | "(" cond ")" | predicate ;
-predicate  = field [op value | ("like" | "regexp") STRING
-                   | "in" list | ["not"] "has" key
-                   | "has" ("any" | "all" | "none") "(" key {"," key} ")"] ;
+predicate  = subject [op (value | subject) | ("like" | "regexp") STRING | "in" list]
+           | ["."] field (["not"] "has" key | "has" ("any" | "all" | "none") "(" key {"," key} ")") ;
+subject    = ["."] field | aggregateCall ;
+aggregateCall = NAME "(" sequence ")" ;
 list       = "(" value {"," value} ")" ;
 field      = "event" "." NAME | [NAME ":"] NAME ["." key ["." NAME]] ;
 value      = ["-"] (INT | DECIMAL) | VOLUME | PERCENT | STRING | NAME | "true" | "false" ;
@@ -205,6 +207,38 @@ value      = ["-"] (INT | DECIMAL) | VOLUME | PERCENT | STRING | NAME | "true" |
 - `:cell` 写在**地址**尾部时按占格解释：作为来源终点读取该格占用物品，作为目标终点指定落位。地址中继续下钻时先定位该格占用者，再进入占用者内部：空格→空；单格普通物品→`take * from 箱:cell(1 2)` 得该物品、继续 `> *` 为空；格内是装有小袋的医疗箱→`> *` 得小袋，继续路径得袋内物品。分支不会回到外层另选其他格。**物品选择列表末尾的 `:cell` 不同**：`take 箱:cell(1 2)` 当前实现只把格坐标作为遍历后缀，仍选中所写的箱本身；取格内物品请写 `take * from 箱:cell(1 2)`。
 - 容器条件按对象实际能力判定，普通物品没有所需内部空间就不匹配（包括计数为零）。`take #BACKPACK_TAG:has(绷带)` 可选中有绷带的背包。
 
+### 4.3 条件分支和聚合
+
+```sql
+after close_store when exists(绷带 from 后台) do
+    if count(绷带 from 前台) = 0 then
+        take 3 绷带 from 后台
+    elseif count(绷带 from 前台) < 3 then
+        take 1 绷带 from 后台
+    else
+        forget
+    end
+    if exists(* from memory) then put to 前台 end
+end
+```
+
+每个 `if` 共用一个 `end`。只执行首个成立的分支，未命中时可省略 `else`。分支共享所在块的暂存和 `within` 范围。查询只读，每次读取当前状态。
+
+普通比较允许两侧使用字段和聚合结果。右侧裸标识符优先绑定为当前作用域中的字段，找不到定义才沿用字面量语义。写 `name = "value"` 固定为文本，写 `value > .base_value` 强制要求字段。命名空间可选，`.item:value` 和 `item:value` 等价。缺值不会触发回退。成员键、列表值和模式仍按原规则处理。
+
+| 序列示例 | 含义 |
+|---|---|
+| `sum(*[value > 0].value from 后台)` | 对筛选后的物品逐件求值并加总 |
+| `max(>> *.value) > .value` | 当前容器某件内容物的价值超过容器本身 |
+| `count(> 绷带)` | 只数直接子级 |
+| `count(feature)` | 等价于 `count(feature[])`，枚举可见特性类别 |
+| `exists(type[it = "FOOD"])` | 判断是否有匹配的类型成员 |
+| `sum(recipe:ingredients[in_uses].count)` | 只加总按使用次数计量的配方需求 |
+
+聚合参数中只用节点 `[条件]` 过滤，不接受 `where`、限量、排序或分组。集合展开 `[]` 每次展开一层，多个集合按顺序拼接。只在结果为单个集合时可省略末尾的 `[]`。物品并集按 UID 去重，分支投影后的数值保留重复项。完整的 `sequence` 文法见[路径规则](AGGREGATE_AND_IF_DESIGN.md#2-增量文法)。
+
+`exists`、`count`、`sum` 对空集分别返回 false、0、0。`avg`、`min`、`max` 对空集返回缺失。求和与平均要求数值能力，极值支持所有可排序字段，平局取首个有效值。场景根不可达按空集处理，普通物品没有内部空间时相对查询返回缺失。
+
 ## 5. 条件与字段
 
 动物基因、模组与枪械属性可以用点号访问成员。直接比较和排序取默认成员，例如 `gun:accuracy` 等价于读取 `gun:accuracy.value`，排序写 `max by gun:accuracy`。`animal:fertility has partner_a` 判断配偶基因 A 是否可读，缺少该成员时可用 `not has`。成员支持译名，例如 `module:效率.临时加成 > 0`。
@@ -216,11 +250,11 @@ value      = ["-"] (INT | DECIMAL) | VOLUME | PERCENT | STRING | NAME | "true" |
 
 | 作用域 | 内置字段 | 使用位置 |
 |---|---|---|
-| World | `day`、`cash`、`open` | `when`、选择器过滤、`where` 及排序均可访问 |
+| World | `day`、`cash`、`open` | `when`、`if`、选择器过滤、`where` 及排序均可访问 |
 | Item | `id`、`name`、`uid`、`value`、`base_value`、`size`、`depth`、`tag`、`type`、`feature`、`stolen`、`contraband`、`owned`、`is_container`、`is_machine`、`broken`、`powered`、`contraband_level` | `where` / `[]`；面板可读所属物品属性 |
 | Item 液体属性 | 液体容器的 `liquid`、`capacity` | `where` / `[]` |
 | Inventory | `free`、`locked`、`kind` | `[]` 或 `where` 中按能力解析；`kind` 值为 `grid`/`slot` |
-| Event | `event.location` | `when`；仅旅行/返回相关的四个原生钩子有值 |
+| Event | `event.location` | `when`、`if`；仅旅行/返回相关的四个原生钩子有值 |
 
 `category` 已移除，分类请用 `type`。`liquid`、`capacity` 仍只适用于液体容器。
 
@@ -262,7 +296,7 @@ where tag has all (A, B)
 where tag has none (A, B)
 ```
 
-`type`、`tag` 只能用上述 `has` 系列成员语法；`type = FOOD`、`tag = A`、旧的 `type in (...)`、`tag in (...)` 以及 `type.X` 属性路径都会被加载期拒绝。只有 `feature` 保留 `feature = 状态` 的简写比较。`type` 是去重的类型名集合；`tag` 是启用标签键集合；`feature` 是当前可见特性类别集合。原生添加 TYPE 通常也会启用同名 TAG，但二者分别查询。容器内含查询仍写 `:has(...)`，不要与字段成员 `has` 混淆。
+`type`、`tag` 可作为聚合数据源，直接判断成员仍使用上述 `has` 系列语法；`type = FOOD`、`tag = A`、旧的 `type in (...)`、`tag in (...)` 以及 `type.X` 属性路径都会被加载期拒绝。只有 `feature` 保留 `feature = 状态` 的简写比较。`type` 是去重的类型名集合；`tag` 是启用标签键集合；`feature` 是当前可见特性类别集合。原生添加 TYPE 通常也会启用同名 TAG，但二者分别查询。容器内含查询仍写 `:has(...)`，不要与字段成员 `has` 混淆。
 
 - `tag.X` 可按游戏存的整数、长整数、浮点、双精度、布尔、字符串比较；`tag.X.valueInt`、`tag.X.valueEnabled` 等显式属性直接读该记录字段。**标签记录不存在时所有显式/简写属性比较都为假（包括 `!=`），不补默认值**；记录存在但未启用时简写比较为假，显式属性（如 `valueEnabled=false`）仍可读。简写 `tag.X` 只扫描六个数据字段 `valueInt/valueLong/valueFloat/valueDouble/valueBool/valueString`，不含 `identifier`/`identifierName`/`valueEnabled`。标签同时有多个值时，简写比较是「任一有效值匹配」，`!=` 对整体等值取反，不对单个值取反；每个有效值按第 5 节规则比较。
 - `feature has 类别` 及 `feature.类别 = 状态`、`feature.类别.属性` 按可见特性查询；也可省略类别写 `feature = 状态`、`feature in (…)`、`feature like/regexp …`。**省略类别时只检查可见且符合 `IsEditableLabelFeature` 的可编辑特性**（普通标签打印机的候选，如价格标签类），不保证覆盖破旧等不可编辑类别；要查任意可见类别请显式写 `feature.类别…`。类别/状态可写内部 ID 或文件声明语言下的译名；可见特性的原生显示文本和状态原始标识也可直接匹配，不受文件语言限制。可用属性为 `identifier`、`display`、`modValue`、`modValueDisplay`、`customValue`、`compareValue`。禁用/隐藏状态不参与，Condition 按揭露前后取当前状态。`feature`、属性名固定不翻译，类别和状态值按文件语言绑定；名称含空格时加引号。

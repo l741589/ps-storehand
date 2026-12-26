@@ -12,6 +12,33 @@ namespace Storehand.Core.Tests
         {
             return new[]
             {
+                Case("Branch01", "分支边界与嵌套", "on test when exists(* from back) do " +
+                    "if cash > .world:day then if open then forget end elseif count(* from memory) = 0 then " +
+                    "take * else forget end forget end", (ctx, file) =>
+                {
+                    ctx.False(file.HasErrors, "可解析");
+                    var steps = file.Blocks[0].Statements;
+                    var choice = (IfStatement)steps[0];
+                    ctx.Equal(3, choice.Branches.Count, "三个分支");
+                    ctx.Equal("world:day", ((CondCompare)choice.Branches[0].Test).RightField.Path.Text, "强制字段");
+                    ctx.True(choice.Branches[0].Body[0] is IfStatement, "嵌套");
+                    ctx.Null(choice.Branches[2].Test, "else");
+                    ctx.Equal(2, steps.Count, "外层");
+                }),
+                Case("Sequence01", "层级过滤、字段路径与并集",
+                    "on test do take *[sum(groups[enabled].items[].value) > max(>> *.value, > *.value)] end",
+                    (ctx, file) =>
+                {
+                    ctx.False(file.HasErrors, "可解析");
+                    var cmp = (CondCompare)((Take)file.Blocks[0].Statements[0]).Source.What.Items[0].Filter;
+                    ctx.Equal(5, cmp.Aggregate.Branches[0].Steps.Count, "路径步数");
+                    ctx.True(cmp.RightAggregate.Relative, "相对路径");
+                    ctx.Equal(2, cmp.RightAggregate.Branches.Count, "并集");
+                }),
+                Case("Sequence02", "禁止聚合内 where", "on test when exists(* from back where value > 0) do end",
+                    (ctx, file) => ctx.True(file.HasErrors, "拒绝 where")),
+                Case("Branch02", "缺少 then", "on test do if open do forget end end",
+                    (ctx, file) => ctx.True(file.HasErrors, "拒绝 do")),
                 Case("Options01", "独立操作数和范围",
                     "on test do take 3 max by value A from 2 B, C > to 1 min by inventory:free D::* " +
                     "use 1 A on 2 max by age B pour 2 A into 3 B within 1 C do pin 2 * on end end", (ctx, file) =>

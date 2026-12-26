@@ -28,10 +28,14 @@ namespace Storehand.Game
             internal CompiledBlock Compile(Block block)
             {
                 var language = block.Language;
-                var when = Filter(block.When);
+                RuntimePredicate when;
                 ActionStep body;
                 bindingLanguage = language;
-                try { body = CompileSequence(block.Statements, block.Path); }
+                try
+                {
+                    when = Filter(block.When);
+                    body = CompileSequence(block.Statements, block.Path);
+                }
                 finally { bindingLanguage = null; }
                 var hooks = block.Hooks.Hooks.ToArray();
                 return new CompiledBlock
@@ -46,12 +50,12 @@ namespace Storehand.Game
                     var result = new RunResult();
                     selector.Language = language;
                     selector.RebuildRoots();
-                    if (hooks.Length == 0 || !selector.Active || (when != null && !when(QueryTarget.World(evt))))
+                    var context = new Context(runtime, evt);
+                    if (hooks.Length == 0 || !selector.Active || (when != null && !when(QueryTarget.World(evt), context, null)))
                     {
                         result.Skipped = true;
                         return result;
                     }
-                    var context = new Context(runtime, evt);
                     try { body(context, result); }
                     catch (Exception error)
                     {
@@ -111,6 +115,19 @@ namespace Storehand.Game
 
             private ActionStep CompileStatement(Statement statement, string path)
             {
+                if (statement is IfStatement choice)
+                {
+                    var branches = choice.Branches.Select(b => (Test: Filter(b.Test), Run: CompileSequence(b.Body, path))).ToArray();
+                    return (ctx, result) =>
+                    {
+                        foreach (var branch in branches)
+                        {
+                            if (branch.Test != null && !branch.Test(QueryTarget.World(ctx.Event), ctx, null)) continue;
+                            branch.Run(ctx, result);
+                            break;
+                        }
+                    };
+                }
                 if (statement is Take take)
                 {
                     var source = Source(take.Source);
@@ -200,9 +217,7 @@ namespace Storehand.Game
                     Catalog: SortReader(a.Receiver, a.Key).ValueCatalog ?? fields.Definition(a.Receiver, a.Key).ValueCatalog)).ToArray();
                 if (choices != null && choices.Any(c => c.Reader.Kind != reader.Kind))
                 {
-                    var conversions = choices.Select(c => c.Reader.Kind).Distinct()
-                        .ToDictionary(k => k, k => fields.Kind(k).AsNumber);
-                    compare = NumericComparison(conversions);
+                    compare = Ordering(choices.Select(c => c.Reader.Kind).Distinct().Select(fields.Kind).ToArray());
                 }
                 return BuildSort(language, key, kind, reader, choices,
                     reader.ValueCatalog ?? definition.ValueCatalog, sort.Descending, compare);
@@ -234,19 +249,22 @@ namespace Storehand.Game
                     }
                     if (selected == null || !ctx.TryResolve(source, out var receiver) ||
                         !(selected.Read(receiver, ctx.Context) is FieldValue value)) return null;
-                    if (language != null && value.Kind == FieldKind.String)
-                    {
-                        if ((key == "name" || key == "item:name") && !GeneralHelper.HasCustomName(item))
-                            value = FieldValue.String(language.Display("items/name", item.identifier));
-                        else if (labels != null)
-                            value = FieldValue.String(language.Display(labels, (string)value.Receiver));
-                    }
-                    return value;
+                    return SortValue(value, language, item, key, labels);
                 }
                 return new SortStep { Read = Read, Compare = descending ? (Comparison<FieldValue>)((x, y) => compare(y, x)) : compare };
             }
 
-            private TargetPredicate Filter(Cond cond) => cond == null ? null : conditions.Compile(cond);
+            private static FieldValue SortValue(FieldValue value, ScriptLanguage language, GameItem item, string key, string labels)
+            {
+                if (language == null || value.Kind != FieldKind.String) return value;
+                if ((key == "name" || key == "item:name") && item != null && !GeneralHelper.HasCustomName(item))
+                    return FieldValue.String(language.Display("items/name", item.identifier));
+                return labels == null ? value : FieldValue.String(language.Display(labels, (string)value.Receiver));
+            }
+
+            internal static Comparison<FieldValue> Ordering(Provider[] kinds) =>
+                kinds.Length == 1 ? ((IOrdered)kinds[0]).CompareSame :
+                    NumericComparison(kinds.ToDictionary(k => k.Kind, k => k.AsNumber));
 
             private SelectionPlan Selection(SelectorSpec spec) => spec == null ? null :
                 new SelectionPlan { Items = spec.Items.Select(Path).ToArray() };

@@ -98,6 +98,7 @@ namespace Storehand.Core.Lang
                 Block block = file.Blocks[i];
                 bool ok = true;
                 ok &= ExpandEvents(block, file.Disabled, diagnostics);
+                ok &= ValidateCond(block.When, null, diagnostics);
                 for (int s = 0; s < block.Statements.Count; s++)
                 {
                     ok &= ValidateStatement(block.Statements[s], file, diagnostics);
@@ -201,6 +202,16 @@ namespace Storehand.Core.Lang
 
         private bool ValidateStatement(Statement statement, ScriptFile file, List<Diagnostic> diagnostics)
         {
+            if (statement is IfStatement branch)
+            {
+                bool valid = true;
+                foreach (var arm in branch.Branches)
+                {
+                    valid &= ValidateCond(arm.Test, statement, diagnostics);
+                    foreach (var child in arm.Body) valid &= ValidateStatement(child, file, diagnostics);
+                }
+                return valid;
+            }
             var take = statement as Take;
             if (take != null)
             {
@@ -442,15 +453,34 @@ namespace Storehand.Core.Lang
             return ok;
         }
 
+        private bool ValidateAggregate(AggregateCall call, Statement statement, List<Diagnostic> diagnostics)
+        {
+            if (call == null) return true;
+            bool valid = ValidateAddrs(call.From, false, false, statement, diagnostics);
+            foreach (var branch in call.Branches)
+            {
+                valid &= ValidatePath(branch.Selector, statement, diagnostics);
+                foreach (var step in branch.Steps) valid &= ValidateCond(step.Filter, statement, diagnostics);
+            }
+            return valid;
+        }
+
         private bool ValidateCond(Cond cond, Statement statement, List<Diagnostic> diagnostics)
         {
-            if (cond == null || KnownSelectorField == null) return true;
+            if (cond == null) return true;
             if (cond is CondAnd both) return ValidateCond(both.Left, statement, diagnostics) & ValidateCond(both.Right, statement, diagnostics);
             if (cond is CondOr either) return ValidateCond(either.Left, statement, diagnostics) & ValidateCond(either.Right, statement, diagnostics);
             if (cond is CondNot neg) return ValidateCond(neg.Inner, statement, diagnostics);
+            bool valid = ValidateAggregate(cond.Aggregate, statement, diagnostics);
+            if (cond is CondCompare comparison)
+            {
+                valid &= ValidateAggregate(comparison.RightAggregate, statement, diagnostics);
+                valid &= ValidateCond(comparison.RightField, statement, diagnostics);
+            }
+            if (KnownSelectorField == null || statement == null) return valid;
             var field = (cond as CondCompare)?.Path ?? (cond as CondLike)?.Path ??
                 (cond as CondRegexp)?.Path ?? (cond as CondIn)?.Path;
-            if (field == null || field.IsEventField || KnownSelectorField(field.Name)) return true;
+            if (field == null || field.IsEventField || KnownSelectorField(field.Name)) return valid;
             diagnostics.Add(Diagnostic.Error("脚本", field.Line, field.Column, "compile.selector_field", field.Name));
             return false;
         }

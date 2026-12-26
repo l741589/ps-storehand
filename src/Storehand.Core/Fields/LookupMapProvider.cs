@@ -14,7 +14,7 @@ namespace Storehand.Core.Fields
     }
 
     // A map keeps its receiver. Both membership and keyed reads query the current state.
-    public sealed class LookupMapProvider<TSource, TEntry> : Provider<TSource>, IMembership, IKeyEnumerable
+    public sealed class LookupMapProvider<TSource, TEntry> : Provider<TSource>, IMembership, IKeyEnumerable, ISequenceProvider
         where TSource : class where TEntry : class
     {
         public override string Kind { get; }
@@ -33,6 +33,25 @@ namespace Storehand.Core.Fields
             this.find = find ?? throw new ArgumentNullException(nameof(find));
             this.keys = keys ?? throw new ArgumentNullException(nameof(keys));
             Has = (value, key) => find((TSource)value.Receiver, key) != null;
+        }
+
+        public string ElementKind => entryKind;
+        public Func<FieldValue, IEnumerable<FieldValue>> Enumerate
+        {
+            get
+            {
+                var all = keys;
+                var lookup = find;
+                string result = entryKind;
+                IEnumerable<FieldValue> Entries(FieldValue value)
+                {
+                    var source = (TSource)value.Receiver;
+                    foreach (var key in all(source))
+                        if (lookup(source, key) is TEntry entry)
+                            yield return FieldValue.Reference(result, entry);
+                }
+                return Entries;
+            }
         }
 
         public IEnumerable<string> Keys(FieldValue value) => keys((TSource)value.Receiver);

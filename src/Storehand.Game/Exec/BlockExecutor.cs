@@ -142,7 +142,7 @@ namespace Storehand.Game
             }
         }
 
-        private void RunPut(SelectionPlan what, TargetPredicate where, AddressGroup to, Ranking ranking, Overflow overflow, Context context, RunResult result)
+        private void RunPut(SelectionPlan what, RuntimePredicate where, AddressGroup to, Ranking ranking, Overflow overflow, Context context, RunResult result)
         {
             context.Totals = new PartTotals();
             var candidates = Collect(MemorySource, what, where, context);

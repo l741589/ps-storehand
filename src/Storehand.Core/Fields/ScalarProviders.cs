@@ -27,9 +27,15 @@ namespace Storehand.Core.Fields
         protected override Comparison<string> CompareReceivers => string.CompareOrdinal;
     }
 
-    public sealed class SetProvider : Provider<IReadOnlyCollection<string>>, IMembership
+    public sealed class SetProvider : Provider<IReadOnlyCollection<string>>, IMembership, ISequenceProvider
     {
         public override string Kind => FieldKind.Set;
+        public string ElementKind => FieldKind.String;
+        public Func<FieldValue, IEnumerable<FieldValue>> Enumerate => Entries;
+        private static IEnumerable<FieldValue> Entries(FieldValue value)
+        {
+            foreach (var key in (IReadOnlyCollection<string>)value.Receiver) yield return FieldValue.String(key);
+        }
         public static FieldValue Create(IReadOnlyCollection<string> values) =>
             FieldValue.Reference(FieldKind.Set, values ?? System.Array.Empty<string>());
 

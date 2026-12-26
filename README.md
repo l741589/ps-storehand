@@ -99,6 +99,7 @@ ps-storage-task/
 | [docs/DOC_CLEANUP_REPORT.md](docs/DOC_CLEANUP_REPORT.md) | 2026-12-20 文档整理：操作清单、哈希校验、旧文档与源码不一致项、第二轮决策/可行性评估与未决说明 | 想了解为何归档/重写、哪些旧说法已失效、哪些决定已关闭 |
 | [docs/TODO.md](docs/TODO.md) | 待补的验收场景与 ROADMAP | 接手后续工作时先看；不要把 TODO/提案当已实现 |
 | [脚本委托编译设计](docs/DELEGATE_COMPILER_DESIGN.md) | 从已绑定 AST 迁移到委托执行的设计、边界与验收 | 已实现，差分测试仅开发版启用 |
+| [聚合表达式与 if 设计](docs/AGGREGATE_AND_IF_DESIGN.md) | 聚合器注册、字段投影、集合枚举与分支文法 | 设计草案，尚未实现 |
 | [docs/归档/README.md](docs/归档/README.md) | 19 篇旧文档 + 3 张截图的只读索引与去向 | 仅追溯历史；不要当现状 |
 
 工具独立说明：[tools/Dump/README.md](tools/Dump/README.md)（反编译/IL 检索）、[tools/roottree/README.md](tools/roottree/README.md)（逐实例根树导出，在线需显式桥 URL）。工具参数以其 README 和脚本 `--help` 为准。
